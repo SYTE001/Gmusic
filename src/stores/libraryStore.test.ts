@@ -399,6 +399,9 @@ describe("reload with a 100-track library", () => {
     await repository.putTracks(tracks);
     // No audio blobs were ever stored: every source is unavailable.
     await useLibraryStore.getState().init();
+    // Availability revalidation runs after `ready` (Phase 8C follow-up):
+    // await it before asserting the honest missing statuses.
+    await useLibraryStore.getState().startupRevalidation;
 
     const state = useLibraryStore.getState();
     expect(state.tracks).toHaveLength(5);

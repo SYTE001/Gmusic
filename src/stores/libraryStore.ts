@@ -59,6 +59,8 @@ type LibraryState = {
   loadError: string | null;
   importProgress: ImportProgress | null;
   lastImportOutcome: ImportOutcome | null;
+  /** In-flight startup availability revalidation; resolves after `ready`. */
+  startupRevalidation: Promise<void> | null;
 
   init: () => Promise<void>;
   importItems: (items: ImportItem[]) => Promise<ImportOutcome>;
@@ -206,6 +208,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   loadError: null,
   importProgress: null,
   lastImportOutcome: null,
+  startupRevalidation: null,
 
   init: async () => {
     if (!queueSubscribed) {
@@ -316,30 +319,24 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         await repository.updateTracksBatch(corruptedUpdates);
       }
 
-      // Re-check file availability after a reload.
-      const availabilityUpdates = await revalidateAccess(sanitizedTracks, { changedOnly: true });
-      const effectiveTracks =
-        availabilityUpdates.size > 0
-          ? sanitizedTracks.map((track) => (availabilityUpdates.has(track.id) ? { ...track, availability: availabilityUpdates.get(track.id)! } : track))
-          : sanitizedTracks;
-      const changed = [...availabilityUpdates.entries()].map(([id, availability]) => ({ id, availability }));
-      if (changed.length > 0) {
-        await repository.updateTracksBatch(changed.map(({ id, availability }) => ({ id, patch: { availability } })));
-      }
-
       const initialStats: Record<string, TrackPlaybackStats> = {};
-      for (const track of effectiveTracks) {
+      for (const track of sanitizedTracks) {
         if (track.lastPlayedAt !== null || track.playCount > 0) {
           initialStats[track.id] = { lastPlayedAt: track.lastPlayedAt, playCount: track.playCount };
         }
       }
 
-      set({ tracks: effectiveTracks, trackStats: initialStats, playlists, status: "ready" });
+      // `ready` is committed as soon as the persisted library is in the store.
+      // Availability revalidation re-reads per-track storage and scales with
+      // the library size — gating `ready` on it kept large libraries on the
+      // loading skeleton for minutes (Phase 8C follow-up investigation), so it
+      // runs in the background below instead.
+      set({ tracks: sanitizedTracks, trackStats: initialStats, playlists, status: "ready" });
 
       // Restore last session (paused; playback needs a user gesture).
       const session = await loadPlaybackSession();
-      if (session?.currentTrackId && effectiveTracks.some((track) => track.id === session.currentTrackId)) {
-        const known = new Set(effectiveTracks.map((track) => track.id));
+      if (session?.currentTrackId && sanitizedTracks.some((track) => track.id === session.currentTrackId)) {
+        const known = new Set(sanitizedTracks.map((track) => track.id));
         const queueTrackIds = session.queueTrackIds.filter((id) => known.has(id));
         // Deleted tracks shift positions: re-derive the index of the saved slot
         // (kept entries before it) instead of reusing the stale number.
@@ -356,6 +353,32 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           positionMs: session.positionMs,
         });
       }
+
+      // Background availability revalidation: corrects moved/removed files and
+      // persists the honest statuses after `ready`. Failures are best-effort —
+      // the broken-track flows re-check availability on demand.
+      const revalidation = revalidateAccess(sanitizedTracks, { changedOnly: true })
+        .then(async (availabilityUpdates) => {
+          const applied = new Map(sanitizedTracks.map((track) => [track.id, track.availability]));
+          const changed = [...availabilityUpdates.entries()].filter(([id, availability]) => {
+            const current = get().tracks.find((track) => track.id === id);
+            // Respect availability changes made after `ready` (user actions,
+            // imports): only patch tracks still holding the init-time value.
+            return current && current.availability === applied.get(id) && current.availability !== availability;
+          });
+          if (changed.length === 0) return;
+          await repository.updateTracksBatch(changed.map(([id, availability]) => ({ id, patch: { availability } })));
+          set({
+            tracks: get().tracks.map((track) => {
+              const update = changed.find(([id]) => id === track.id);
+              return update ? { ...track, availability: update[1] } : track;
+            }),
+          });
+        })
+        .catch((error) => {
+          console.warn("Startup availability revalidation failed:", error);
+        });
+      set({ startupRevalidation: revalidation });
     } catch (error) {
       const message =
         error instanceof DBError

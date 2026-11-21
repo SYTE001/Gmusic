@@ -414,4 +414,27 @@ describe("unavailable source detection", () => {
     expect(await regainHandleAccess(track)).toBe("granted");
     expect(requestPermission).toHaveBeenCalledTimes(1);
   });
+
+  it("revalidation checks audio existence without materializing blobs (Phase 8C follow-up)", async () => {
+    const stored = makeTrack({ id: "stored-existence", accessMode: "stored-copy" });
+    const handle = makeTrack({ id: "handle-existence", accessMode: "handle" });
+    await repository.putTracks([stored, handle]);
+    await repository.putAudioBlob(stored.id, new Blob([new Uint8Array(4)]));
+    await repository.putAudioBlob(handle.id, new Blob([new Uint8Array(4)]));
+
+    // Startup revalidation used to read the full stored audio per track just
+    // to learn whether one exists — O(library size) on every reload. The
+    // existence check must go through getKey/count and never touch the blob.
+    const getBlobSpy = vi.spyOn(repository, "getAudioBlob");
+    getBlobSpy.mockRejectedValue(new Error("must not materialize audio blobs"));
+
+    try {
+      const updates = await revalidateAccess([stored, handle]);
+      expect(updates.get(stored.id)).toBe("available");
+      expect(updates.get(handle.id)).toBe("available");
+      expect(getBlobSpy).not.toHaveBeenCalled();
+    } finally {
+      getBlobSpy.mockRestore();
+    }
+  });
 });
