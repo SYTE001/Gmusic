@@ -857,6 +857,22 @@ export class LibraryRepository {
     });
   }
 
+  /** Existence check without materializing the blob: `getKey` is O(log n)
+   * while `get` deserializes the whole stored audio, which made startup
+   * availability revalidation scale with the total library size (Phase 8C
+   * follow-up). */
+  async hasAudioBlob(trackId: string): Promise<boolean> {
+    if (await this.useSqlite()) {
+      const blob = await sqliteGetAudioBlob(trackId);
+      return Boolean(blob);
+    }
+    return withTransaction([STORES.audio], "readonly", (tx) =>
+      requestToPromise(tx.objectStore(STORES.audio).getKey(trackId) as IDBRequest<IDBValidKey | undefined>).then(
+        (key) => key !== undefined,
+      ),
+    );
+  }
+
   async putAudioBlob(trackId: string, blob: Blob): Promise<void> {
     if (await this.useSqlite()) {
       await sqlitePutAudioBlob(trackId, blob);

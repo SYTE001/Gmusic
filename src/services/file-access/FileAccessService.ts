@@ -431,7 +431,7 @@ export async function revalidateAccess(
         record(track, "available");
         continue;
       }
-      const storedCopy = await repository.getAudioBlob(track.id);
+      const storedCopy = await repository.hasAudioBlob(track.id);
       const playableFallback = Boolean(storedCopy) || sessionFiles.has(track.id);
       if (playableFallback) {
         record(track, "available");
@@ -447,10 +447,7 @@ export async function revalidateAccess(
       continue;
     }
     if (track.accessMode === "handle") {
-      // getAudioBlob resolves to undefined when nothing is stored — keep the
-      // check truthy, never a null comparison.
-      const storedCopy = await repository.getAudioBlob(track.id);
-      const playableWithoutHandle = Boolean(storedCopy) || sessionFiles.has(track.id);
+      const playableWithoutHandle = (await repository.hasAudioBlob(track.id)) || sessionFiles.has(track.id);
       const handle = await repository.getHandle(track.id);
       if (handle) {
         const permission = await queryHandlePermission(handle);
@@ -473,8 +470,7 @@ export async function revalidateAccess(
       continue;
     }
     if (track.accessMode === "stored-copy") {
-      const blob = await repository.getAudioBlob(track.id);
-      record(track, blob ? "available" : "missing");
+      record(track, (await repository.hasAudioBlob(track.id)) ? "available" : "missing");
       continue;
     }
     // session-only tracks cannot survive a reload; the cloud copy decides
@@ -497,8 +493,7 @@ export async function revalidateAccess(
 export async function hasLocalCopy(trackId: string): Promise<boolean> {
   const handle = await repository.getHandle(trackId);
   if (handle && (await queryHandlePermission(handle)) === "granted") return true;
-  const blob = await repository.getAudioBlob(trackId);
-  return Boolean(blob) || sessionFiles.has(trackId);
+  return (await repository.hasAudioBlob(trackId)) || sessionFiles.has(trackId);
 }
 
 /** User-gesture handler: re-requests permission for a handle-backed track. */
