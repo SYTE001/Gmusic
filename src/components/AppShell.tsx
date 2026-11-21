@@ -39,6 +39,20 @@ export function AppShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
+  // Escape closes the mobile navigation drawer. Menus inside the drawer stop
+  // propagation on their own Escape handling, so only the drawer closes here.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        closeDrawer();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen, closeDrawer]);
+
   const applySidebarCollapsed = (collapsed: boolean) => {
     localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
     setSidebarCollapsed(collapsed);
@@ -142,7 +156,7 @@ export function AppShell() {
       <nav
         aria-label="Primary"
         className="flex min-h-14 shrink-0 min-[900px]:hidden items-stretch border-t border-line bg-app-bg"
-        style={{
+        style={{
           paddingBottom: "env(safe-area-inset-bottom, 0px)",
         }}
       >
@@ -243,6 +257,10 @@ function useGlobalKeyboardShortcuts(
       // Global playback shortcuts are inactive while the Command Palette is open
       if (paletteOpen) return;
 
+      // Controls that already handled the key (e.g. a focused track row
+      // playing on Space) mark it prevented — never double-fire globals.
+      if (event.defaultPrevented) return;
+
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -250,8 +268,11 @@ function useGlobalKeyboardShortcuts(
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable ||
-          target.role === "slider" ||
-          target.getAttribute?.("role") === "slider")
+          // Interactive elements keep their native Space/Enter activation:
+          // global shortcuts only apply when no control has focus (Phase 8C).
+          target.closest?.(
+            'button, a, [role="button"], [role="switch"], [role="slider"], [role="option"], [role="menuitem"], [role="radio"], [role="tab"]',
+          ))
       ) {
         return;
       }

@@ -146,7 +146,7 @@ export function SeekBar({ compact = false, stackedLabels = false }: { compact?: 
       tabIndex={disabled ? -1 : 0}
       className={`group relative cursor-pointer touch-none ${
         stackedLabels ? "h-6 w-full" : compact ? "h-5 flex-1" : "h-6 flex-1"
-      }`}
+      } ${disabled ? "opacity-40" : ""}`}
       style={{ contain: "layout style" }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

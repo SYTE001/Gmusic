@@ -125,7 +125,13 @@ export const TrackRow = memo(function TrackRow({
       }`}
       onClick={play}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && event.target === event.currentTarget) {
+        // Enter and Space both activate the row. Space is prevented so the
+        // page doesn't scroll and the global shortcut layer (which skips
+        // default-prevented events) doesn't also toggle playback.
+        if (
+          (event.key === "Enter" || event.key === " ") &&
+          event.target === event.currentTarget
+        ) {
           event.preventDefault();
           play();
         }
