@@ -357,7 +357,7 @@ export function SettingsPage() {
 
       <Section title="Storage & file access">
         <CloudMigrationSection />
-        <div className="space-y-2 rounded-xl border p-4 text-sm" style={{ borderColor: "var(--border-subtle)" }}>
+        <div className="space-y-2 rounded-xl border p-4 text-sm border-line">
           <div className="flex justify-between gap-4">
             <span className="text-text-secondary">Tracks with retained file access</span>
             <span className="tabular-nums">{(accessSummary.handle ?? 0) + (accessSummary["desktop-path"] ?? 0)}</span>
@@ -374,7 +374,7 @@ export function SettingsPage() {
             <span className="text-text-secondary">Tracks needing re-import</span>
             <span className="tabular-nums">{accessSummary["session-only"] ?? 0}</span>
           </div>
-          <div className="flex justify-between gap-4 border-t pt-2" style={{ borderColor: "var(--border-subtle)" }}>
+          <div className="flex justify-between gap-4 border-t pt-2 border-line">
             <span className="text-text-secondary">Storage used by this app</span>
             <span className="tabular-nums">
               {storage.usage !== null && storage.quota !== null
@@ -404,8 +404,8 @@ export function SettingsPage() {
         >
           <button
             type="button"
-            className="inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
-            style={{ borderColor: "var(--border-strong)" }}
+            className="inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 border-line-strong"
+            
             disabled={reloadingArtwork || tracks.length === 0}
             onClick={() => void handleReloadMissingArtwork()}
           >
@@ -421,8 +421,8 @@ export function SettingsPage() {
         </Row>
         {artworkHealthResult && artworkHealthResult.missingFound > 0 && (
           <div
-            className="rounded-xl border px-3 py-2.5"
-            style={{ borderColor: "var(--border-subtle)" }}
+            className="rounded-xl border px-3 py-2.5 border-line"
+            
             data-testid="artwork-recovery-diagnostics"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -450,7 +450,7 @@ export function SettingsPage() {
               </button>
             </div>
             {showArtworkDiagnostics && (
-              <div className="mt-2.5 space-y-2 border-t pt-2.5" style={{ borderColor: "var(--border-subtle)" }}>
+              <div className="mt-2.5 space-y-2 border-t pt-2.5 border-line">
                 {(artworkHealthResult.failedTracks && artworkHealthResult.failedTracks.length > 0
                   ? artworkHealthResult.failedTracks
                   : artworkHealthResult.diagnostics ?? []
@@ -504,8 +504,8 @@ export function SettingsPage() {
                             )}
                           </div>
                           <span
-                            className="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[11px] text-text-secondary"
-                            style={{ borderColor: "var(--border-subtle)" }}
+                            className="shrink-0 rounded border px-1.5 py-0.5 font-mono text-2xs text-text-secondary border-line"
+                            
                           >
                             Result: {item.primaryReason ?? "RESTORED"}
                           </span>
@@ -581,8 +581,8 @@ export function SettingsPage() {
           />
           <button
             type="button"
-            className="rounded-lg border px-4 py-2 text-sm text-text-primary transition-colors hover:bg-surface-hover"
-            style={{ borderColor: "var(--border-strong)" }}
+            className="rounded-lg border px-4 py-2 text-sm text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
+            
             onClick={() => fileInputRef.current?.click()}
           >
             Restore from backup…
@@ -747,8 +747,8 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (val
       title={label}
       className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 border transition-colors ${
         checked
-          ? "border-[var(--accent-strong)] bg-accent-strong"
-          : "border-[var(--border-subtle)] bg-surface-hover"
+          ? "border-accent-strong bg-accent-strong"
+          : "border-line-strong bg-surface-hover"
       }`}
       onClick={() => onChange(!checked)}
     >

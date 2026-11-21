@@ -47,8 +47,8 @@ export function CreatePlaylistModal({
           if (event.key === "Enter") void create();
         }}
         placeholder="e.g. Evening drive"
-        className="mt-1.5 w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent"
-        style={{ borderColor: "var(--border-subtle)" }}
+        className="mt-1.5 w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent border-line"
+        
       />
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" className="rounded-lg px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover hover:text-text-primary" onClick={onClose}>

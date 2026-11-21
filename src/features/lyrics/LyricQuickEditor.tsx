@@ -34,7 +34,7 @@ export function LyricQuickEditor({ lyrics, onSaved }: { lyrics: TrackLyrics; onS
   };
 
   return (
-    <div className="mt-4 rounded-xl border p-3" style={{ borderColor: "var(--border-subtle)", background: "var(--surface)" }}>
+    <div className="mt-4 rounded-xl border border-line bg-surface p-3">
       <label className="mb-1.5 block text-xs text-text-secondary" htmlFor="lyric-editor">
         Quick editor — one line per lyric; use [m:ss] timestamps for sync
       </label>
@@ -44,8 +44,8 @@ export function LyricQuickEditor({ lyrics, onSaved }: { lyrics: TrackLyrics; onS
         onChange={(event) => setValue(event.target.value)}
         rows={8}
         spellCheck={false}
-        className="w-full resize-y rounded-lg border bg-transparent p-2.5 font-mono text-xs outline-none focus:border-accent"
-        style={{ borderColor: "var(--border-subtle)" }}
+        className="w-full resize-y rounded-lg border bg-transparent p-2.5 font-mono text-xs outline-none focus:border-accent border-line"
+        
       />
       <div className="mt-2 flex justify-end gap-2">
         <button

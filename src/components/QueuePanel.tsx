@@ -3,7 +3,7 @@ import { useLibraryStore } from "../stores/libraryStore";
 import { usePlaybackStore } from "../stores/playbackStore";
 import type { Track } from "../types";
 import { Artwork } from "./Artwork";
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlayIcon, TrashIcon } from "./Icons";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, TrashIcon } from "./Icons";
 import { formatClock } from "../utils/misc";
 import { recordComponentRender } from "../utils/perf";
 
@@ -55,8 +55,7 @@ export function QueuePanel({
       aria-label="Play queue"
       className={`fixed inset-x-0 ${
         dockedBottom ? "bottom-0 z-50" : "bottom-[157px] z-30"
-      } flex max-h-[70vh] flex-col border-t bg-surface animate-panel-up md:inset-y-0 md:left-auto md:right-0 md:bottom-0 md:w-[360px] md:border-l md:border-t-0 md:animate-panel-right`}
-      style={{ borderColor: "var(--border-subtle)" }}
+      } flex max-h-[70vh] flex-col border-t border-line bg-surface animate-panel-up md:inset-y-0 md:left-auto md:right-0 md:bottom-0 md:w-[360px] md:border-l md:border-t-0 md:animate-panel-right`}
     >
       <div className="flex items-center justify-between px-4 py-3.5">
         <h2 className="text-sm font-semibold">Queue</h2>
@@ -81,7 +80,7 @@ export function QueuePanel({
 
         {nowPlaying?.track && (
           <>
-            <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-text-muted">Now playing</div>
+            <div className="px-3 pb-1 text-2xs font-semibold uppercase tracking-wide text-text-muted">Now playing</div>
             <QueueRow
               track={nowPlaying.track}
               isCurrent
@@ -91,7 +90,7 @@ export function QueuePanel({
         )}
 
         {upcoming.length > 0 && (
-          <div className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-text-muted">Next up</div>
+          <div className="px-3 pb-1 pt-3 text-2xs font-semibold uppercase tracking-wide text-text-muted">Next up</div>
         )}
         {upcoming.map(({ id, index, track }) =>
           track ? (
@@ -199,7 +198,6 @@ const QueueRow = memo(function QueueRow({
             <TrashIcon size={14} />
           </button>
         )}
-        {!onRemove && !isCurrent && <PlayIcon size={14} />}
       </div>
     </div>
   );

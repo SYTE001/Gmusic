@@ -196,8 +196,8 @@ export function TrackListSection({
             onChange={(event) => setLocalQuery(event.target.value)}
             placeholder="Filter these songs…"
             aria-label="Filter songs"
-            className="w-56 max-w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-accent"
-            style={{ borderColor: "var(--border-subtle)" }}
+            className="w-56 max-w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-accent border-line"
+            
           />
         )}
         <div className="flex items-center gap-2 text-xs text-text-secondary">
@@ -217,7 +217,7 @@ export function TrackListSection({
       </div>
 
       {filtered.length === 0 ? (
-        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted" style={{ borderColor: "var(--border-subtle)" }}>
+        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted border-line">
           No songs match “{query}”.
         </p>
       ) : (
@@ -240,8 +240,8 @@ export function TrackListSection({
                 <button
                   type="button"
                   onClick={() => setDisplayLimit((prev) => Math.min(prev + CHUNK_SIZE, filtered.length))}
-                  className="rounded-lg border px-4 py-2 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
-                  style={{ borderColor: "var(--border-subtle)" }}
+                  className="rounded-lg border px-4 py-2 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors border-line"
+                  
                 >
                   Show more ({filtered.length - displayLimit} remaining)
                 </button>

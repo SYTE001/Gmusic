@@ -75,8 +75,8 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
   return (
     <div className={`relative ${inTopBar ? "flex-1" : "w-full"}`}>
       <div
-        className="flex items-center gap-2.5 rounded-lg border bg-surface-raised px-3 py-2 transition-colors focus-within:border-accent"
-        style={{ borderColor: "var(--border-subtle)" }}
+        className="flex items-center gap-2.5 rounded-lg border bg-surface-raised px-3 py-2 transition-colors focus-within:border-accent border-line"
+        
       >
         <SearchIcon size={16} className="shrink-0 text-text-muted" />
         <input
@@ -110,14 +110,13 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
 
       {showResults && (
         <div
-          className="surface-card absolute inset-x-0 top-[calc(100%+6px)] z-40 overflow-hidden p-1.5 shadow-[var(--shadow-overlay)] animate-fade-in"
+          className="surface-card absolute inset-x-0 top-[calc(100%+6px)] z-40 overflow-hidden p-1.5 shadow-overlay animate-fade-in"
           role="listbox"
           aria-label="Search results"
-          style={{ background: "var(--surface)", borderColor: "var(--border-subtle)" }}
         >
           {!hasAnyResults && <p className="px-3 py-2 text-sm text-text-muted">No matches in your library for “{query}”.</p>}
           {results.playlists.length > 0 && (
-            <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">Playlists</div>
+            <div className="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wide text-text-muted">Playlists</div>
           )}
           {results.playlists.map((playlist) => (
             <button
@@ -138,7 +137,7 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
             </button>
           ))}
           {results.tracks.length > 0 && (
-            <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">Songs</div>
+            <div className="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wide text-text-muted">Songs</div>
           )}
           {results.tracks.map((track) => (
             <button
@@ -163,8 +162,8 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
           {results.tracks.length > 0 && (
             <button
               type="button"
-              className="mt-1 flex w-full items-center gap-2 rounded-lg border-t px-3 py-2 text-left text-xs text-accent transition-colors hover:bg-surface-hover"
-              style={{ borderColor: "var(--border-subtle)" }}
+              className="mt-1 flex w-full items-center gap-2 rounded-lg border-t px-3 py-2 text-left text-xs text-accent transition-colors hover:bg-surface-hover border-line"
+              
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 navigate(`/library?q=${encodeURIComponent(query)}`);
@@ -195,8 +194,8 @@ export function MobileTopBar({
 }) {
   return (
     <header
-      className="sticky top-0 z-30 flex min-[900px]:hidden items-center gap-2 border-b bg-app-bg px-3 py-2.5"
-      style={{ borderColor: "var(--border-subtle)" }}
+      className="sticky top-0 z-30 flex min-[900px]:hidden items-center gap-2 border-b bg-app-bg px-3 py-2.5 border-line"
+      
     >
       <button type="button" className="icon-btn" aria-label="Open navigation" onClick={onOpenSidebar}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
@@ -279,14 +278,14 @@ export function OfflineBadge({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
       <div className="flex items-center gap-2 px-3 py-1 text-xs text-text-secondary" title={label} aria-label={label}>
-        <span className="size-1.5 rounded-full" style={{ background: "var(--accent)" }} aria-hidden />
+        <span className="size-1.5 rounded-full bg-accent" aria-hidden />
         Offline
       </div>
     );
   }
   return (
     <span className="hidden shrink-0 items-center gap-1.5 rounded-full bg-surface-raised px-3 py-1.5 text-xs text-text-secondary sm:flex">
-      <span className="size-1.5 rounded-full" style={{ background: "var(--accent)" }} aria-hidden />
+      <span className="size-1.5 rounded-full bg-accent" aria-hidden />
       {label}
     </span>
   );

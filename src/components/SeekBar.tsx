@@ -212,12 +212,12 @@ export function SeekBar({ compact = false, stackedLabels = false }: { compact?: 
     <div className={`flex w-full items-center ${compact ? "gap-2" : "gap-3"}`}>
       <span
         ref={timeLabelRef}
-        className={`tabular-nums text-text-muted ${compact ? "w-9 text-[11px]" : "w-11 text-xs"}`}
+        className={`tabular-nums text-text-muted ${compact ? "w-9 text-2xs" : "w-11 text-xs"}`}
       >
         {formatClock(effectiveMs)}
       </span>
       {slider}
-      <span className={`tabular-nums text-text-muted ${compact ? "w-9 text-right text-[11px]" : "w-11 text-right text-xs"}`}>
+      <span className={`tabular-nums text-text-muted ${compact ? "w-9 text-right text-2xs" : "w-11 text-right text-xs"}`}>
         {formatClock(durationMs)}
       </span>
     </div>

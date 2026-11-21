@@ -36,8 +36,6 @@ const MOBILE_FONT_SIZES = {
   lg: "clamp(2rem, 9.6vw, 2.75rem)",
 } as const;
 
-const FOLLOW_TRANSITION = "transform 360ms cubic-bezier(0.22, 1, 0.36, 1)";
-
 /**
  * Lyrics view (feature spec §3, §7). Timed lyrics are rendered and animated by
  * the AMLL player (AmllLyricPlayer), fed imperatively from the audio element's
@@ -98,7 +96,7 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
     const prevY = currentYRef.current;
     currentYRef.current = clamped;
     if (list) {
-      const nextTransition = animate ? FOLLOW_TRANSITION : "none";
+      const nextTransition = "none";
       if (lastTransitionRef.current !== nextTransition) {
         lastTransitionRef.current = nextTransition;
         list.style.transition = nextTransition;
@@ -511,8 +509,8 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
             {showPickerTrigger && (
               <button
                 type="button"
-                className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover"
-                style={{ borderColor: "var(--border-strong)" }}
+                className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
+                
                 onClick={() => setPickerOpen(true)}
               >
                 Choose match ({candidates.length})
@@ -521,8 +519,8 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
             {(discoveryStatus === "error" || discoveryStatus === "not-found") && discoveryTrackId === track.id && (
               <button
                 type="button"
-                className="rounded-lg border px-4 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-                style={{ borderColor: "var(--border-subtle)" }}
+                className="rounded-lg border px-4 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary border-line"
+                
                 onClick={() => void useLyricsStore.getState().retry(track)}
               >
                 Try again
@@ -610,8 +608,8 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
         className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-2 opacity-0 transition-opacity duration-150 group-focus-within/lyrics:pointer-events-auto group-focus-within/lyrics:opacity-100 group-hover/lyrics:pointer-events-auto group-hover/lyrics:opacity-100"
       >
         <div
-          className="flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border bg-surface-raised px-4 py-1.5 text-xs shadow-[var(--shadow-overlay)]"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border bg-surface-raised px-4 py-1.5 text-xs shadow-overlay border-line"
+          
         >
           <span className="flex min-w-0 items-center gap-1.5 text-text-muted">
             {checking ? (
@@ -632,12 +630,12 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
                       : "Plain text — not synchronized"}
                 </span>
                 {wordStyleInactive && (
-                  <span className="rounded-full border px-2 py-0.5" style={{ borderColor: "var(--border-subtle)" }} role="note">
+                  <span className="rounded-full border px-2 py-0.5 border-line" role="note">
                     word style inactive — line sync only
                   </span>
                 )}
                 {sourceBadge && (
-                  <span className="rounded-full border px-2 py-0.5" style={{ borderColor: "var(--border-subtle)" }}>
+                  <span className="rounded-full border px-2 py-0.5 border-line">
                     {sourceBadge}
                   </span>
                 )}

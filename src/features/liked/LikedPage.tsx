@@ -30,7 +30,7 @@ export function LikedPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-5 md:gap-6">
         <span
-          className="grid size-36 shrink-0 place-items-center rounded-[var(--radius-tile)] bg-accent text-accent-contrast shadow-lg md:size-44"
+          className="grid size-36 shrink-0 place-items-center rounded-tile bg-accent text-accent-contrast shadow-lg md:size-44"
           aria-hidden
         >
           <HeartIcon size={52} filled />
@@ -54,7 +54,7 @@ export function LikedPage() {
               </button>
               <button
                 type="button"
-                className="inline-flex size-10 items-center justify-center rounded-[14px] border bg-surface/40 text-text-secondary transition-all hover:border-[var(--border-strong)] hover:bg-surface-hover hover:text-text-primary active:scale-95"
+                className="inline-flex size-10 items-center justify-center rounded-xl border bg-surface/40 text-text-secondary transition-all hover:border-line-strong hover:bg-surface-hover hover:text-text-primary active:scale-95"
                 style={{ borderColor: "color-mix(in srgb, var(--border-strong) 45%, transparent)" }}
                 title="Shuffle play liked songs"
                 aria-label="Shuffle play liked songs"

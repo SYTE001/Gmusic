@@ -205,15 +205,15 @@ function ExpandedLyricsPreview({ trackId, onOpenLyrics }: { trackId: string | nu
       onClick={onOpenLyrics}
       disabled={!trackId}
       aria-label="Open full lyrics"
-      className="group flex min-w-0 flex-1 flex-col justify-center rounded-xl border px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover disabled:cursor-default disabled:hover:bg-transparent"
-      style={{ borderColor: "var(--border-subtle)" }}
+      className="group flex min-w-0 flex-1 flex-col justify-center rounded-xl border px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover disabled:cursor-default disabled:hover:bg-transparent border-line"
+      
     >
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+        <span className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-text-muted">
           <LyricsIcon size={13} />
           Lyrics
         </span>
-        <span className="text-[11px] text-text-muted opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="text-2xs text-text-muted opacity-0 transition-opacity group-hover:opacity-100">
           Open lyrics
         </span>
       </div>
@@ -261,15 +261,15 @@ function ExpandedQueuePreview({ onOpenQueue }: { onOpenQueue: () => void }) {
         }
       }}
       aria-label="Open queue panel"
-      className="group flex min-w-0 flex-1 cursor-pointer flex-col justify-center rounded-xl border px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover"
-      style={{ borderColor: "var(--border-subtle)" }}
+      className="group flex min-w-0 flex-1 cursor-pointer flex-col justify-center rounded-xl border px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover border-line"
+      
     >
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+        <span className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-text-muted">
           <QueueIcon size={13} />
           Up Next
         </span>
-        <span className="text-[11px] text-text-muted opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="text-2xs text-text-muted opacity-0 transition-opacity group-hover:opacity-100">
           Open queue
         </span>
       </div>
@@ -282,10 +282,10 @@ function ExpandedQueuePreview({ onOpenQueue }: { onOpenQueue: () => void }) {
               <Artwork trackId={item.id} alt="" className="size-6 shrink-0" rounded="rounded" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-xs font-medium text-text-primary">{item.title}</div>
-                <div className="truncate text-[11px] text-text-secondary">{item.artist || "Unknown artist"}</div>
+                <div className="truncate text-2xs text-text-secondary">{item.artist || "Unknown artist"}</div>
               </div>
               {item.durationMs !== null && (
-                <span className="shrink-0 text-[10px] tabular-nums text-text-muted">{formatClock(item.durationMs)}</span>
+                <span className="shrink-0 text-3xs tabular-nums text-text-muted">{formatClock(item.durationMs)}</span>
               )}
             </div>
           ))}
@@ -342,8 +342,8 @@ function MobileMiniPlayerDock({ miniPlayerMode }: { miniPlayerMode: MiniPlayerMo
       data-viewport="mobile"
     >
       <div
-        className="relative mx-auto flex h-[78px] w-full max-w-[1600px] items-center justify-between gap-2.5 overflow-hidden rounded-[22px] border bg-surface px-3 pb-[3px]"
-        style={{ borderColor: "var(--border-subtle)" }}
+        className="relative mx-auto flex h-[78px] w-full max-w-[1600px] items-center justify-between gap-2.5 overflow-hidden rounded-floating border bg-surface px-3 pb-[3px] border-line"
+        
       >
         {/* Left: Artwork + Track info -> opens Now Playing without disturbing playback */}
         <button
@@ -372,11 +372,11 @@ function MobileMiniPlayerDock({ miniPlayerMode }: { miniPlayerMode: MiniPlayerMo
             )}
           </div>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14.5px] font-semibold leading-tight text-text-primary">
+            <span className="block truncate text-sm font-semibold leading-tight text-text-primary">
               {track?.title ?? (status === "loading" ? "Loading…" : "Nothing playing")}
             </span>
             <span
-              className={`mt-0.5 block truncate text-[12.5px] leading-tight ${
+              className={`mt-0.5 block truncate text-xs leading-tight ${
                 isError ? "text-danger" : "text-text-secondary"
               }`}
             >
@@ -551,7 +551,7 @@ function DesktopMiniPlayer({
         data-mini-player-mode="compact"
         data-mini-player-pref={miniPlayerMode}
       >
-        <div className="relative mx-auto flex h-13 max-w-[1600px] items-center justify-between gap-2 rounded-[22px] bg-surface px-3 shadow-[0_8px_24px_rgba(0,0,0,0.22)] transition-[height,padding] duration-180 ease-out md:px-4">
+        <div className="relative mx-auto flex h-13 max-w-[1600px] items-center justify-between gap-2 rounded-floating bg-surface px-3 shadow-raised transition-[height,padding] duration-200 ease-out md:px-4">
           {/* Left: compact artwork + title/artist */}
           <button
             type="button"
@@ -563,7 +563,7 @@ function DesktopMiniPlayer({
             <div className="relative shrink-0">
               <Artwork trackId={track?.id} alt="" className="size-9 md:size-10" rounded="rounded-md" />
               {isBuffering && (
-                <span className="absolute inset-0 grid place-items-center rounded-md bg-black/40 text-[10px] text-text-primary" aria-hidden>
+                <span className="absolute inset-0 grid place-items-center rounded-md bg-black/40 text-3xs text-text-primary" aria-hidden>
                   …
                 </span>
               )}
@@ -572,7 +572,7 @@ function DesktopMiniPlayer({
               <span className="block truncate text-xs font-semibold text-text-primary sm:text-sm">
                 {track?.title ?? "Nothing playing"}
               </span>
-              <span className="block truncate text-[11px] text-text-secondary">
+              <span className="block truncate text-2xs text-text-secondary">
                 {track?.artist || (track ? "Unknown artist" : "Pick a song to begin")}
               </span>
             </span>
@@ -631,13 +631,13 @@ function DesktopMiniPlayer({
       data-mini-player-pref={miniPlayerMode}
     >
       <div
-        className={`mx-auto flex max-w-[1600px] flex-col rounded-[28px] bg-surface shadow-[0_8px_24px_rgba(0,0,0,0.22)] transition-[padding,border-radius] duration-180 ease-out ${
+        className={`mx-auto flex max-w-[1600px] flex-col rounded-floating bg-surface shadow-raised transition-[padding,border-radius] duration-200 ease-out ${
           isExpanded ? "gap-3 px-4 py-3.5 md:px-6 md:py-4" : "px-3 md:px-5"
         }`}
       >
         {/* Expanded Dock Top Area: Lyrics Preview & Up Next Queue Preview */}
         {isExpanded && (
-          <div className="flex flex-col gap-2.5 border-b pb-3 md:flex-row md:items-stretch md:gap-4" style={{ borderColor: "var(--border-subtle)" }}>
+          <div className="flex flex-col gap-2.5 border-b pb-3 md:flex-row md:items-stretch md:gap-4 border-line">
             <ExpandedLyricsPreview
               trackId={track?.id ?? null}
               onOpenLyrics={() => navigate("/now-playing?lyrics=1")}
@@ -665,7 +665,7 @@ function DesktopMiniPlayer({
                   rounded={isExpanded ? "rounded-lg" : "rounded-md"}
                 />
                 {isBuffering && (
-                  <span className="absolute inset-0 grid place-items-center rounded-md bg-black/40 text-[10px] text-text-primary" aria-hidden>
+                  <span className="absolute inset-0 grid place-items-center rounded-md bg-black/40 text-3xs text-text-primary" aria-hidden>
                     …
                   </span>
                 )}
@@ -676,7 +676,7 @@ function DesktopMiniPlayer({
                   {track?.artist || (track ? "Unknown artist" : "Pick a song to begin")}
                 </span>
                 {isExpanded && track?.album && (
-                  <span className="block truncate text-[11px] text-text-muted">{track.album}</span>
+                  <span className="block truncate text-2xs text-text-muted">{track.album}</span>
                 )}
               </span>
             </button>
@@ -781,7 +781,7 @@ function DesktopMiniPlayer({
             {isDesktop && (
               <button
                 type="button"
-                className="icon-btn hidden min-[900px]:inline-flex"
+                className="icon-btn"
                 title={isExpanded ? "Collapse expanded dock" : "Expand mini player dock"}
                 aria-label={isExpanded ? "Collapse expanded dock" : "Expand mini player dock"}
                 aria-pressed={isExpanded}
@@ -807,9 +807,6 @@ function DesktopMiniPlayer({
           </div>
         </div>
       </div>
-
-      {/* Mobile progress line */}
-      <div className="px-3 pb-2 pt-2 md:hidden">{track && <SeekBar compact />}</div>
     </div>
   );
 }

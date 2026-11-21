@@ -262,7 +262,7 @@ export function ImportMusicButtons({ variant = "buttons" }: { variant?: "buttons
 /** Empty-library state (PRD §7.1) with privacy note. */
 export function LibraryEmptyState() {
   return (
-    <div className="flex flex-col items-center justify-center gap-4 rounded-[var(--radius-tile)] border border-dashed px-6 py-16 text-center" style={{ borderColor: "var(--border-subtle)" }}>
+    <div className="flex flex-col items-center justify-center gap-4 rounded-tile border border-dashed px-6 py-16 text-center border-line">
       <div className="grid size-16 place-items-center rounded-2xl bg-surface-raised text-text-secondary" aria-hidden>
         <ImportIcon size={26} />
       </div>

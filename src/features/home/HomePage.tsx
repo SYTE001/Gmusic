@@ -61,8 +61,8 @@ export function HomePage() {
       <section aria-label="Quick access" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Link
           to="/liked"
-          className="group relative flex items-center gap-4 overflow-hidden rounded-[var(--radius-tile)] border p-4 transition-colors hover:bg-surface-hover"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="group relative flex items-center gap-4 overflow-hidden rounded-tile border p-4 transition-colors hover:bg-surface-hover border-line"
+          
         >
           <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-accent text-accent-contrast" aria-hidden>
             <HeartIcon size={24} filled />
@@ -76,8 +76,8 @@ export function HomePage() {
         </Link>
         <button
           type="button"
-          className="flex items-center gap-4 rounded-[var(--radius-tile)] border p-4 text-left transition-colors hover:bg-surface-hover"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="flex items-center gap-4 rounded-tile border p-4 text-left transition-colors hover:bg-surface-hover border-line"
+          
           onClick={() => playTrackCard(tracks.map((t) => t.id), 0, "All songs")}
         >
           <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-surface-raised text-accent" aria-hidden>

@@ -10,16 +10,16 @@ export function LyricsOffsetControls({ lyrics, onAdjustOffset }: LyricsOffsetCon
     <>
       {lyrics.offsetMs !== 0 && (
         <span
-          className="rounded-full border px-2 py-0.5 text-text-muted"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="rounded-full border px-2 py-0.5 text-text-muted border-line"
+          
         >
           offset {(lyrics.offsetMs / 1000).toFixed(1)}s
         </span>
       )}
       <button
         type="button"
-        className="rounded-lg border px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-        style={{ borderColor: "var(--border-subtle)" }}
+        className="rounded-lg border px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary border-line"
+        
         aria-label="Shift lyrics half a second earlier"
         onClick={() => void onAdjustOffset(-500)}
       >
@@ -27,8 +27,8 @@ export function LyricsOffsetControls({ lyrics, onAdjustOffset }: LyricsOffsetCon
       </button>
       <button
         type="button"
-        className="rounded-lg border px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-        style={{ borderColor: "var(--border-subtle)" }}
+        className="rounded-lg border px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary border-line"
+        
         aria-label="Shift lyrics half a second later"
         onClick={() => void onAdjustOffset(500)}
       >

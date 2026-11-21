@@ -17,7 +17,7 @@ import { recordComponentRender } from "../utils/perf";
 import { APP_NAME } from "../types";
 
 const mobileNavClass = ({ isActive }: { isActive: boolean }) =>
-  `flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] ${
+  `flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-3xs ${
     isActive ? "text-accent" : "text-text-secondary"
   }`;
 
@@ -64,10 +64,9 @@ export function AppShell() {
       <div className="flex min-h-0 flex-1">
         {/* Desktop sidebar (collapsible to an icon rail) */}
         <aside
-          className={`hidden min-h-0 shrink-0 overflow-y-auto overscroll-contain border-r bg-surface transition-[width] duration-200 ease-out min-[900px]:block ${
+          className={`hidden min-h-0 shrink-0 overflow-y-auto overscroll-contain border-r border-line bg-surface transition-[width] duration-200 ease-out min-[900px]:block ${
             sidebarCollapsed ? "w-[76px]" : "w-60"
           }`}
-          style={{ borderColor: "var(--border-subtle)" }}
         >
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-1.5 pb-3 pt-5">
@@ -94,7 +93,7 @@ export function AppShell() {
                     <path d="M9 4.5v11.2a3.3 3.3 0 1 0 1.8 2.95V8.1l8-1.8v7.4a3.3 3.3 0 1 0 1.8 2.95V4z" />
                   </svg>
                 </span>
-                <span className="text-[15px] font-semibold tracking-tight">{APP_NAME}</span>
+                <span className="text-body font-semibold tracking-tight">{APP_NAME}</span>
               </Link>
               <button
                 type="button"
@@ -112,7 +111,7 @@ export function AppShell() {
             onExpand={() => applySidebarCollapsed(false)}
           />
           {!sidebarCollapsed && (
-            <div className="border-t" style={{ borderColor: "var(--border-subtle)" }}>
+            <div className="border-t border-line">
               <CloudBadge compact />
               <OfflineBadge compact />
               <InstallHint />
@@ -142,9 +141,8 @@ export function AppShell() {
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Primary"
-        className="flex min-h-14 shrink-0 min-[900px]:hidden items-stretch border-t bg-app-bg"
-        style={{
-          borderColor: "var(--border-subtle)",
+        className="flex min-h-14 shrink-0 min-[900px]:hidden items-stretch border-t border-line bg-app-bg"
+        style={{
           paddingBottom: "env(safe-area-inset-bottom, 0px)",
         }}
       >
@@ -173,8 +171,8 @@ export function AppShell() {
       {/* Mobile navigation drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Navigation">
-          <div className="absolute inset-0 animate-overlay-in" style={{ background: "var(--scrim)" }} onClick={() => setDrawerOpen(false)} />
-          <div className="absolute inset-y-0 left-0 w-[280px] overflow-y-auto overscroll-contain animate-fade-in border-r bg-surface" style={{ borderColor: "var(--border-subtle)" }}>
+          <div className="absolute inset-0 animate-overlay-in bg-scrim" onClick={() => setDrawerOpen(false)} />
+          <div className="absolute inset-y-0 left-0 w-[280px] overflow-y-auto overscroll-contain animate-fade-in border-r bg-surface border-line">
             <div className="flex items-center justify-between px-4 py-3.5">
               <span className="text-sm font-semibold">{APP_NAME}</span>
               <button type="button" className="icon-btn size-8" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
@@ -324,7 +322,7 @@ function Toasts() {
         <div
           key={toastEntry.id}
           role={toastEntry.kind === "error" ? "alert" : "status"}
-          className="pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-surface-raised px-4 py-3 text-sm shadow-[var(--shadow-overlay)] animate-fade-in"
+          className="pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-surface-raised px-4 py-3 text-sm shadow-overlay animate-fade-in"
           style={{
             borderColor: toastEntry.kind === "error" ? "color-mix(in srgb, var(--danger) 40%, transparent)" : "var(--border-subtle)",
           }}
@@ -379,7 +377,7 @@ function InstallHint() {
   if (isStandalone) return null;
 
   return (
-    <div className="m-3 rounded-xl border p-3 text-xs" style={{ borderColor: "var(--border-subtle)" }}>
+    <div className="m-3 rounded-xl border p-3 text-xs border-line">
       <p className="mb-2 text-text-secondary">Install this app for a window of its own and offline access.</p>
       <div className="flex gap-2">
         <button

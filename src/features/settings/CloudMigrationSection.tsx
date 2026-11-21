@@ -27,7 +27,7 @@ export function CloudMigrationSection() {
 
   if (!signedIn) {
     return (
-      <div className="space-y-2 rounded-xl border p-4 text-sm text-text-secondary" style={{ borderColor: "var(--border-subtle)" }}>
+      <div className="space-y-2 rounded-xl border p-4 text-sm text-text-secondary border-line">
         <div className="flex items-center gap-2 text-text-primary">
           <CloudIcon size={16} />
           <span>Move your library to the cloud</span>
@@ -42,7 +42,7 @@ export function CloudMigrationSection() {
   const failed = progress.items.filter((item) => item.status === "failed");
 
   return (
-    <div className="space-y-3 rounded-xl border p-4 text-sm" style={{ borderColor: "var(--border-subtle)" }}>
+    <div className="space-y-3 rounded-xl border p-4 text-sm border-line">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2 text-text-primary">
           <CloudIcon size={16} />
@@ -117,8 +117,8 @@ export function CloudMigrationSection() {
         {isRunning && (
           <button
             type="button"
-            className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover"
-            style={{ borderColor: "var(--border-strong)" }}
+            className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
+            
             onClick={() => cloud.cancelMigration()}
           >
             Stop after current file
@@ -127,8 +127,8 @@ export function CloudMigrationSection() {
         {progress.state === "complete" && progress.failed > 0 && (
           <button
             type="button"
-            className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover"
-            style={{ borderColor: "var(--border-strong)" }}
+            className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
+            
             onClick={() => void cloud.retryMigration()}
           >
             Retry {failed.length} failed

@@ -587,15 +587,14 @@ export function DynamicIslandNotification({ onOpenQueue }: { onOpenQueue?: () =>
         onMouseLeave={resumeAutoDismiss}
         onFocus={pauseAutoDismiss}
         onBlur={resumeAutoDismiss}
-        className={`pointer-events-auto relative flex cursor-pointer select-none items-center overflow-hidden border bg-surface ${
+        className={`pointer-events-auto relative flex cursor-pointer select-none items-center overflow-hidden border border-line bg-surface ${
           reducedMotion ? "" : "transition-all"
         } ${
           isExpanded
-            ? "min-h-[74px] w-[min(540px,calc(100vw-32px))] rounded-[30px] p-2.5 md:p-3 shadow-[var(--shadow-overlay)] hover:border-text-secondary/40 focus-visible:outline-2 focus-visible:outline-accent"
-            : "size-12 rounded-[18px] p-1 shadow-md"
+            ? "min-h-[74px] w-[min(540px,calc(100vw-32px))] rounded-floating p-2.5 md:p-3 shadow-overlay hover:border-text-secondary/40 focus-visible:outline-2 focus-visible:outline-accent"
+            : "size-12 rounded-tile p-1 shadow-md"
         } ${isCollapsing ? "scale-90 opacity-0" : "scale-100 opacity-100"}`}
-        style={{
-          borderColor: "var(--border-subtle)",
+        style={{
           transitionDuration: reducedMotion ? "0.01ms" : isExpanded ? "340ms" : "240ms",
           transitionTimingFunction: reducedMotion
             ? "linear"
@@ -609,7 +608,7 @@ export function DynamicIslandNotification({ onOpenQueue }: { onOpenQueue?: () =>
           className={`grid shrink-0 place-items-center bg-[#EF233C] text-white shadow-sm transition-all duration-300 ${
             isExpanded
               ? "size-13 md:size-14 rounded-[20px]"
-              : "size-10 rounded-[14px]"
+              : "size-10 rounded-xl"
           }`}
           aria-hidden
         >
@@ -630,14 +629,14 @@ export function DynamicIslandNotification({ onOpenQueue }: { onOpenQueue?: () =>
         >
           {/* Big Typography Error Title */}
           <div className="flex items-center leading-tight">
-            <span className="truncate text-[16px] md:text-[17px] font-bold tracking-tight text-text-primary">
+            <span className="truncate text-base md:text-[17px] font-bold tracking-tight text-text-primary">
               {current.title}
             </span>
           </div>
 
           {/* Track Information Pill */}
           {current.song && (
-            <div className="mt-1.5 inline-flex max-w-full items-center gap-1.5 self-start overflow-hidden rounded-full bg-surface-raised px-2.5 py-1 text-[11.5px] md:text-[12px] text-text-primary leading-none">
+            <div className="mt-1.5 inline-flex max-w-full items-center gap-1.5 self-start overflow-hidden rounded-full bg-surface-raised px-2.5 py-1 text-2xs md:text-[12px] text-text-primary leading-none">
               <MusicNoteIcon size={12} className="shrink-0 text-text-secondary" />
               <span className="truncate font-medium">{current.song}</span>
             </div>

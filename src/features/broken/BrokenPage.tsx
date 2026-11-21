@@ -186,14 +186,14 @@ export function BrokenPage() {
                 {track.title}
               </span>
               <span
-                className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                className={`shrink-0 rounded-md px-2 py-0.5 text-2xs font-medium ${
                   isTransient ? "bg-surface-raised text-text-secondary" : "bg-danger/15 text-danger"
                 }`}
               >
                 {badgeText}
               </span>
               {track.broken?.errorCode && (
-                <span className="shrink-0 rounded bg-surface-raised px-1.5 py-0.5 text-[10px] font-mono text-text-muted">
+                <span className="shrink-0 rounded bg-surface-raised px-1.5 py-0.5 text-3xs font-mono text-text-muted">
                   {track.broken.errorCode}
                 </span>
               )}
@@ -211,13 +211,13 @@ export function BrokenPage() {
 
             {/* Verbatim original error message for technical inspection */}
             {track.broken?.originalMessage && track.broken.originalMessage !== displaySummary && (
-              <div className="mt-1.5 rounded bg-surface-raised/80 px-2.5 py-1.5 text-[11px] font-mono text-text-secondary select-text overflow-x-auto max-w-full">
+              <div className="mt-1.5 rounded bg-surface-raised/80 px-2.5 py-1.5 text-2xs font-mono text-text-secondary select-text overflow-x-auto max-w-full">
                 {track.broken.originalMessage}
               </div>
             )}
 
             {/* Failure time and attempts */}
-            <p className="mt-1 text-[11px] text-text-muted">
+            <p className="mt-1 text-2xs text-text-muted">
               {track.broken?.failedAt ? `Failed ${new Date(track.broken.failedAt).toLocaleDateString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}
               {track.broken?.retryCount && track.broken.retryCount > 1 ? ` · ${track.broken.retryCount} attempts` : ""}
             </p>
@@ -299,7 +299,7 @@ export function BrokenPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end gap-5 md:gap-6">
         <span
-          className="grid size-32 shrink-0 place-items-center rounded-[var(--radius-tile)] bg-danger/10 text-danger shadow-sm md:size-40"
+          className="grid size-32 shrink-0 place-items-center rounded-tile bg-danger/10 text-danger shadow-sm md:size-40"
           aria-hidden
         >
           <WarningIcon size={48} className="text-danger" />
@@ -327,7 +327,7 @@ export function BrokenPage() {
           <h2 className="text-sm font-semibold text-text-primary">
             Broken / corrupted ({brokenTracks.length})
           </h2>
-          <div className="divide-y rounded-xl border bg-surface" style={{ borderColor: "var(--border-subtle)" }}>
+          <div className="divide-y rounded-xl border bg-surface border-line">
             {brokenTracks.map((track) => renderTrackRow(track, "broken"))}
           </div>
         </section>
@@ -339,7 +339,7 @@ export function BrokenPage() {
           <h2 className="text-sm font-semibold text-text-primary">
             Missing local files ({missingTracks.length})
           </h2>
-          <div className="divide-y rounded-xl border bg-surface" style={{ borderColor: "var(--border-subtle)" }}>
+          <div className="divide-y rounded-xl border bg-surface border-line">
             {missingTracks.map((track) => renderTrackRow(track, "missing"))}
           </div>
         </section>
@@ -367,7 +367,7 @@ export function BrokenPage() {
               </button>
             )}
           </div>
-          <div className="divide-y rounded-xl border bg-surface" style={{ borderColor: "var(--border-subtle)" }}>
+          <div className="divide-y rounded-xl border bg-surface border-line">
             {permissionTracks.map((track) => renderTrackRow(track, "permission"))}
           </div>
         </section>
@@ -379,7 +379,7 @@ export function BrokenPage() {
           <h2 className="text-sm font-semibold text-text-primary">
             Cloud unavailable ({cloudUnavailableTracks.length})
           </h2>
-          <div className="divide-y rounded-xl border bg-surface" style={{ borderColor: "var(--border-subtle)" }}>
+          <div className="divide-y rounded-xl border bg-surface border-line">
             {cloudUnavailableTracks.map((track) => renderTrackRow(track, "cloud"))}
           </div>
         </section>

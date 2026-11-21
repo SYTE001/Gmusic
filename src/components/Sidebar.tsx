@@ -186,12 +186,12 @@ export function SidebarContent({
         </button>
       </nav>
 
-      <div className="mx-3 my-3 border-t" style={{ borderColor: "var(--border-subtle)" }} />
+      <div className="mx-3 my-3 border-t border-line" />
 
       {!collapsed && (
         <div className="px-3">
           <div className="px-1 pb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Playlists</span>
+            <span className="text-2xs font-semibold uppercase tracking-wider text-text-muted">Playlists</span>
           </div>
           <div className="pb-2" role="list" aria-label="Your playlists">
             <div role="listitem" className="contents">
@@ -252,7 +252,7 @@ export function SidebarContent({
         </div>
       )}
 
-      <div className="border-t" style={{ borderColor: "var(--border-subtle)" }} />
+      <div className="border-t border-line" />
       <nav
         aria-label="Secondary"
         className={`flex flex-col gap-0.5 py-2 ${collapsed ? "items-center px-2" : "px-3"}`}
@@ -391,8 +391,8 @@ const SidebarPlaylistRow = memo(function SidebarPlaylistRow({ playlist, trackIds
             }
           }}
           aria-label="Playlist name"
-          className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent border-line"
+          
         />
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className="rounded-lg px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover" onClick={() => setRenaming(false)}>

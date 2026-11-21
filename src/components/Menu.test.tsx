@@ -37,9 +37,9 @@ describe("Menu component", () => {
     expect(container.contains(menu)).toBe(false);
     expect(document.body.contains(menu)).toBe(true);
 
-    // Verify fixed position and high z-index
+    // Verify fixed position and high z-index (popover tier, above modals)
     expect(menu.className).toContain("fixed");
-    expect(menu.className).toContain("z-[100]");
+    expect(menu.className).toContain("z-[var(--z-popover)]");
 
     // Verify items
     expect(screen.getByText("Actions")).toBeDefined();

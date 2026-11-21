@@ -30,8 +30,8 @@ export function MatchPickerDialog({
           <button
             key={candidate.record.id}
             type="button"
-            className="flex w-full flex-col gap-0.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover"
-            style={{ borderColor: "var(--border-subtle)" }}
+            className="flex w-full flex-col gap-0.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover border-line"
+            
             onClick={() => onPick(candidate)}
           >
             <span className="flex items-center gap-2">
@@ -39,16 +39,16 @@ export function MatchPickerDialog({
                 {candidate.record.trackName || "Unknown title"}
               </span>
               {candidate.capability === "word" && (
-                <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-[10px] text-accent">word sync</span>
+                <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-3xs text-accent">word sync</span>
               )}
               {candidate.capability === "line" && (
-                <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-[10px] text-success">synced</span>
+                <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-3xs text-success">synced</span>
               )}
               {candidate.capability === "instrumental" && (
-                <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-[10px] text-text-muted">instrumental</span>
+                <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-3xs text-text-muted">instrumental</span>
               )}
               {candidate.capability === "plain" && (
-                <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-[10px] text-text-muted">plain</span>
+                <span className="shrink-0 rounded-full bg-surface-raised px-2 py-0.5 text-3xs text-text-muted">plain</span>
               )}
             </span>
             <span className="truncate text-xs text-text-secondary">

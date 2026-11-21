@@ -63,8 +63,8 @@ export function AddSongsToPlaylistDialog({
         onChange={(event) => setQuery(event.target.value)}
         placeholder="Search your library…"
         aria-label="Search songs to add"
-        className="mb-3 w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent"
-        style={{ borderColor: "var(--border-subtle)" }}
+        className="mb-3 w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent border-line"
+        
       />
       <div className="max-h-72 space-y-0.5 overflow-y-auto" role="listbox" aria-label="Songs" aria-multiselectable>
         {candidates.length === 0 && <p className="px-1 py-3 text-sm text-text-muted">No songs available to add.</p>}
@@ -92,7 +92,7 @@ export function AddSongsToPlaylistDialog({
           </label>
         ))}
       </div>
-      <div className="mt-4 flex items-center justify-between border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+      <div className="mt-4 flex items-center justify-between border-t pt-4 border-line">
         <span className="text-xs text-text-muted">{selected.size} selected</span>
         <div className="flex gap-2">
           <button type="button" className="rounded-lg px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover" onClick={onClose}>
@@ -157,7 +157,7 @@ export function AddToPlaylistDialog({
           </button>
         ))}
       </div>
-      <div className="mt-4 flex gap-2 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+      <div className="mt-4 flex gap-2 border-t pt-4 border-line">
         <input
           type="text"
           value={newName}
@@ -167,8 +167,8 @@ export function AddToPlaylistDialog({
           }}
           placeholder="New playlist name"
           aria-label="New playlist name"
-          className="min-w-0 flex-1 rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="min-w-0 flex-1 rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent border-line"
+          
         />
         <button
           type="button"

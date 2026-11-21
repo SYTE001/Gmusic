@@ -87,7 +87,7 @@ export function PlaylistDetailPage() {
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-end gap-5 md:gap-6">
-        <Artwork trackId={available[0]?.id ?? null} alt="" className="size-36 shadow-lg md:size-44" rounded="rounded-[var(--radius-tile)]" />
+        <Artwork trackId={available[0]?.id ?? null} alt="" className="size-36 shadow-lg md:size-44" rounded="rounded-tile" />
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-text-muted">Playlist</p>
           <h1 className="mt-1.5 break-words text-[clamp(1.9rem,4.5vw,3rem)] font-bold leading-tight tracking-tight">{playlist.name}</h1>
@@ -108,7 +108,7 @@ export function PlaylistDetailPage() {
             </button>
             <button
               type="button"
-              className="inline-flex size-10 items-center justify-center rounded-[14px] border bg-surface/40 text-text-secondary transition-all hover:border-[var(--border-strong)] hover:bg-surface-hover hover:text-text-primary active:scale-95 disabled:opacity-40"
+              className="inline-flex size-10 items-center justify-center rounded-xl border bg-surface/40 text-text-secondary transition-all hover:border-line-strong hover:bg-surface-hover hover:text-text-primary active:scale-95 disabled:opacity-40"
               style={{ borderColor: "color-mix(in srgb, var(--border-strong) 45%, transparent)" }}
               title="Shuffle play playlist"
               aria-label="Shuffle play playlist"
@@ -119,7 +119,7 @@ export function PlaylistDetailPage() {
             </button>
             <button
               type="button"
-              className="inline-flex size-10 items-center justify-center rounded-[14px] border bg-surface/40 text-text-secondary transition-all hover:border-[var(--border-strong)] hover:bg-surface-hover hover:text-text-primary active:scale-95"
+              className="inline-flex size-10 items-center justify-center rounded-xl border bg-surface/40 text-text-secondary transition-all hover:border-line-strong hover:bg-surface-hover hover:text-text-primary active:scale-95"
               style={{ borderColor: "color-mix(in srgb, var(--border-strong) 45%, transparent)" }}
               title="Add songs to this playlist"
               aria-label="Add songs to this playlist"
@@ -251,8 +251,8 @@ export function PlaylistDetailPage() {
             }
           }}
           aria-label="Playlist name"
-          className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-accent border-line"
+          
         />
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" className="rounded-lg px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover" onClick={() => setRenaming(false)}>
