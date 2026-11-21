@@ -452,7 +452,7 @@ describe("Mobile Compact Now Playing Dock (< 900px)", () => {
     },
   );
 
-  it("adds the Player options overflow menu (Mute/lyrics) to the compact dock at 768px (Phase 8C)", () => {
+  it("adds the Player options overflow menu and volume slider to the compact dock at 768px (Phase 8C)", () => {
     Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 768 });
     useSettingsStore.setState({ prefs: { ...DEFAULT_PREFERENCES, miniPlayerMode: "standard" }, loaded: true });
 
@@ -471,16 +471,56 @@ describe("Mobile Compact Now Playing Dock (< 900px)", () => {
     // Core streamlined cluster unchanged at this width
     expect(screen.getByRole("button", { name: "Open Now Playing" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Next track" })).toBeTruthy();
-    // Volume slider still belongs to the desktop dock only
-    expect(screen.queryByRole("button", { name: /volume/i })).toBeNull();
 
-    // Opening the menu exposes Mute/Unmute — the accessible volume control
+    // Opening the menu exposes Mute/Unmute — the accessible mute control
     // for the 768-899px band where the desktop dock never mounts.
     fireEvent.click(optionsTrigger);
     const menu = screen.getByRole("menu", { name: "Player options" });
     const items = [...menu.querySelectorAll("[role='menuitem']")].map((item) => item.textContent?.trim());
     expect(items).toContain("Mute");
     expect(items).toContain("Open Lyrics");
+  });
+
+  it("exposes an operable volume slider on the compact dock at 768px (Phase 8C follow-up)", () => {
+    Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 768 });
+    useSettingsStore.setState({ prefs: { ...DEFAULT_PREFERENCES, miniPlayerMode: "standard" }, loaded: true });
+    const setVolume = vi.fn();
+    usePlaybackStore.setState({ volume: 0.8, isMuted: false, setVolume });
+
+    render(
+      <MemoryRouter>
+        <MiniPlayer onToggleQueue={() => undefined} queueOpen={false} />
+      </MemoryRouter>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Open volume slider" });
+    expect(trigger).toBeTruthy();
+
+    fireEvent.click(trigger);
+    const group = screen.getByRole("group", { name: "Volume" });
+    const slider = within(group).getByRole("slider", { name: "Volume" }) as HTMLInputElement;
+    expect(slider.value).toBe("0.8");
+
+    // Pointer/keyboard changes on the native range input drive the store.
+    fireEvent.change(slider, { target: { value: "0.5" } });
+    expect(setVolume).toHaveBeenCalledWith(0.5);
+
+    // The mute toggle stays available inside the popover.
+    fireEvent.click(within(group).getByRole("button", { name: "Mute" }));
+    expect(usePlaybackStore.getState().isMuted).toBe(true);
+  });
+
+  it("keeps the volume control off the compact dock below 768px (Phase 8C follow-up)", () => {
+    Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 430 });
+    useSettingsStore.setState({ prefs: { ...DEFAULT_PREFERENCES, miniPlayerMode: "standard" }, loaded: true });
+
+    render(
+      <MemoryRouter>
+        <MiniPlayer onToggleQueue={() => undefined} queueOpen={false} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole("button", { name: /volume/i })).toBeNull();
   });
 
   it("toggles play/pause and advances next track without navigating away", async () => {
