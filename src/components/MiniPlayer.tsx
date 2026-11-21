@@ -440,6 +440,7 @@ function MobileMiniPlayerDock({ miniPlayerMode }: { miniPlayerMode: MiniPlayerMo
               cluster unchanged (Phase 8C). */}
           {showOverflowMenu && (
             <div className="flex items-center">
+              <VolumeControl wrapperClassName="relative flex items-center" />
               <Menu
                 buttonLabel="Player options"
                 items={() => [
@@ -878,7 +879,7 @@ function VolumeLevelIcon({ level, size }: { level: "mute" | "low" | "normal"; si
  * slider. Volume is owned by the playback store/engine; opening, closing and
  * dragging never touches playback position.
  */
-function VolumeControl() {
+function VolumeControl({ wrapperClassName = "relative hidden min-[900px]:block" }: { wrapperClassName?: string }) {
   const volume = usePlaybackStore((state) => state.volume);
   const isMuted = usePlaybackStore((state) => state.isMuted);
   const [open, setOpen] = useState(false);
@@ -914,10 +915,10 @@ function VolumeControl() {
 
   const percent = Math.round(effectiveVolume * 100);
 
-  // Visible whenever the desktop dock is mounted (≥900px). Below 900px the
-  // compact dock's overflow menu owns Mute/Unmute (Phase 8C).
+  // Default wrapper hides the control below 900px where the desktop dock
+  // never mounts; the compact dock reuses it for the 768-899px band.
   return (
-    <div ref={containerRef} className="relative hidden min-[900px]:block">
+    <div ref={containerRef} className={wrapperClassName}>
       <button
         ref={triggerRef}
         type="button"
