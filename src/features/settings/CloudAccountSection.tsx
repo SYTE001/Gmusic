@@ -17,7 +17,7 @@ export function CloudAccountSection() {
   if (!cloudConfigured()) {
     return (
       <Section title="Cloud">
-        <div className="space-y-2 rounded-xl border p-4 text-sm text-text-secondary" style={{ borderColor: "var(--border-subtle)" }}>
+        <div className="space-y-2 rounded-xl border p-4 text-sm text-text-secondary border-line">
           <p>Cloud library sync is not configured in this build.</p>
           <p className="text-text-muted">
             Everything keeps working from this device, exactly as before. See <span className="tabular-nums">README</span> for the
@@ -54,7 +54,7 @@ export function CloudAccountSection() {
   return (
     <Section title="Cloud">
       {cloud.status === "authenticated" && cloud.user ? (
-        <div className="space-y-3 rounded-xl border p-4 text-sm" style={{ borderColor: "var(--border-subtle)" }}>
+        <div className="space-y-3 rounded-xl border p-4 text-sm border-line">
           <div className="flex items-center gap-2 text-text-primary">
             <CloudCheckIcon size={16} />
             <span className="truncate">Signed in as {cloud.user.email}</span>
@@ -71,8 +71,8 @@ export function CloudAccountSection() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover disabled:opacity-50"
-              style={{ borderColor: "var(--border-strong)" }}
+              className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover disabled:opacity-50 border-line-strong"
+              
               disabled={cloud.syncStatus === "syncing"}
               onClick={() => void cloud.syncNow()}
             >
@@ -80,8 +80,8 @@ export function CloudAccountSection() {
             </button>
             <button
               type="button"
-              className="rounded-lg border px-3.5 py-1.5 text-sm text-text-secondary transition-colors hover:bg-surface-hover disabled:opacity-50"
-              style={{ borderColor: "var(--border-strong)" }}
+              className="rounded-lg border px-3.5 py-1.5 text-sm text-text-secondary transition-colors hover:bg-surface-hover disabled:opacity-50 border-line-strong"
+              
               disabled={cloud.busy}
               onClick={() => void cloud.signOut()}
             >
@@ -90,7 +90,7 @@ export function CloudAccountSection() {
           </div>
         </div>
       ) : (
-        <form className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border-subtle)" }} onSubmit={onSubmit}>
+        <form className="space-y-3 rounded-xl border p-4 border-line" onSubmit={onSubmit}>
           <div className="flex items-center gap-2 text-sm text-text-primary">
             <CloudIcon size={16} />
             <span>{mode === "sign-in" ? "Sign in to sync your library" : "Create a cloud account"}</span>
@@ -101,8 +101,8 @@ export function CloudAccountSection() {
             placeholder="Email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
-            className="w-full rounded-lg border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-            style={{ borderColor: "var(--border-subtle)" }}
+            className="w-full rounded-lg border bg-surface px-3 py-2 text-sm outline-none focus:border-accent border-line"
+            
             aria-label="Email"
           />
           <input
@@ -111,8 +111,8 @@ export function CloudAccountSection() {
             placeholder="Password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            className="w-full rounded-lg border bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-            style={{ borderColor: "var(--border-subtle)" }}
+            className="w-full rounded-lg border bg-surface px-3 py-2 text-sm outline-none focus:border-accent border-line"
+            
             aria-label="Password"
           />
           {cloud.authError && <p className="text-xs text-danger">{cloud.authError}</p>}

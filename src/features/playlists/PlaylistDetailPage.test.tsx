@@ -142,18 +142,18 @@ describe("PlaylistDetailPage alignment and reorder tests", () => {
     expect(menu3.className).toContain("size-8");
   });
 
-  it("renders header action buttons with smooth squircle rounded-[14px] and size-10 styling", () => {
+  it("renders header action buttons with rounded-xl and size-10 styling", () => {
     renderPage();
 
     const shuffleBtn = screen.getByRole("button", { name: "Shuffle play playlist" });
     const addBtn = screen.getByRole("button", { name: "Add songs to this playlist" });
 
     expect(shuffleBtn.className).toContain("size-10");
-    expect(shuffleBtn.className).toContain("rounded-[14px]");
+    expect(shuffleBtn.className).toContain("rounded-xl");
     expect(shuffleBtn.className).toContain("border");
 
     expect(addBtn.className).toContain("size-10");
-    expect(addBtn.className).toContain("rounded-[14px]");
+    expect(addBtn.className).toContain("rounded-xl");
     expect(addBtn.className).toContain("border");
   });
 });

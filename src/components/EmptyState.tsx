@@ -13,7 +13,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-[var(--radius-tile)] border border-dashed px-6 py-14 text-center" style={{ borderColor: "var(--border-subtle)" }}>
+    <div className="flex flex-col items-center justify-center gap-3 rounded-tile border border-dashed px-6 py-14 text-center border-line">
       <div className="text-text-muted" aria-hidden>
         {icon}
       </div>

@@ -150,7 +150,7 @@ export function Menu({
             data-placement={placement}
             aria-label={buttonLabel}
             onKeyDown={onKeyDownList}
-            className="fixed z-[100] min-w-48 overflow-y-auto rounded-xl p-1.5 shadow-[var(--shadow-overlay)] animate-fade-in border border-[var(--border-subtle)] bg-[var(--surface)] text-text-primary"
+            className="fixed z-[var(--z-popover)] min-w-48 overflow-y-auto rounded-xl p-1.5 shadow-overlay animate-fade-in border border-line bg-surface text-text-primary"
             style={coords}
           >
             {resolvedItems.map((item, index) => {
@@ -166,7 +166,7 @@ export function Menu({
                 return (
                   <div
                     key={`head-${index}`}
-                    className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted"
+                    className="px-3 py-1.5 text-2xs font-semibold uppercase tracking-wider text-text-muted"
                   >
                     {item.label}
                   </div>

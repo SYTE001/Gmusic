@@ -69,8 +69,8 @@ export function RecentPage() {
           {recent.length > visible.length && (
             <button
               type="button"
-              className="rounded-lg border px-4 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-              style={{ borderColor: "var(--border-subtle)" }}
+              className="rounded-lg border px-4 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary border-line"
+              
               onClick={() => setLimit((value) => value + 100)}
             >
               Show more ({recent.length - visible.length} remaining)

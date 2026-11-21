@@ -201,8 +201,7 @@ export function LibraryMetadataSection() {
       {/* Empty library state */}
       {tracks.length === 0 ? (
         <div
-          className="rounded-xl border p-6 text-center text-sm text-text-secondary"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="rounded-xl border p-6 text-center text-sm text-text-secondary border-line"
         >
           <MusicNoteIcon size={24} className="mx-auto mb-2 text-text-muted" />
           <p className="font-medium text-text-primary">Your library is empty</p>
@@ -220,8 +219,8 @@ export function LibraryMetadataSection() {
               placeholder="Search tracks by title…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-lg border bg-surface-raised pl-9 pr-8 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-accent"
-              style={{ borderColor: "var(--border-subtle)" }}
+              className="w-full rounded-lg border bg-surface-raised pl-9 pr-8 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-accent border-line"
+              
               aria-label="Search tracks by title"
             />
             {searchQuery && (
@@ -239,8 +238,7 @@ export function LibraryMetadataSection() {
           {/* Search count or empty search */}
           {filteredTracks.length === 0 ? (
             <div
-              className="rounded-xl border p-6 text-center text-sm text-text-secondary"
-              style={{ borderColor: "var(--border-subtle)" }}
+              className="rounded-xl border p-6 text-center text-sm text-text-secondary border-line"
             >
               <p className="font-medium text-text-primary">No tracks found</p>
               <p className="mt-1 text-xs text-text-muted">
@@ -257,8 +255,7 @@ export function LibraryMetadataSection() {
                 return (
                   <div
                     key={track.id}
-                    className="rounded-xl border p-3.5 transition-colors"
-                    style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--surface-raised)" }}
+                    className="rounded-xl border border-line p-3.5 transition-colors bg-surface-raised"
                   >
                     {!isEditing ? (
                       /* Collapsed row view */
@@ -271,7 +268,7 @@ export function LibraryMetadataSection() {
                             {/* Sync Status Badge */}
                             {isPending ? (
                               <span
-                                className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-warning bg-warning/15"
+                                className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium text-warning bg-warning/15"
                                 title="Cloud sync pending; queued for retry"
                               >
                                 <WarningIcon size={11} />
@@ -279,7 +276,7 @@ export function LibraryMetadataSection() {
                               </span>
                             ) : isCloudSynced ? (
                               <span
-                                className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-accent bg-accent/15"
+                                className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium text-accent bg-accent/15"
                                 title="Synchronized with cloud"
                               >
                                 <CloudCheckIcon size={11} />
@@ -287,7 +284,7 @@ export function LibraryMetadataSection() {
                               </span>
                             ) : (
                               <span
-                                className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-text-muted bg-surface-hover"
+                                className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium text-text-muted bg-surface-hover"
                                 title="Stored on this device"
                               >
                                 <CheckIcon size={11} />
@@ -311,8 +308,8 @@ export function LibraryMetadataSection() {
                         <button
                           type="button"
                           onClick={() => startEditing(track)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium text-text-primary transition-colors hover:bg-surface-hover"
-                          style={{ borderColor: "var(--border-strong)" }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
+                          
                           aria-label={`Edit metadata for ${track.title}`}
                         >
                           <EditIcon size={12} />
@@ -329,8 +326,7 @@ export function LibraryMetadataSection() {
                         className="space-y-3"
                       >
                         <div
-                          className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-xs text-text-muted"
-                          style={{ borderColor: "var(--border-subtle)" }}
+                          className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 text-xs text-text-muted border-line"
                         >
                           <div className="flex items-center gap-2">
                             <span>Stable ID:</span>
@@ -355,8 +351,8 @@ export function LibraryMetadataSection() {
                             value={draftTitle}
                             onChange={(e) => setDraftTitle(e.target.value)}
                             disabled={isSaving}
-                            className="mt-1 w-full rounded-lg border bg-surface px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-accent"
-                            style={{ borderColor: "var(--border-strong)" }}
+                            className="mt-1 w-full rounded-lg border bg-surface px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-accent border-line-strong"
+                            
                             placeholder="Track title"
                             required
                           />
@@ -376,8 +372,8 @@ export function LibraryMetadataSection() {
                             value={draftDescription}
                             onChange={(e) => setDraftDescription(e.target.value)}
                             disabled={isSaving}
-                            className="mt-1 w-full rounded-lg border bg-surface px-3 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-accent"
-                            style={{ borderColor: "var(--border-strong)" }}
+                            className="mt-1 w-full rounded-lg border bg-surface px-3 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-accent border-line-strong"
+                            
                             placeholder="Add personal notes, lyric summaries, or tags…"
                           />
                         </div>
@@ -410,8 +406,7 @@ export function LibraryMetadataSection() {
                               type="button"
                               disabled={isSaving}
                               onClick={cancelEditing}
-                              className="rounded-lg border px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-hover"
-                              style={{ borderColor: "var(--border-strong)" }}
+                              className="rounded-lg border px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-hover border-line-strong"
                             >
                               Cancel
                             </button>

@@ -338,7 +338,7 @@ export function MobilePlayer({
           <ChevronDownIcon size={22} />
         </button>
         <div className="min-w-0 flex-1 px-3 text-center">
-          <h1 className="truncate text-[15px] font-semibold tracking-tight text-text-primary sm:text-base">
+          <h1 className="truncate text-body font-semibold tracking-tight text-text-primary sm:text-base">
             {track.title}
           </h1>
           <p className="truncate text-xs font-medium text-text-secondary sm:text-[13px]">
@@ -380,7 +380,7 @@ export function MobilePlayer({
         <>
           {/* Layer 1: Full-width upper artwork (65-75% height) with soft bottom transition */}
           <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-[72%] overflow-hidden rounded-t-[24px] mobile-artwork-layer"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[72%] overflow-hidden rounded-t-floating mobile-artwork-layer"
             data-mobile-artwork-layer="true"
           >
             <img

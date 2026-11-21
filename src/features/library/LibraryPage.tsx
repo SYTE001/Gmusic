@@ -71,7 +71,7 @@ export function LibraryPage() {
         <ImportMusicButtons />
       </div>
 
-      <div role="tablist" aria-label="Library views" className="flex w-fit rounded-lg border p-0.5" style={{ borderColor: "var(--border-subtle)" }}>
+      <div role="tablist" aria-label="Library views" className="flex w-fit rounded-lg border p-0.5 border-line">
         {(["songs", "albums", "artists", "broken"] as ViewMode[]).map((mode) => (
           <button
             key={mode}
@@ -108,7 +108,7 @@ export function LibraryPage() {
       {view === "albums" && (
         <>
           {filteredAlbums.length === 0 ? (
-            <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted" style={{ borderColor: "var(--border-subtle)" }}>
+            <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted border-line">
               No albums match “{query}”.
             </p>
           ) : (
@@ -139,7 +139,7 @@ export function LibraryPage() {
       {view === "artists" && (
         <>
           {filteredArtists.length === 0 ? (
-            <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted" style={{ borderColor: "var(--border-subtle)" }}>
+            <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted border-line">
               No artists match “{query}”.
             </p>
           ) : (

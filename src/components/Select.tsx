@@ -128,12 +128,11 @@ export function Select<T extends string = string>({
           isSmall ? "h-8 px-2.5 py-1 text-xs" : "h-9 px-3 py-1.5 text-sm"
         } ${
           disabled
-            ? "cursor-not-allowed opacity-50"
+            ? "cursor-not-allowed border-line opacity-50"
             : open
               ? "border-accent bg-surface-raised shadow-xs"
-              : "bg-surface hover:bg-surface-hover hover:border-[var(--border-strong)]"
+              : "border-line bg-surface hover:bg-surface-hover hover:border-line-strong"
         } ${buttonClassName}`}
-        style={{ borderColor: open ? "var(--accent)" : "var(--border-subtle)" }}
       >
         <span className="flex items-center gap-1.5 truncate">
           {selectedOption?.icon && <span className="shrink-0">{selectedOption.icon}</span>}
@@ -155,8 +154,7 @@ export function Select<T extends string = string>({
           aria-label={ariaLabel}
           className={`surface-card absolute ${
             align === "right" ? "right-0" : "left-0"
-          } top-[calc(100%+6px)] z-50 min-w-[max(100%,160px)] max-h-64 overflow-y-auto p-1 shadow-[var(--shadow-overlay)] animate-fade-in ${dropdownClassName}`}
-          style={{ background: "var(--surface)", borderColor: "var(--border-subtle)" }}
+          } top-[calc(100%+6px)] z-50 min-w-[max(100%,160px)] max-h-64 overflow-y-auto p-1 shadow-overlay animate-fade-in ${dropdownClassName}`}
         >
           {options.map((option, index) => {
             const isSelected = option.value === value;

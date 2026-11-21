@@ -309,7 +309,6 @@ export function CommandPalette({
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start justify-center p-2 pt-4 sm:p-4 sm:pt-[11vh]"
-      style={{ background: "var(--scrim)" }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -321,13 +320,11 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command Palette"
-        className="surface-card flex max-h-[88dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl shadow-[var(--shadow-overlay)] animate-fade-in sm:max-h-[72vh]"
-        style={{ background: "var(--surface)", borderColor: "var(--border-subtle)" }}
+        className="surface-card flex max-h-[88dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl shadow-overlay animate-fade-in sm:max-h-[72vh]"
       >
         {/* Top search bar */}
         <div
-          className="flex shrink-0 items-center gap-3 border-b px-4 py-3"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="flex shrink-0 items-center gap-3 border-b px-4 py-3 border-line"
         >
           <SearchIcon size={18} className="shrink-0 text-text-muted" />
           <input
@@ -365,7 +362,7 @@ export function CommandPalette({
                 }
               }
             }}
-            className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:text-[15px]"
+            className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted sm:text-body"
           />
           {query && (
             <button
@@ -411,7 +408,7 @@ export function CommandPalette({
             <div className="space-y-2">
               {results.commands.length > 0 && (
                 <div>
-                  <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <div className="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wider text-text-muted">
                     Commands
                   </div>
                   {results.commands.map((cmd) => {
@@ -441,10 +438,10 @@ export function CommandPalette({
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium">{cmd.label}</span>
                           {cmd.disabled && cmd.disabledReason && (
-                            <span className="block truncate text-[11px] text-text-muted">{cmd.disabledReason}</span>
+                            <span className="block truncate text-2xs text-text-muted">{cmd.disabledReason}</span>
                           )}
                         </span>
-                        <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium text-text-muted" style={{ borderColor: "var(--border-subtle)" }}>
+                        <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-3xs font-medium text-text-muted border-line">
                           {cmd.category}
                         </span>
                         {cmd.shortcut && (
@@ -460,7 +457,7 @@ export function CommandPalette({
 
               {results.tracks.length > 0 && (
                 <div>
-                  <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <div className="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wider text-text-muted">
                     Tracks
                   </div>
                   {results.tracks.map((track) => {
@@ -494,7 +491,7 @@ export function CommandPalette({
                         {track.durationMs !== null && (
                           <span className="shrink-0 text-xs tabular-nums text-text-muted">{formatClock(track.durationMs)}</span>
                         )}
-                        <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium text-text-muted" style={{ borderColor: "var(--border-subtle)" }}>
+                        <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-3xs font-medium text-text-muted border-line">
                           Track
                         </span>
                       </div>
@@ -505,7 +502,7 @@ export function CommandPalette({
 
               {results.playlists.length > 0 && (
                 <div>
-                  <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                  <div className="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wider text-text-muted">
                     Playlists
                   </div>
                   {results.playlists.map((playlist) => {
@@ -535,7 +532,7 @@ export function CommandPalette({
                           <span className="block truncate text-sm font-medium text-text-primary">{playlist.name}</span>
                           <span className="block truncate text-xs text-text-muted">{playlist.trackIds.length} songs</span>
                         </span>
-                        <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-medium text-text-muted" style={{ borderColor: "var(--border-subtle)" }}>
+                        <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-3xs font-medium text-text-muted border-line">
                           Playlist
                         </span>
                       </div>
@@ -549,8 +546,8 @@ export function CommandPalette({
 
         {/* Footer hints */}
         <div
-          className="hidden shrink-0 items-center justify-between border-t px-4 py-2 text-[11px] text-text-muted sm:flex"
-          style={{ borderColor: "var(--border-subtle)" }}
+          className="hidden shrink-0 items-center justify-between border-t px-4 py-2 text-2xs text-text-muted sm:flex border-line"
+          
         >
           <div className="flex items-center gap-3">
             <span>
