@@ -67,6 +67,33 @@ Streaming Node artifact hashes matched independent PowerShell `Get-FileHash`. Pr
 | Post-fix quality gates | `npm run typecheck`, `npm run lint`, full `npm test` **976/976 across 78 files**, `npm run build`, 3 Node release-helper tests, Rust fmt check, Clippy `-D warnings`, **71 Rust tests** — all PASS |
 | Test-only adaptations | `tsconfig.app.json` `types` adds `"node"` (vitest 4 globals no longer re-export Node types); explicit `Mock` typing/implementations in `DynamicIslandNotification.test.tsx` and `mediaSession.test.ts`; `artworkService.test.ts` switches to `vi.resetAllMocks()` (vitest 4 `restoreAllMocks` only restores `vi.spyOn`) |
 
+## Post-merge rebuild evidence (2026-11-21, merged main `9b213ec`)
+
+| Gate | Status |
+|---|---|
+| PR #13 merge verified | PASS. GitHub API: `state: closed`, `merged: true`, `merged_at 2026-11-21T14:00:27Z`, merge commit `9b213ec0765c59a046bf675a78f9e8144cf144bc` ("Merge pull request #13 from SYTE001/fix/desktop-phase7-hardening"), head `58c8fe0` |
+| Local `main` synchronized | PASS. Fast-forward `1ed7c83` → `9b213ec` (`--ff-only`, no history rewrite); `main...origin/main` even afterwards |
+| Merged tree equals audited tip | PASS. `git diff 58c8fe0 9b213ec` empty; the audit-remediation gate evidence above applies to identical sources |
+| Gates re-run on merged main | PASS. Version validation (`Validated Gmusic 1.1.0`), 3 Node release-helper tests, `npm run typecheck`, `npm run lint`, full `npm test` **976/976 across 78 files**, `npm run build`, Rust fmt check, Clippy `-D warnings`, **71 Rust tests** |
+| Production MSI/NSIS build | PASS. `npm run desktop:build -- --ci --target x86_64-pc-windows-msvc --bundles msi,nsis -- --locked`, exit 0, `Finished release profile [optimized]` in 4m 39s (warm Cargo cache; Phase 7 cold build was 20m 55s) |
+| Cloud configuration disabled | PASS. `.env.local` held aside during packaging and restored afterwards; packaged `dist` verified to contain **0** occurrences of the configured `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` values. Local env values not committed or reproduced here |
+| Freshness proof | PASS. Stale Phase 7 bundles (`c2fd2fe7…` MSI / `f56ac2eb…` NSIS) were present pre-build; post-build hashes differ for both formats |
+| Independent SHA-256 verification | PASS. Three-way agreement: streaming Node collection hash, `sha256sum --strict --check SHA256SUMS.txt` (both OK), PowerShell `Get-FileHash` |
+| Authenticode signing | NOT RUN/unsigned. `Get-AuthenticodeSignature` reports **NotSigned** for MSI, NSIS installer and app EXE; SmartScreen/unknown-publisher prompts expected |
+| Release tag / publication | NOT EXECUTED; not authorized |
+
+Production artifacts built from merged main commit `9b213ec0765c59a046bf675a78f9e8144cf144bc` (tree identical to `58c8fe0`), app version 1.1.0, target x86_64-pc-windows-msvc, Node 26.13.1, Rust 1.100.0 MSVC, locked Tauri CLI.
+
+| Artifact | Bytes | SHA-256 | Authenticode |
+|---|---:|---|---|
+| `Gmusic_1.1.0_x64_en-US.msi` | 7,815,168 | `6885743db9c6e510a7df3509e1d012e02c5fe19c45b2460b34ece8a46e77197f` | NotSigned |
+| `Gmusic_1.1.0_x64-setup.exe` | 5,614,657 | `d56f01411333936e1b6d738188eb89c9eafe697986c22fd6388bf85d2c9b9c4f` | NotSigned |
+| `gmusic.exe` | 20,990,464 | `b748b656ac8813ab48a4838184d7d3f5c3ef760d62ef13b921b09f2f73ef7116` | NotSigned |
+
+Raw manifest: [pr13-main-artifacts.json](benchmarks/pr13-main-artifacts.json). Staged installers and `SHA256SUMS.txt` live under `dist/desktop-evidence/pr13-main-9b213ec/` (gitignored local staging; copy, then re-verify hashes after transfer). Checksums detect corruption but do not authenticate the publisher.
+
+Manual acceptance run sheet: [WINDOWS_ACCEPTANCE_CHECKLIST.md](WINDOWS_ACCEPTANCE_CHECKLIST.md). All human trials (fresh install, launch/WebView2/SQLite, audible playback, lyrics, upgrade, uninstall, one-hour soak) remain **NOT RUN**; no manual gate was marked complete on the strength of this rebuild.
+
 ## Required human gates before public publication
 
 | Acceptance gate | Status |
@@ -91,6 +118,8 @@ Streaming Node artifact hashes matched independent PowerShell `Get-FileHash`. Pr
 | Maintainer approves draft contents and manually publishes | Not executed; workflow never publishes |
 
 ## Manual test protocol
+
+The fillable per-trial run sheet is [WINDOWS_ACCEPTANCE_CHECKLIST.md](WINDOWS_ACCEPTANCE_CHECKLIST.md); record evidence there and transfer results back into the gate tables above.
 
 Use a disposable Windows VM/user with a recorded pre-test snapshot. Record OS/MSVC/WebView2 version, installer hash, format, version and test date. Do not overwrite an existing user's profile. Check [RELEASE.md](RELEASE.md) for data paths and consistent closed-process backup requirements.
 
