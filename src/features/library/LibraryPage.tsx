@@ -10,6 +10,7 @@ import { LibraryIcon, MusicNoteIcon } from "../../components/Icons";
 import { formatDurationLong } from "../../utils/misc";
 import { useTrackActions } from "./useTrackActions";
 import { Menu } from "../../components/Menu";
+import { PageSkeleton } from "../../components/PageSkeleton";
 import { recordComponentRender } from "../../utils/perf";
 
 import { BrokenPage } from "../broken/BrokenPage";
@@ -45,6 +46,17 @@ export function LibraryPage() {
           </button>
         }
       />
+    );
+  }
+
+  // While the store hydrates from IndexedDB the track list is empty but the
+  // library is not — show a skeleton instead of the false empty state (8C).
+  if (status === "loading") {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
+        <PageSkeleton rows={6} tiles={4} />
+      </div>
     );
   }
 

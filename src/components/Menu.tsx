@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { MoreIcon } from "./Icons";
 
@@ -27,6 +27,7 @@ export function Menu({
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<"bottom" | "top">("bottom");
   const [coords, setCoords] = useState<CSSProperties>({});
+  const menuId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -44,7 +45,13 @@ export function Menu({
     const newPlacement = shouldFlip ? "top" : "bottom";
     setPlacement(newPlacement);
 
-    const right = Math.max(8, window.innerWidth - triggerRect.right);
+    // Right-anchored panel: clamp so the panel's left edge never leaves the
+    // viewport on triggers near the left screen edge (Phase 8C). 208px covers
+    // the min-w-48 panel plus padding/border.
+    const right = Math.max(
+      8,
+      Math.min(window.innerWidth - triggerRect.right, window.innerWidth - 8 - 208),
+    );
     const style: CSSProperties = {
       right: `${right}px`,
       maxHeight: `min(380px, calc(100vh - 32px))`,
@@ -79,6 +86,10 @@ export function Menu({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Consume the event so an open navigation drawer (window-level
+        // listener) does not also close when only the menu was meant to close.
+        event.preventDefault();
+        event.stopPropagation();
         close();
         triggerRef.current?.focus();
       }
@@ -108,11 +119,26 @@ export function Menu({
   }, [open, close]);
 
   const onKeyDownList = (event: React.KeyboardEvent) => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
     const buttons = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>("[data-menu-item]") ?? []);
     if (buttons.length === 0) return;
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+
+    // Tab is trapped inside the open menu so keyboard focus cannot escape
+    // into background content while the menu is up (Phase 8C).
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const delta = event.shiftKey ? -1 : 1;
+      buttons[(index + delta + buttons.length) % buttons.length].focus();
+      return;
+    }
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      buttons[event.key === "Home" ? 0 : buttons.length - 1].focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    if (buttons.length === 0) return;
     const next = event.key === "ArrowDown" ? (index + 1) % buttons.length : (index - 1 + buttons.length) % buttons.length;
     buttons[next].focus();
   };
@@ -129,6 +155,7 @@ export function Menu({
         className="icon-btn size-8 inline-flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors shrink-0"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         aria-label={buttonLabel}
         onClick={(event) => {
           event.stopPropagation();
@@ -146,6 +173,7 @@ export function Menu({
         createPortal(
           <div
             ref={listRef}
+            id={menuId}
             role="menu"
             data-placement={placement}
             aria-label={buttonLabel}
@@ -158,7 +186,7 @@ export function Menu({
                 return (
                   <div
                     key={`sep-${index}`}
-                    className="my-1 h-px bg-[var(--border-subtle)]"
+                    className="my-1 h-px bg-line"
                   />
                 );
               }
@@ -178,7 +206,7 @@ export function Menu({
                   type="button"
                   role="menuitem"
                   data-menu-item
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors select-none outline-none ${
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors select-none ${
                     item.danger
                       ? "text-danger hover:bg-danger/10 focus:bg-danger/10"
                       : "text-text-primary hover:bg-surface-hover focus:bg-surface-hover"

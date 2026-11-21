@@ -5,6 +5,7 @@ import { usePlaybackStore } from "../../stores/playbackStore";
 import { TrackListSection } from "../../components/TrackListSection";
 import { StickyPageHeader } from "../../components/StickyPageHeader";
 import { EmptyState } from "../../components/EmptyState";
+import { PageSkeleton } from "../../components/PageSkeleton";
 import { HeartIcon, PlayIcon, ShuffleIcon } from "../../components/Icons";
 import { formatDurationLong } from "../../utils/misc";
 import { ImportMusicButtons } from "../library/ImportMusic";
@@ -12,8 +13,18 @@ import { ImportMusicButtons } from "../library/ImportMusic";
 /** Liked Songs (PRD §7.5): same sort/search conventions as Library. */
 export function LikedPage() {
   const tracks = useLibraryStore((state) => state.tracks);
+  const status = useLibraryStore((state) => state.status);
   const liked = useMemo(() => tracks.filter((track) => track.isLiked), [tracks]);
   const totalDurationMs = liked.reduce((sum, track) => sum + (track.durationMs ?? 0), 0);
+
+  // Skeleton while hydrating so the hero and list never flash empty (8C).
+  if (status === "loading") {
+    return (
+      <div className="space-y-6">
+        <PageSkeleton rows={5} />
+      </div>
+    );
+  }
 
   const playAll = (shuffle: boolean) => {
     if (liked.length === 0) return;

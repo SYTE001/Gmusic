@@ -298,6 +298,7 @@ function createSingleContainerController(
       const prevEl = lineEls[activeIndex];
       prevEl.classList.remove("FmKaba_active", "gm-lyric-line--active");
       prevEl.removeAttribute("data-active");
+      prevEl.removeAttribute("aria-current");
       clearWordHighlights(activeIndex);
     }
 
@@ -307,6 +308,7 @@ function createSingleContainerController(
       const nextEl = lineEls[nextIdx];
       nextEl.classList.add("FmKaba_active", "gm-lyric-line--active");
       nextEl.setAttribute("data-active", "true");
+      nextEl.setAttribute("aria-current", "true");
       if (wordSpanMap[nextIdx]?.length > 0) {
         updateWordHighlights(nextIdx, lyricClockMs);
       }
@@ -334,6 +336,11 @@ function createSingleContainerController(
       const wrapper = document.createElement("div");
       wrapper.className = "FmKaba_lyricLineWrapper gm-lyric-line";
       wrapper.dataset.line = String(i);
+      // Keyboard-accessible click-to-seek (Phase 8C): lines are real button
+      // semantics; the global shortcut layer skips them via role="button".
+      wrapper.tabIndex = 0;
+      wrapper.setAttribute("role", "button");
+      wrapper.setAttribute("aria-label", `Seek to lyric line ${i + 1}`);
 
       const inner = document.createElement("div");
       inner.className = "FmKaba_lyricLine";
@@ -362,6 +369,12 @@ function createSingleContainerController(
 
       wrapper.addEventListener("click", () => {
         onLineClick(line);
+      });
+      wrapper.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onLineClick(line);
+        }
       });
 
       lineEls[i] = wrapper;

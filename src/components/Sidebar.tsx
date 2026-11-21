@@ -372,7 +372,7 @@ const SidebarPlaylistRow = memo(function SidebarPlaylistRow({ playlist, trackIds
         <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
       </NavLink>
       <div
-        className="absolute right-0.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+        className="absolute right-0.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
         onClick={(event) => event.stopPropagation()}
       >
         <Menu items={menuItems} buttonLabel={`Playlist actions for ${playlist.name}`} />

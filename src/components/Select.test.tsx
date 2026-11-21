@@ -68,4 +68,31 @@ describe("Select component", () => {
     expect(onChange).toHaveBeenCalledWith("artist");
     expect(screen.queryByRole("listbox")).toBeNull();
   });
+
+  it("exposes the highlighted option via aria-activedescendant with option ids (Phase 8C)", () => {
+    render(<Select value="dateAdded" onChange={vi.fn()} options={options} ariaLabel="Sort songs" />);
+    const combobox = screen.getByRole("combobox", { name: "Sort songs" });
+    fireEvent.click(combobox);
+
+    const listbox = screen.getByRole("listbox", { name: "Sort songs" });
+    const optionElements = screen.getAllByRole("option");
+    optionElements.forEach((option, index) => {
+      expect(option.id).toBe(`${listbox.id}-opt-${index}`);
+      expect(option.getAttribute("tabindex")).toBe("-1");
+    });
+    // Opening syncs the highlight to the selected option (index 2)
+    expect(combobox.getAttribute("aria-activedescendant")).toBe(`${listbox.id}-opt-2`);
+  });
+
+  it("supports Home and End to highlight first and last options (Phase 8C)", () => {
+    render(<Select value="dateAdded" onChange={vi.fn()} options={options} ariaLabel="Sort songs" />);
+    const combobox = screen.getByRole("combobox", { name: "Sort songs" });
+    fireEvent.click(combobox);
+
+    fireEvent.keyDown(combobox, { key: "Home" });
+    expect(combobox.getAttribute("aria-activedescendant")).toContain("-opt-0");
+
+    fireEvent.keyDown(combobox, { key: "End" });
+    expect(combobox.getAttribute("aria-activedescendant")).toContain("-opt-2");
+  });
 });

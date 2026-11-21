@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { EmptyState } from "../../components/EmptyState";
+import { PageSkeleton } from "../../components/PageSkeleton";
 import { ClockIcon } from "../../components/Icons";
 import { formatDate, formatDurationLong } from "../../utils/misc";
 import { TrackRow } from "../../components/TrackRow";
@@ -11,6 +12,7 @@ import type { Track } from "../../types";
 export function RecentPage() {
   const tracks = useLibraryStore((state) => state.tracks);
   const trackStats = useLibraryStore((state) => state.trackStats);
+  const status = useLibraryStore((state) => state.status);
   const [limit, setLimit] = useState(50);
 
   const recent = useMemo(() => {
@@ -39,7 +41,9 @@ export function RecentPage() {
         )}
       </div>
 
-      {recent.length === 0 ? (
+      {status === "loading" ? (
+        <PageSkeleton rows={5} />
+      ) : recent.length === 0 ? (
         <EmptyState
           icon={<ClockIcon size={28} />}
           title="Nothing played yet"

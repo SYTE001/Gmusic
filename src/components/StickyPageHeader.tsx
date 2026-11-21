@@ -28,6 +28,7 @@ export function StickyPageHeader({ children }: { children: ReactNode }) {
           show ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
         aria-hidden={!show}
+        inert={!show}
       >
         {children}
       </div>
