@@ -51,7 +51,7 @@ const persist = debounce((prefs: AppPreferences) => {
 export const THEME_CACHE_KEY = "lm-theme";
 const MOTION_CACHE_KEY = "lm-motion";
 
-/** Theme-color meta values, kept in sync with the --theme-color CSS token. */
+/** Theme-color meta values for the browser UI chrome, applied per resolved theme. */
 const THEME_COLORS: Record<"dark" | "light", string> = { dark: "#09090b", light: "#f5f5f7" };
 
 export function flushSettingsPersistence(): void {
