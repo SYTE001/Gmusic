@@ -239,6 +239,53 @@ describe("LyricsView with the AMLL player", () => {
     expect(seek).toHaveBeenCalledWith(5000);
   });
 
+  it("seeks with Enter and Space on keyboard-focused lyric lines (Phase 8C)", async () => {
+    // dataManager presence switches the fake into the real single-container
+    // DOM path, where the hand-built line wrappers carry the keyboard roles.
+    (FakePlayer.prototype as unknown as { dataManager?: object }).dataManager = {};
+    try {
+      const { container } = await renderView(lineOnlyLyrics, "line");
+      await waitFor(() => {
+        expect(container.querySelectorAll(".gm-lyric-line").length).toBe(2);
+      });
+      const seek = vi.fn();
+      usePlaybackStore.setState({ seek });
+      const interactive = container.querySelectorAll<HTMLElement>(".gm-lyric-line")[1];
+      expect(interactive.getAttribute("role")).toBe("button");
+      expect(interactive.getAttribute("tabindex")).toBe("0");
+
+      fireEvent.keyDown(interactive, { key: "Enter" });
+      expect(seek).toHaveBeenCalledWith(5000);
+
+      fireEvent.keyDown(interactive, { key: " " });
+      expect(seek).toHaveBeenCalledTimes(2);
+    } finally {
+      delete (FakePlayer.prototype as unknown as { dataManager?: object }).dataManager;
+    }
+  });
+
+  it("marks the active lyric line with aria-current and exposes lines as buttons (Phase 8C)", async () => {
+    (FakePlayer.prototype as unknown as { dataManager?: object }).dataManager = {};
+    try {
+      const { container } = await renderView(lineOnlyLyrics, "line");
+      await waitFor(() => {
+        expect(container.querySelectorAll(".gm-lyric-line").length).toBe(2);
+      });
+      const lines = container.querySelectorAll<HTMLElement>(".gm-lyric-line");
+      lines.forEach((line, index) => {
+        expect(line.getAttribute("aria-label")).toBe(`Seek to lyric line ${index + 1}`);
+      });
+
+      seekTo(6000);
+      await waitFor(() => {
+        const active = container.querySelector('[data-active="true"]');
+        expect(active?.getAttribute("aria-current")).toBe("true");
+      });
+    } finally {
+      delete (FakePlayer.prototype as unknown as { dataManager?: object }).dataManager;
+    }
+  });
+
   it("applies the per-song offset to the player clock and to click seeks, without touching the record", async () => {
     await renderView({ ...lineOnlyLyrics, offsetMs: 2000 }, "line");
     await screen.findByText("first line");

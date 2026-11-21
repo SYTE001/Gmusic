@@ -409,7 +409,7 @@ describe("Mobile Compact Now Playing Dock (< 900px)", () => {
     cleanup();
   });
 
-  it.each([360, 375, 390, 430, 768])(
+  it.each([360, 375, 390, 430])(
     "renders streamlined 4-part Compact Dock at %ipx with only Open Now Playing, Play/Pause, Next, and thin progress line",
     (width) => {
       Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: width });
@@ -451,6 +451,37 @@ describe("Mobile Compact Now Playing Dock (< 900px)", () => {
       expect(openBtn.contains(nextBtn)).toBe(false);
     },
   );
+
+  it("adds the Player options overflow menu (Mute/lyrics) to the compact dock at 768px (Phase 8C)", () => {
+    Object.defineProperty(window, "innerWidth", { writable: true, configurable: true, value: 768 });
+    useSettingsStore.setState({ prefs: { ...DEFAULT_PREFERENCES, miniPlayerMode: "standard" }, loaded: true });
+
+    const { container } = render(
+      <MemoryRouter>
+        <MiniPlayer onToggleQueue={() => undefined} queueOpen={false} />
+      </MemoryRouter>,
+    );
+
+    const dock = container.querySelector('[data-viewport="mobile"][data-mini-player-mode="compact"]');
+    expect(dock).toBeTruthy();
+
+    const optionsTrigger = screen.getByRole("button", { name: "Player options" });
+    expect(optionsTrigger.getAttribute("aria-haspopup")).toBe("menu");
+
+    // Core streamlined cluster unchanged at this width
+    expect(screen.getByRole("button", { name: "Open Now Playing" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next track" })).toBeTruthy();
+    // Volume slider still belongs to the desktop dock only
+    expect(screen.queryByRole("button", { name: /volume/i })).toBeNull();
+
+    // Opening the menu exposes Mute/Unmute — the accessible volume control
+    // for the 768-899px band where the desktop dock never mounts.
+    fireEvent.click(optionsTrigger);
+    const menu = screen.getByRole("menu", { name: "Player options" });
+    const items = [...menu.querySelectorAll("[role='menuitem']")].map((item) => item.textContent?.trim());
+    expect(items).toContain("Mute");
+    expect(items).toContain("Open Lyrics");
+  });
 
   it("toggles play/pause and advances next track without navigating away", async () => {
     const togglePlaySpy = vi.spyOn(usePlaybackStore.getState(), "togglePlay");

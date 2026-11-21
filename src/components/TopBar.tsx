@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useLibraryStore } from "../stores/libraryStore";
 import { usePlaybackStore } from "../stores/playbackStore";
@@ -72,11 +73,38 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
     usePlaybackStore.getState().playTrackFromContext(track.id, contextTracks, { type: "search", label: `Search “${query}”` });
   };
 
+  // Results render in a body portal so the scrollable sidebar can never clip
+  // them (Phase 8C). Anchored to the field rect; scrolling the page closes.
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [resultsStyle, setResultsStyle] = useState<CSSProperties>({});
+
+  const closeResults = useCallback(() => setFocused(false), []);
+
+  useLayoutEffect(() => {
+    if (!showResults || !wrapperRef.current) return;
+    const rect = wrapperRef.current.getBoundingClientRect();
+    setResultsStyle({ top: rect.bottom + 6, left: rect.left, width: rect.width });
+  }, [showResults, query, results]);
+
+  useEffect(() => {
+    if (!showResults) return;
+    const onScrollOrResize = (event: Event) => {
+      if (panelRef.current?.contains(event.target as Node)) return;
+      closeResults();
+    };
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, [showResults, closeResults]);
+
   return (
-    <div className={`relative ${inTopBar ? "flex-1" : "w-full"}`}>
+    <div ref={wrapperRef} className={`relative ${inTopBar ? "flex-1" : "w-full"}`}>
       <div
         className="flex items-center gap-2.5 rounded-lg border bg-surface-raised px-3 py-2 transition-colors focus-within:border-accent border-line"
-        
       >
         <SearchIcon size={16} className="shrink-0 text-text-muted" />
         <input
@@ -108,12 +136,15 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
         )}
       </div>
 
-      {showResults && (
-        <div
-          className="surface-card absolute inset-x-0 top-[calc(100%+6px)] z-40 overflow-hidden p-1.5 shadow-overlay animate-fade-in"
-          role="listbox"
-          aria-label="Search results"
-        >
+      {showResults &&
+        createPortal(
+          <div
+            ref={panelRef}
+            className="surface-card fixed z-40 overflow-hidden p-1.5 shadow-overlay animate-fade-in"
+            style={resultsStyle}
+            role="listbox"
+            aria-label="Search results"
+          >
           {!hasAnyResults && <p className="px-3 py-2 text-sm text-text-muted">No matches in your library for “{query}”.</p>}
           {results.playlists.length > 0 && (
             <div className="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wide text-text-muted">Playlists</div>
@@ -163,7 +194,6 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
             <button
               type="button"
               className="mt-1 flex w-full items-center gap-2 rounded-lg border-t px-3 py-2 text-left text-xs text-accent transition-colors hover:bg-surface-hover border-line"
-              
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 navigate(`/library?q=${encodeURIComponent(query)}`);
@@ -174,8 +204,9 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
               See all songs in Library
             </button>
           )}
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -194,8 +225,7 @@ export function MobileTopBar({
 }) {
   return (
     <header
-      className="sticky top-0 z-30 flex min-[900px]:hidden items-center gap-2 border-b bg-app-bg px-3 py-2.5 border-line"
-      
+      className="sticky top-0 z-30 flex min-[900px]:hidden items-center gap-2 border-b bg-app-bg px-3 pb-2.5 border-line pt-[max(0.625rem,env(safe-area-inset-top))]"
     >
       <button type="button" className="icon-btn" aria-label="Open navigation" onClick={onOpenSidebar}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>

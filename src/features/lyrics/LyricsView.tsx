@@ -569,7 +569,7 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
           onPointerCancel={onPointerUpOrCancel}
           onKeyDown={onKeyDown}
           onFocusCapture={onFocusCapture}
-          className="relative z-10 min-h-0 flex-1 overflow-hidden pr-1 focus:outline-none"
+          className="relative z-10 min-h-0 flex-1 overflow-hidden pr-1"
           style={{
             lineHeight: lyricLineSpacing,
             contain: "layout paint",
@@ -603,13 +603,14 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
       )}
 
       {/* Hover/focus-revealed control strip — invisible during normal listening,
-          all actions stay reachable (spec §5: accessible without cluttering). */}
+          all actions stay reachable (spec §5: accessible without cluttering).
+          On coarse pointers the strip is always visible: there is no hover to
+          reveal it (Phase 8C). */}
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-2 opacity-0 transition-opacity duration-150 group-focus-within/lyrics:pointer-events-auto group-focus-within/lyrics:opacity-100 group-hover/lyrics:pointer-events-auto group-hover/lyrics:opacity-100"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-2 opacity-0 transition-opacity duration-150 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 group-focus-within/lyrics:pointer-events-auto group-focus-within/lyrics:opacity-100 group-hover/lyrics:pointer-events-auto group-hover/lyrics:opacity-100"
       >
         <div
           className="flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border bg-surface-raised px-4 py-1.5 text-xs shadow-overlay border-line"
-          
         >
           <span className="flex min-w-0 items-center gap-1.5 text-text-muted">
             {checking ? (

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { ArtworkCard } from "../../components/ArtworkCard";
 import { EmptyState } from "../../components/EmptyState";
+import { PageSkeleton } from "../../components/PageSkeleton";
 import { PlaylistIcon, PlusIcon } from "../../components/Icons";
 import { formatDurationLong } from "../../utils/misc";
 
@@ -10,6 +11,7 @@ import { formatDurationLong } from "../../utils/misc";
 export function PlaylistsPage() {
   const playlists = useLibraryStore((state) => state.playlists);
   const tracks = useLibraryStore((state) => state.tracks);
+  const status = useLibraryStore((state) => state.status);
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
   const playlistSummaries = useMemo(() => {
@@ -43,7 +45,9 @@ export function PlaylistsPage() {
         </button>
       </div>
 
-      {playlists.length === 0 ? (
+      {status === "loading" ? (
+        <PageSkeleton rows={3} tiles={4} />
+      ) : playlists.length === 0 ? (
         <EmptyState
           icon={<PlaylistIcon size={28} />}
           title="No playlists yet"

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { usePlaybackStore } from "../../stores/playbackStore";
 import { ArtworkCard } from "../../components/ArtworkCard";
+import { PageSkeleton } from "../../components/PageSkeleton";
 import { LibraryEmptyState, ImportMusicButtons } from "../library/ImportMusic";
 import { HeartIcon, MusicNoteIcon } from "../../components/Icons";
 import { greetingForNow } from "../../utils/misc";
@@ -20,6 +21,7 @@ export function HomePage() {
   const tracks = useLibraryStore((state) => state.tracks);
   const trackStats = useLibraryStore((state) => state.trackStats);
   const playlists = useLibraryStore((state) => state.playlists);
+  const status = useLibraryStore((state) => state.status);
   const playContext = usePlaybackStore((state) => state.playContext);
 
   const liked = useMemo(() => tracks.filter((track) => track.isLiked), [tracks]);
@@ -36,6 +38,17 @@ export function HomePage() {
     return list.sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0)).slice(0, 8);
   }, [tracks, trackStats]);
   const recentlyAdded = useMemo(() => [...tracks].sort((a, b) => b.addedAt - a.addedAt).slice(0, 8), [tracks]);
+
+  // Skeleton while the store hydrates so the home tiles never flash the
+  // empty-library state (8C).
+  if (status === "loading") {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">{greetingForNow()}</h1>
+        <PageSkeleton rows={3} tiles={4} />
+      </div>
+    );
+  }
 
   if (tracks.length === 0) {
     return (

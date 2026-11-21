@@ -60,7 +60,7 @@ function fixture(librarySize: number, playlistCount: number, tracksPerPlaylist: 
 
 function mount(librarySize: number, playlistCount: number, tracksPerPlaylist: number) {
   const data = fixture(librarySize, playlistCount, tracksPerPlaylist);
-  useLibraryStore.setState(data);
+  useLibraryStore.setState({ ...data, status: "ready" });
   observed.artworkKeys = [];
   observed.subtitles = [];
   observed.idReads = 0;
@@ -97,7 +97,7 @@ it("preserves duplicate memberships and excludes missing tracks from summaries",
     createdAt: 1,
     updatedAt: 1,
   }];
-  useLibraryStore.setState(data);
+  useLibraryStore.setState({ ...data, status: "ready" });
   observed.artworkKeys = [];
   observed.subtitles = [];
   observed.idReads = 0;

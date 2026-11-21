@@ -182,7 +182,7 @@ const QueueRow = memo(function QueueRow({
         </span>
         <span className="shrink-0 text-xs tabular-nums text-text-muted">{track.durationMs !== null ? formatClock(track.durationMs) : "—"}</span>
       </button>
-      <div className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+      <div className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
         {onMoveUp && (
           <button type="button" className="icon-btn size-7" aria-label={`Move ${track.title} up in queue`} onClick={onMoveUp}>
             <ChevronUpIcon size={14} />

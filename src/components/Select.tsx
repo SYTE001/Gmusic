@@ -55,6 +55,17 @@ export function Select<T extends string = string>({
     }
   }, [open, value, options]);
 
+  // Keep the highlighted option visible while arrowing through a long
+  // listbox (Phase 8C). scrollIntoView is feature-checked because jsdom
+  // (used by the tests) does not implement it.
+  useEffect(() => {
+    if (!open || highlightedIndex < 0) return;
+    const node = listRef.current?.querySelector<HTMLElement>(`[data-option-index="${highlightedIndex}"]`);
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [open, highlightedIndex]);
+
   // Click outside and global Escape key listener
   useEffect(() => {
     if (!open) return;
@@ -94,6 +105,12 @@ export function Select<T extends string = string>({
       const dir = event.key === "ArrowDown" ? 1 : -1;
       const nextIndex = (highlightedIndex + dir + options.length) % options.length;
       setHighlightedIndex(nextIndex);
+    } else if (event.key === "Home" && open) {
+      event.preventDefault();
+      setHighlightedIndex(0);
+    } else if (event.key === "End" && open) {
+      event.preventDefault();
+      setHighlightedIndex(options.length - 1);
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       if (open && highlightedIndex >= 0 && highlightedIndex < options.length) {
@@ -120,6 +137,7 @@ export function Select<T extends string = string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={open && highlightedIndex >= 0 ? `${listboxId}-opt-${highlightedIndex}` : undefined}
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => !disabled && setOpen((prev) => !prev)}
@@ -163,9 +181,12 @@ export function Select<T extends string = string>({
             return (
               <button
                 key={option.value}
+                id={`${listboxId}-opt-${index}`}
                 type="button"
                 role="option"
                 aria-selected={isSelected}
+                data-option-index={index}
+                tabIndex={-1}
                 disabled={option.disabled}
                 onMouseEnter={() => setHighlightedIndex(index)}
                 onClick={(event) => {

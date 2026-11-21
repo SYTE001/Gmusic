@@ -23,7 +23,7 @@ export function ArtworkCard({
         <Artwork trackId={artworkKey} alt="" className="size-full" rounded="rounded-tile" />
         {onPlay && (
           <span
-            className="absolute bottom-2 right-2 grid size-11 translate-y-2 place-items-center rounded-full bg-accent-strong text-accent-contrast opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100"
+            className="absolute bottom-2 right-2 grid size-11 translate-y-2 place-items-center rounded-full bg-accent-strong text-accent-contrast opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
             aria-hidden
           >
             <PlayIcon size={18} />

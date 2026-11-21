@@ -58,6 +58,24 @@ function getIsDesktopViewport(): boolean {
   return true;
 }
 
+/** Widths from 768px up to the desktop breakpoint render the compact mobile
+    dock with the tablet-sized overflow menu (Mute/lyrics entry, Phase 8C). */
+const TABLET_OVERFLOW_MENU_BREAKPOINT_PX = 768;
+
+function getHasTabletOverflowMenu(): boolean {
+  if (typeof window === "undefined") return false;
+  if (typeof window.innerWidth === "number" && window.innerWidth > 0) {
+    return (
+      window.innerWidth >= TABLET_OVERFLOW_MENU_BREAKPOINT_PX &&
+      window.innerWidth < DESKTOP_MINI_PLAYER_BREAKPOINT_PX
+    );
+  }
+  if (typeof window.matchMedia === "function") {
+    return window.matchMedia(`(min-width: ${TABLET_OVERFLOW_MENU_BREAKPOINT_PX}px)`).matches;
+  }
+  return false;
+}
+
 export function useIsDesktopMiniPlayer(): boolean {
   const [isDesktop, setIsDesktop] = useState<boolean>(getIsDesktopViewport);
 
@@ -317,6 +335,15 @@ function MobileMiniPlayerDock({ miniPlayerMode }: { miniPlayerMode: MiniPlayerMo
   const status = usePlaybackStore((state) => state.status);
   const error = usePlaybackStore((state) => state.error);
   const track = useTrackById(currentTrackId);
+  const [showOverflowMenu, setShowOverflowMenu] = useState(getHasTabletOverflowMenu);
+
+  // The overflow menu appears only in the 768-899px tablet band; keep it in
+  // step with resizes while the mobile dock is mounted (Phase 8C).
+  useEffect(() => {
+    const onResize = () => setShowOverflowMenu(getHasTabletOverflowMenu());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   if (!track && status === "idle") return null;
 
@@ -407,6 +434,33 @@ function MobileMiniPlayerDock({ miniPlayerMode }: { miniPlayerMode: MiniPlayerMo
           >
             <NextIcon size={20} />
           </button>
+          {/* 768-899px renders the compact mobile dock where the desktop
+              volume control never mounts; this menu restores Mute/Unmute and
+              the lyrics entry there. Phones below 768px keep the two-button
+              cluster unchanged (Phase 8C). */}
+          {showOverflowMenu && (
+            <div className="flex items-center">
+              <Menu
+                buttonLabel="Player options"
+                items={() => [
+                  {
+                    kind: "action",
+                    label: usePlaybackStore.getState().isMuted ? "Unmute" : "Mute",
+                    icon: usePlaybackStore.getState().isMuted ? <VolumeMuteIcon size={15} /> : <VolumeIcon size={15} />,
+                    onSelect: () => usePlaybackStore.getState().toggleMute(),
+                  },
+                  {
+                    kind: "action",
+                    label: "Open Lyrics",
+                    icon: <LyricsIcon size={15} />,
+                    onSelect: () => {
+                      if (track) navigate("/now-playing?lyrics=1");
+                    },
+                  },
+                ]}
+              />
+            </div>
+          )}
         </div>
 
         {track && <CompactProgressLine />}
@@ -860,8 +914,10 @@ function VolumeControl() {
 
   const percent = Math.round(effectiveVolume * 100);
 
+  // Visible whenever the desktop dock is mounted (≥900px). Below 900px the
+  // compact dock's overflow menu owns Mute/Unmute (Phase 8C).
   return (
-    <div ref={containerRef} className="relative hidden lg:block">
+    <div ref={containerRef} className="relative hidden min-[900px]:block">
       <button
         ref={triggerRef}
         type="button"

@@ -229,4 +229,25 @@ describe("TrackRow component", () => {
 
     expect(screen.getByText("2")).toBeDefined();
   });
+
+  it("activates playback with Space as well as Enter (Phase 8C)", () => {
+    const playTrackFromContext = vi.fn();
+    usePlaybackStore.setState({ playTrackFromContext });
+
+    const track = createTrack();
+    render(
+      <TrackRow
+        track={track}
+        contextTrackIds={[track.id]}
+        context={mockContext}
+      />
+    );
+    const row = screen.getByRole("listitem", { name: /Play Midnight City/i });
+
+    fireEvent.keyDown(row, { key: " " });
+    expect(playTrackFromContext).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(playTrackFromContext).toHaveBeenCalledTimes(2);
+  });
 });

@@ -141,4 +141,59 @@ describe("Menu component", () => {
 
     unmount();
   });
+
+  it("traps Tab focus inside the open menu (Phase 8C)", () => {
+    render(<Menu items={items} buttonLabel="Track options" />);
+    fireEvent.click(screen.getByRole("button", { name: "Track options" }));
+    const menu = screen.getByRole("menu", { name: "Track options" });
+    const menuItems = menu.querySelectorAll<HTMLButtonElement>("[data-menu-item]");
+
+    // Initial focus lands on the first actionable item
+    expect(document.activeElement).toBe(menuItems[0]);
+
+    fireEvent.keyDown(menu, { key: "Tab" });
+    expect(document.activeElement).toBe(menuItems[1]);
+
+    fireEvent.keyDown(menu, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(menuItems[0]);
+  });
+
+  it("moves focus with Home and End (Phase 8C)", () => {
+    render(<Menu items={items} buttonLabel="Track options" />);
+    fireEvent.click(screen.getByRole("button", { name: "Track options" }));
+    const menu = screen.getByRole("menu", { name: "Track options" });
+    const menuItems = menu.querySelectorAll<HTMLButtonElement>("[data-menu-item]");
+
+    fireEvent.keyDown(menu, { key: "End" });
+    expect(document.activeElement).toBe(menuItems[menuItems.length - 1]);
+
+    fireEvent.keyDown(menu, { key: "Home" });
+    expect(document.activeElement).toBe(menuItems[0]);
+  });
+
+  it("clamps the panel so it never overflows the left viewport edge (Phase 8C)", () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        left: 120,
+        right: 150,
+        top: 40,
+        bottom: 68,
+        width: 30,
+        height: 28,
+        x: 120,
+        y: 40,
+        toJSON: () => undefined,
+      } as DOMRect);
+    try {
+      render(<Menu items={items} buttonLabel="Track options" />);
+      fireEvent.click(screen.getByRole("button", { name: "Track options" }));
+      const menu = screen.getByRole("menu", { name: "Track options" });
+      // jsdom innerWidth is 1024: a trigger near the left edge must push the
+      // right-anchored panel inward so its left edge stays >= 8px.
+      expect(parseFloat(menu.style.right)).toBeLessThanOrEqual(1024 - 8 - 208);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
 });
