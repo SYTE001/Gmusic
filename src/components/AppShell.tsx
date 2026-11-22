@@ -80,7 +80,7 @@ export function AppShell() {
         {/* Desktop sidebar (collapsible to an icon rail) */}
         <aside
           className={`hidden min-h-0 shrink-0 overflow-y-auto overscroll-contain border-r border-line bg-surface transition-[width] duration-200 ease-out min-[900px]:block ${
-            sidebarCollapsed ? "w-[76px]" : "w-60"
+            sidebarCollapsed ? "w-[76px]" : "w-54"
           }`}
         >
           {sidebarCollapsed ? (
@@ -101,7 +101,7 @@ export function AppShell() {
           ) : (
             <div className="flex items-center justify-between pb-3 pl-5 pr-3 pt-5">
               <Link to="/" className="flex items-center py-0.5" aria-label={`${APP_NAME} home`}>
-                <BrandLogo variant="full" className="h-7" />
+                <BrandLogo variant="full" className="h-6" />
               </Link>
               <button
                 type="button"

@@ -178,7 +178,7 @@ describe("collapsible sidebar", () => {
   it("collapses to the icon rail and persists the preference", () => {
     renderShell();
     const aside = document.querySelector("aside");
-    expect(aside?.className).toContain("w-60");
+    expect(aside?.className).toContain("w-54");
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
     expect(localStorage.getItem("lm-sidebar-collapsed")).toBe("1");
@@ -189,7 +189,7 @@ describe("collapsible sidebar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
     expect(localStorage.getItem("lm-sidebar-collapsed")).toBe("0");
-    expect(document.querySelector("aside")?.className).toContain("w-60");
+    expect(document.querySelector("aside")?.className).toContain("w-54");
   });
 
   it("starts collapsed when the persisted preference says so", () => {
