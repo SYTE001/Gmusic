@@ -271,7 +271,7 @@ export function DesktopPlayer({
 
         {/* Lyrics column — sits directly on the solid background */}
         {lyricsMode && (
-          <div className="min-h-0 flex-1 pb-2">
+          <div className="ambient-lyrics-panel min-h-0 flex-1 pb-2">
             <LyricsView />
           </div>
         )}
