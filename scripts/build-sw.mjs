@@ -18,6 +18,10 @@ async function collectPrecacheUrls() {
   for (const entry of await readdir(iconsDir)) {
     urls.push(`/icons/${entry}`);
   }
+  const brandDir = path.join(distDir, "brand");
+  for (const entry of await readdir(brandDir)) {
+    urls.push(`/brand/${entry}`);
+  }
   return urls;
 }
 
