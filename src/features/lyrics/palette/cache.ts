@@ -1,6 +1,7 @@
 import { extractClustersFromPixels } from "./extraction";
 import { createFallbackPalette, selectSolidPalette } from "./legibility";
-import type { LyricsPalette } from "./types";
+import { createFallbackAmbientPalette, selectAmbientPalette } from "./ambient";
+import type { AmbientPalette, LyricsPalette } from "./types";
 import { loadArtworkUrl } from "../../../services/artwork/artworkCache";
 import { getAlbumArtworkCacheKey } from "../../../services/artwork/artworkService";
 import { repository } from "../../../services/indexeddb/LibraryRepository";
@@ -10,6 +11,9 @@ const MEMORY_CACHE = new Map<string, LyricsPalette>();
 const MAX_MEMORY_ITEMS = 200;
 const STORAGE_KEY = "gmusic_lyrics_solid_palette_v2";
 const MAX_STORAGE_ITEMS = 100;
+const AMBIENT_STORAGE_KEY = "gmusic_ambient_palette_v1";
+const AMBIENT_MEMORY_CACHE = new Map<string, AmbientPalette>();
+const AMBIENT_MAX_MEMORY_ITEMS = 200;
 const CANVAS_SIZE = 32;
 
 // Single reused 32x32 canvas to prevent DOM/GPU allocation churn during rapid skips
@@ -132,6 +136,114 @@ export function clearPaletteCache(): void {
   }
 }
 
+function readAmbientStorageCache(): Record<string, AmbientPalette> {
+  if (typeof window === "undefined" || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(AMBIENT_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, AmbientPalette>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAmbientStorageCache(cache: Record<string, AmbientPalette>): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(AMBIENT_STORAGE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function isValidPersistedAmbientPalette(val: unknown): val is AmbientPalette {
+  if (!val || typeof val !== "object") return false;
+  const p = val as Partial<AmbientPalette>;
+  return (
+    typeof p.base === "string" &&
+    typeof p.baseHsl === "object" &&
+    p.baseHsl !== null &&
+    Array.isArray(p.pools) &&
+    p.pools.length <= 3 &&
+    p.pools.every((pool) => typeof pool?.h === "number" && typeof pool?.l === "number" && pool.l <= 0.24)
+  );
+}
+
+try {
+  const persistedAmbient = readAmbientStorageCache();
+  for (const [key, val] of Object.entries(persistedAmbient)) {
+    if (isValidPersistedAmbientPalette(val)) {
+      AMBIENT_MEMORY_CACHE.set(key, val);
+    }
+  }
+} catch {
+  // Ignore hydration failures
+}
+
+export function getAmbientCachedPalette(coverKey: string): AmbientPalette | undefined {
+  if (!coverKey) return undefined;
+  return AMBIENT_MEMORY_CACHE.get(coverKey);
+}
+
+export function setAmbientCachedPalette(coverKey: string, palette: AmbientPalette): void {
+  // Fallback (neutral, pool-less) palettes are never persisted so a transient
+  // load delay cannot poison later plays of the same cover.
+  if (!coverKey || !palette || palette.category === "fallback") return;
+
+  if (!AMBIENT_MEMORY_CACHE.has(coverKey) && AMBIENT_MEMORY_CACHE.size >= AMBIENT_MAX_MEMORY_ITEMS) {
+    const firstKey = AMBIENT_MEMORY_CACHE.keys().next().value;
+    if (firstKey !== undefined) AMBIENT_MEMORY_CACHE.delete(firstKey);
+  }
+  AMBIENT_MEMORY_CACHE.set(coverKey, palette);
+
+  try {
+    const stored = readAmbientStorageCache();
+    stored[coverKey] = palette;
+    const keys = Object.keys(stored);
+    if (keys.length > MAX_STORAGE_ITEMS) {
+      delete stored[keys[0]];
+    }
+    writeAmbientStorageCache(stored);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearAmbientPaletteCache(): void {
+  AMBIENT_MEMORY_CACHE.clear();
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      window.localStorage.removeItem(AMBIENT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+/**
+ * Loads a track's artwork once as a 32x32 pixel buffer: embedded blob from
+ * IndexedDB first (avoids CORS canvas taint and URL roundtrips), then the
+ * resolved artwork URL. Shared by the solid and ambient palette extractors so
+ * one image decode feeds both.
+ */
+async function loadTrackPixels(trackId: string | undefined, imageUrl: string | undefined): Promise<Uint8ClampedArray | null> {
+  if (trackId) {
+    try {
+      const blob = await repository.getArtwork(trackId);
+      if (blob) {
+        const pixels = await load32x32PixelsFromBlob(blob);
+        if (pixels && pixels.length > 0) return pixels;
+      }
+    } catch {
+      // Proceed to imageUrl extraction
+    }
+  }
+  if (imageUrl) {
+    const pixels = await load32x32Pixels(imageUrl);
+    if (pixels && pixels.length > 0) return pixels;
+  }
+  return null;
+}
+
 /**
  * Extracts a 32x32 pixel buffer from a track's embedded artwork Blob or image URL
  * and produces a contrast-verified solid LyricsPalette.
@@ -145,27 +257,8 @@ export async function extractPaletteFromImageUrl(
   if (cached) return cached;
 
   try {
-    let pixels: Uint8ClampedArray | null = null;
-
-    // 1. Prefer reading the local embedded Blob directly from IndexedDB when available
-    // (avoids CORS canvas taint and unnecessary network/URL roundtrips)
-    if (trackId) {
-      try {
-        const blob = await repository.getArtwork(trackId);
-        if (blob) {
-          pixels = await load32x32PixelsFromBlob(blob);
-        }
-      } catch {
-        // Proceed to imageUrl extraction
-      }
-    }
-
-    // 2. Extract from imageUrl if no blob pixels were obtained
-    if ((!pixels || pixels.length === 0) && imageUrl) {
-      pixels = await load32x32Pixels(imageUrl);
-    }
-
-    if (!pixels || pixels.length === 0) {
+    const pixels = await loadTrackPixels(trackId, imageUrl);
+    if (!pixels) {
       return createFallbackPalette(coverKey);
     }
 
@@ -179,6 +272,43 @@ export async function extractPaletteFromImageUrl(
     return palette;
   } catch {
     return createFallbackPalette(coverKey);
+  }
+}
+
+/**
+ * Extracts the Ambient Glass palette from the same artwork pixels as the
+ * solid extractor (shared `loadTrackPixels`, no second image decode). The
+ * solid lyrics palette is cached in the same pass when it is not present yet.
+ */
+export async function extractAmbientPaletteFromImageUrl(
+  imageUrl: string | undefined,
+  coverKey: string,
+  trackId?: string,
+): Promise<AmbientPalette> {
+  const cached = getAmbientCachedPalette(coverKey);
+  if (cached) return cached;
+
+  try {
+    const pixels = await loadTrackPixels(trackId, imageUrl);
+    if (!pixels) {
+      return createFallbackAmbientPalette(coverKey);
+    }
+
+    const clusters = extractClustersFromPixels(pixels);
+    if (clusters.length === 0) {
+      return createFallbackAmbientPalette(coverKey);
+    }
+
+    const solid = getCachedPalette(coverKey) ?? selectSolidPalette(clusters, coverKey);
+    if (!getCachedPalette(coverKey)) {
+      setCachedPalette(coverKey, solid);
+    }
+
+    const ambient = selectAmbientPalette(clusters, coverKey, solid);
+    setAmbientCachedPalette(coverKey, ambient);
+    return ambient;
+  } catch {
+    return createFallbackAmbientPalette(coverKey);
   }
 }
 
@@ -286,17 +416,21 @@ async function load32x32Pixels(url: string): Promise<Uint8ClampedArray | null> {
 
 /**
  * Schedules background palette precomputation for the next track in queue during idle time.
+ * Warms both the solid and the ambient palette so a following track switch
+ * never extracts on the critical path.
  */
 export function scheduleNextTrackPrecompute(track: Track): void {
   if (!track) return;
   const coverKey = getTrackPaletteKey(track);
-  if (getCachedPalette(coverKey)) return;
+  const isCached = getCachedPalette(coverKey);
+  const isAmbientCached = getAmbientCachedPalette(coverKey);
+  if (isCached && isAmbientCached) return;
 
   const runTask = () => {
     void loadArtworkUrl(track).then((artworkUrl) => {
-      if (artworkUrl) {
-        void extractPaletteFromImageUrl(artworkUrl, coverKey, track.id);
-      }
+      if (!artworkUrl) return;
+      if (!isCached) void extractPaletteFromImageUrl(artworkUrl, coverKey, track.id);
+      if (!isAmbientCached) void extractAmbientPaletteFromImageUrl(artworkUrl, coverKey, track.id);
     });
   };
 

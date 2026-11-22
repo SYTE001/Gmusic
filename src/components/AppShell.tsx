@@ -7,8 +7,11 @@ import { QueuePanel } from "./QueuePanel";
 import { CommandPalette } from "./CommandPalette";
 import { isTauriRuntime } from "../services/platform/desktop";
 import { CreatePlaylistModal } from "../features/playlists/CreatePlaylistModal";
+import { AmbientBackground } from "../features/ambient/AmbientBackground";
+import { useAmbientPalette } from "../features/ambient/useAmbientPalette";
 import { usePlaybackStore } from "../stores/playbackStore";
-import { useLibraryStore } from "../stores/libraryStore";
+import { useLibraryStore, useTrackById } from "../stores/libraryStore";
+import { useSettingsStore } from "../stores/settingsStore";
 import { useToastStore } from "../stores/toastStore";
 import { CloseIcon, DoubleChevronLeftIcon, DoubleChevronRightIcon, HeartIcon, HomeIcon, LibraryIcon, PlaylistIcon, SettingsIcon } from "./Icons";
 import { BrandLogo } from "./BrandLogo";
@@ -39,6 +42,9 @@ export function AppShell() {
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  // One cheap selector: appearance flips are rare, so this never causes
+  // noticeable shell render work; everything ambient hangs off the child.
+  const ambientGlassEnabled = useSettingsStore((state) => state.prefs.appearance === "ambient-glass");
 
   // Escape closes the mobile navigation drawer. Menus inside the drawer stop
   // propagation on their own Escape handling, so only the drawer closes here.
@@ -69,16 +75,22 @@ export function AppShell() {
   );
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-app-bg text-text-primary">
+    <div className="relative isolate flex h-dvh flex-col overflow-hidden bg-app-bg text-text-primary">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-sm">
         Skip to content
       </a>
+
+      {/* Ambient Glass background (spec §5): follows the currently playing
+          track; pages without their own artwork context ride on it. Mounted
+          only while the appearance is active — zero cost under Default. */}
+      {ambientGlassEnabled && <ShellAmbientBackground />}
 
       <CloseDrawerOnNavigation onNavigate={closeDrawer} />
 
       <div className="flex min-h-0 flex-1">
         {/* Desktop sidebar (collapsible to an icon rail) */}
         <aside
+          data-glass
           className={`hidden min-h-0 shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-surface transition-[width] duration-200 ease-out min-[900px]:block ${
             sidebarCollapsed ? "w-[76px]" : "w-54"
           }`}
@@ -150,6 +162,7 @@ export function AppShell() {
       {/* Mobile bottom navigation */}
       <nav
         aria-label="Primary"
+        data-glass
         className="flex min-h-14 shrink-0 min-[900px]:hidden items-stretch border-t border-line bg-app-bg"
         style={{
           paddingBottom: "env(safe-area-inset-bottom, 0px)",
@@ -181,7 +194,10 @@ export function AppShell() {
       {drawerOpen && (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Navigation">
           <div className="absolute inset-0 animate-overlay-in bg-scrim" onClick={() => setDrawerOpen(false)} />
-          <div className="absolute inset-y-0 left-0 w-[280px] overflow-y-auto overscroll-contain animate-fade-in border-r bg-surface border-line">
+          <div
+            data-glass
+            className="absolute inset-y-0 left-0 w-[280px] overflow-y-auto overscroll-contain animate-fade-in border-r bg-surface border-line"
+          >
             <div className="flex items-center justify-between px-4 py-3.5">
               <BrandLogo variant="full" className="h-6" />
               <button type="button" className="icon-btn size-8" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
@@ -225,6 +241,29 @@ function CloseDrawerOnNavigation({ onNavigate }: { onNavigate: () => void }) {
   }, [location.pathname, onNavigate]);
 
   return null;
+}
+
+/**
+ * Shell-level Ambient Glass background (Ambient Glass spec §2/§5). Follows
+ * the currently playing track's artwork — pages without their own artwork
+ * context ride on it. Kept as a leaf component so artwork subscriptions
+ * never rerender the persistent shell chrome.
+ */
+function ShellAmbientBackground() {
+  const currentTrackId = usePlaybackStore((state) => state.currentTrackId);
+  const track = useTrackById(currentTrackId);
+  const intensity = useSettingsStore((state) => state.prefs.ambientIntensity);
+  const adaptive = useSettingsStore((state) => state.prefs.ambientAdaptiveColors);
+  const palette = useAmbientPalette(track, true);
+
+  return (
+    <AmbientBackground
+      palette={palette}
+      intensity={intensity}
+      adaptive={adaptive}
+      className="absolute inset-0 -z-10"
+    />
+  );
 }
 
 /**

@@ -369,8 +369,9 @@ function MobileMiniPlayerDock({ miniPlayerMode }: { miniPlayerMode: MiniPlayerMo
       data-viewport="mobile"
     >
       <div
+        data-glass
         className="relative mx-auto flex h-[78px] w-full max-w-[1600px] items-center justify-between gap-2.5 overflow-hidden rounded-floating border bg-surface px-3 pb-[3px] border-line"
-        
+
       >
         {/* Left: Artwork + Track info -> opens Now Playing without disturbing playback */}
         <button
@@ -606,7 +607,7 @@ function DesktopMiniPlayer({
         data-mini-player-mode="compact"
         data-mini-player-pref={miniPlayerMode}
       >
-        <div className="relative mx-auto flex h-13 max-w-[1600px] items-center justify-between gap-2 rounded-floating bg-surface px-3 shadow-raised transition-[height,padding] duration-200 ease-out md:px-4">
+        <div data-glass className="relative mx-auto flex h-13 max-w-[1600px] items-center justify-between gap-2 rounded-floating bg-surface px-3 shadow-raised transition-[height,padding] duration-200 ease-out md:px-4">
           {/* Left: compact artwork + title/artist */}
           <button
             type="button"
@@ -686,6 +687,7 @@ function DesktopMiniPlayer({
       data-mini-player-pref={miniPlayerMode}
     >
       <div
+        data-glass
         className={`mx-auto flex max-w-[1600px] flex-col rounded-floating bg-surface shadow-raised transition-[padding,border-radius] duration-200 ease-out ${
           isExpanded ? "gap-3 px-4 py-3.5 md:px-6 md:py-4" : "px-3 md:px-5"
         }`}

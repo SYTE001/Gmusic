@@ -320,6 +320,7 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command Palette"
+        data-glass
         className="surface-card flex max-h-[88dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl shadow-overlay animate-fade-in sm:max-h-[72vh]"
       >
         {/* Top search bar */}

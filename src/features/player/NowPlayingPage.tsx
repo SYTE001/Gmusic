@@ -13,6 +13,9 @@ import { TransportToggle } from "../../components/TransportToggle";
 import { useTrackActionsContext } from "../library/useTrackActions";
 import { LyricsView } from "../lyrics/LyricsView";
 import { useAdaptiveLyricsPalette } from "../lyrics/useAdaptiveLyricsPalette";
+import { AmbientBackground } from "../ambient/AmbientBackground";
+import { useAmbientPalette } from "../ambient/useAmbientPalette";
+import { useSettingsStore } from "../../stores/settingsStore";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -565,7 +568,13 @@ export function NowPlayingPage() {
   }, [searchParams]);
 
   const lyricsMode = mode === "lyrics";
-  const showBackground = lyricsMode || ENABLE_STAGE_1_BACKGROUND;
+  const appearance = useSettingsStore((state) => state.prefs.appearance);
+  const ambientIntensity = useSettingsStore((state) => state.prefs.ambientIntensity);
+  const ambientAdaptive = useSettingsStore((state) => state.prefs.ambientAdaptiveColors);
+  const ambientEnabled = appearance === "ambient-glass";
+  // Ambient Glass adopts the artwork-driven background in both presentation
+  // modes (spec §6); the Default appearance keeps the Stage 1 flag behavior.
+  const showBackground = lyricsMode || ENABLE_STAGE_1_BACKGROUND || ambientEnabled;
   const [queueOpen, setQueueOpen] = useState(false);
 
   // Close mobile-only docked queue panel if viewport transitions to desktop
@@ -583,6 +592,9 @@ export function NowPlayingPage() {
   const trackActionsContext = useTrackActionsContext();
 
   const palette = useAdaptiveLyricsPalette(track, showBackground);
+  // Ambient palette shares the lyrics extraction caches; resolves nothing
+  // (and cancels instantly) while the appearance is inactive.
+  const ambientPalette = useAmbientPalette(track, ambientEnabled);
 
   // Explicit navigation action: open lyrics presentation state
   const openLyrics = useCallback(() => {
@@ -674,9 +686,12 @@ export function NowPlayingPage() {
     );
   }
 
+  // Under Ambient Glass the fades (and every var(--bg) consumer in the lyrics
+  // surface) target the ambient foundation so edges blend into the ambient
+  // surface instead of a flat solid color — no band artifacts (spec §6).
   const rootStyle: CSSProperties = showBackground
     ? ({
-        "--bg": palette.bg,
+        "--bg": ambientEnabled ? ambientPalette.base : palette.bg,
         "--lyric-active": palette.lyricActive,
         "--lyric-inactive": palette.lyricInactive,
         "--accent": palette.accent,
@@ -689,6 +704,10 @@ export function NowPlayingPage() {
     : {
         transition: "background-color 480ms ease-out",
       };
+
+  // Mobile Now Playing keeps its full-bleed artwork treatment (spec §6); the
+  // ambient layer only supplements the other presentations.
+  const renderAmbient = ambientEnabled && (!isMobile || lyricsMode);
 
   return (
     <div
@@ -703,6 +722,14 @@ export function NowPlayingPage() {
       data-cover-category={showBackground ? palette.category : undefined}
       style={rootStyle}
     >
+      {renderAmbient && (
+        <AmbientBackground
+          palette={ambientPalette}
+          intensity={ambientIntensity}
+          adaptive={ambientAdaptive}
+          className="absolute inset-0 -z-10"
+        />
+      )}
       {isMobile ? (
         <MobilePlayer
           track={track}

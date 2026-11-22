@@ -54,6 +54,12 @@ const REDUCED_MOTION_OPTIONS: SelectOption[] = [
   { value: "off", label: "Never reduce" },
 ];
 
+const AMBIENT_BLUR_OPTIONS: SelectOption[] = [
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+];
+
 const REPEAT_MODE_OPTIONS: SelectOption[] = [
   { value: "off", label: "Off" },
   { value: "all", label: "Repeat all" },
@@ -245,6 +251,49 @@ export function SettingsPage() {
             label="Theme"
           />
         </Row>
+        <Row label="Appearance style" hint="Ambient Glass adds an optional artwork-adaptive background and glass surfaces on a dark foundation.">
+          <SegmentedControl
+            value={prefs.appearance}
+            onChange={(value) => update({ appearance: value })}
+            options={[
+              { value: "default", label: "Default" },
+              { value: "ambient-glass", label: "Ambient Glass" },
+            ]}
+            label="Appearance style"
+          />
+        </Row>
+        {prefs.appearance === "ambient-glass" && (
+          <>
+            <Row label="Ambient intensity" hint="How strongly the background takes on the artwork's colors.">
+              <input
+                type="range"
+                className="app-range w-36"
+                min={0}
+                max={100}
+                step={5}
+                value={prefs.ambientIntensity}
+                onChange={(event) => update({ ambientIntensity: Number(event.target.value) })}
+                aria-label="Ambient intensity"
+              />
+            </Row>
+            <Row label="Glass blur" hint="Blur strength behind translucent surfaces.">
+              <Select
+                size="sm"
+                align="right"
+                value={prefs.ambientBlur}
+                onChange={(val) => update({ ambientBlur: val as typeof prefs.ambientBlur })}
+                options={AMBIENT_BLUR_OPTIONS}
+                ariaLabel="Glass blur"
+              />
+            </Row>
+            <Row label="Background motion" hint="Very subtle background drift. Reduced motion always wins.">
+              <Toggle checked={prefs.ambientMotion} onChange={(value) => update({ ambientMotion: value })} label="Background motion" />
+            </Row>
+            <Row label="Adaptive colors" hint="When off, the background stays a consistent neutral dark.">
+              <Toggle checked={prefs.ambientAdaptiveColors} onChange={(value) => update({ ambientAdaptiveColors: value })} label="Adaptive colors" />
+            </Row>
+          </>
+        )}
         <Row label="Artwork background tint" hint="Tint Now Playing with a soft color from the current cover.">
           <Toggle checked={prefs.artworkTint} onChange={(value) => update({ artworkTint: value })} label="Artwork tint" />
         </Row>

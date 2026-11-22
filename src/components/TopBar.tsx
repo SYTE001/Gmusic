@@ -226,6 +226,7 @@ export function MobileTopBar({
 }) {
   return (
     <header
+      data-glass
       className="sticky top-0 z-30 flex min-[900px]:hidden items-center gap-2 border-b bg-app-bg px-3 pb-2.5 border-line pt-[max(0.625rem,env(safe-area-inset-top))]"
     >
       <button type="button" className="icon-btn" aria-label="Open navigation" onClick={onOpenSidebar}>

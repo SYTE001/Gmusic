@@ -30,6 +30,11 @@
             .setAttribute("content", resolved === "dark" ? "#09090b" : "#f5f5f7");
           var motion = localStorage.getItem("lm-motion");
           if (motion === "on" || motion === "off") document.documentElement.dataset.motion = motion;
+          // Ambient Glass appearance mirror (settingsStore owns the value).
+          // Only the ambient style is set — the default style needs no marker.
+          if (localStorage.getItem("lm-appearance") === "ambient-glass") {
+            document.documentElement.dataset.appearance = "ambient-glass";
+          }
         } catch (e) {
           /* Storage unavailable: :root defaults to the dark tokens. */
         }

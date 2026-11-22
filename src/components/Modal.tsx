@@ -73,6 +73,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        data-glass
         className={`surface-card w-full ${width} shadow-overlay animate-fade-in max-h-[85vh] overflow-y-auto`}
       >
         <div className="flex items-center justify-between px-5 pt-4 pb-2">

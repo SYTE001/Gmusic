@@ -24,6 +24,7 @@ export function StickyPageHeader({ children }: { children: ReactNode }) {
     <>
       <div ref={sentinelRef} aria-hidden className="h-px w-full" />
       <div
+        data-page-header
         className={`sticky top-0 z-20 -mx-4 mb-4 flex items-center gap-3 border-b border-line bg-app-bg px-4 py-2 transition-opacity duration-200 md:-mx-8 md:px-8 ${
           show ? "opacity-100" : "pointer-events-none opacity-0"
         }`}

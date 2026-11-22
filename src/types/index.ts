@@ -169,6 +169,17 @@ export type ThemeSetting = "dark" | "light" | "system";
 export type ReducedMotionSetting = "system" | "on" | "off";
 export type MiniPlayerMode = "auto" | "compact" | "standard" | "expanded";
 
+/**
+ * Appearance style (Ambient Glass spec §2). "default" is the existing
+ * GMusic look, untouched. "ambient-glass" is the optional artwork-adaptive
+ * appearance: a dark foundation with artwork-derived ambient color pools and
+ * translucent glass surfaces. It always reads on a dark foundation, so it
+ * overrides surface/text tokens while the Light/Dark/System theme setting
+ * stays functional for everything not scoped to the appearance.
+ */
+export type AppearanceStyle = "default" | "ambient-glass";
+export type AmbientGlassBlur = "low" | "medium" | "high";
+
 export type AppPreferences = {
   theme: ThemeSetting;
   volume: number;
@@ -177,6 +188,16 @@ export type AppPreferences = {
   reducedMotion: ReducedMotionSetting;
   miniPlayerMode: MiniPlayerMode;
   artworkTint: boolean;
+  /** Visual appearance style; "default" keeps the existing interface unchanged. */
+  appearance: AppearanceStyle;
+  /** Ambient pool strength 0–100 (Ambient Glass only). Default 65. */
+  ambientIntensity: number;
+  /** Backdrop blur strength for glass surfaces (Ambient Glass only). */
+  ambientBlur: AmbientGlassBlur;
+  /** Subtle, low-cost ambient background drift; off by default. */
+  ambientMotion: boolean;
+  /** Derive ambient colors from artwork; when off, use a neutral dark background. */
+  ambientAdaptiveColors: boolean;
   lyricsStyle: "line" | "word";
   lyricFontSize: "sm" | "md" | "lg";
   lyricAlignment: "left" | "center";

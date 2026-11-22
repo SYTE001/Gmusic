@@ -14,6 +14,11 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   reducedMotion: "system",
   miniPlayerMode: "auto",
   artworkTint: true,
+  appearance: "default",
+  ambientIntensity: 65,
+  ambientBlur: "medium",
+  ambientMotion: false,
+  ambientAdaptiveColors: true,
   lyricsStyle: "line",
   lyricFontSize: "md",
   lyricAlignment: "center",
@@ -50,6 +55,7 @@ const persist = debounce((prefs: AppPreferences) => {
  */
 export const THEME_CACHE_KEY = "lm-theme";
 const MOTION_CACHE_KEY = "lm-motion";
+export const APPEARANCE_CACHE_KEY = "lm-appearance";
 
 /** Theme-color meta values for the browser UI chrome, applied per resolved theme. */
 const THEME_COLORS: Record<"dark" | "light", string> = { dark: "#09090b", light: "#f5f5f7" };
@@ -79,6 +85,43 @@ function applyThemeToDocument(theme: AppPreferences["theme"], motion: AppPrefere
   useSettingsStore.setState({ resolvedTheme: resolved });
 }
 
+/**
+ * Applies the Ambient Glass appearance to the document (Ambient Glass spec §2):
+ * a data attribute scopes the appearance CSS, and the intensity/blur/motion
+ * values land as attributes and CSS variables the presentation layer reads.
+ * The default style clears every Ambient Glass attribute so the existing
+ * interface is untouched.
+ */
+function applyAppearanceToDocument(prefs: AppPreferences): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  const ambient = prefs.appearance === "ambient-glass";
+  if (ambient) {
+    root.dataset.appearance = "ambient-glass";
+    root.dataset.glassBlur = prefs.ambientBlur;
+    if (prefs.ambientMotion) root.dataset.ambientMotion = "on";
+    else delete root.dataset.ambientMotion;
+    root.style.setProperty("--ambient-intensity", String(Math.max(0, Math.min(100, prefs.ambientIntensity)) / 100));
+  } else {
+    delete root.dataset.appearance;
+    delete root.dataset.glassBlur;
+    delete root.dataset.ambientMotion;
+    root.style.removeProperty("--ambient-intensity");
+  }
+  // Pre-paint mirror so reloads never flash the default appearance.
+  try {
+    localStorage.setItem(APPEARANCE_CACHE_KEY, prefs.appearance);
+  } catch {
+    // Private-mode or disabled storage: the IndexedDB copy still works.
+  }
+}
+
+const APPEARANCE_PREF_KEYS = ["appearance", "ambientIntensity", "ambientBlur", "ambientMotion", "ambientAdaptiveColors"] as const;
+
+function isAppearancePatch(patch: Partial<AppPreferences>): boolean {
+  return APPEARANCE_PREF_KEYS.some((key) => patch[key] !== undefined);
+}
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   prefs: DEFAULT_PREFERENCES,
   loaded: false,
@@ -90,6 +133,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       const prefs = stored ? { ...DEFAULT_PREFERENCES, ...stored, schemaVersion: DB_SCHEMA_VERSION } : DEFAULT_PREFERENCES;
       set({ prefs, loaded: true });
       applyThemeToDocument(prefs.theme, prefs.reducedMotion);
+      applyAppearanceToDocument(prefs);
       // Track system theme changes while in "system" mode.
       window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
         const current = get().prefs;
@@ -98,6 +142,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     } catch {
       set({ prefs: DEFAULT_PREFERENCES, loaded: true });
       applyThemeToDocument(DEFAULT_PREFERENCES.theme, DEFAULT_PREFERENCES.reducedMotion);
+      applyAppearanceToDocument(DEFAULT_PREFERENCES);
     }
   },
 
@@ -106,6 +151,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ prefs });
     if (patch.theme !== undefined || patch.reducedMotion !== undefined) {
       applyThemeToDocument(prefs.theme, prefs.reducedMotion);
+    }
+    if (isAppearancePatch(patch)) {
+      applyAppearanceToDocument(prefs);
     }
     persist(prefs);
   },

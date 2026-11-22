@@ -74,6 +74,11 @@ export async function buildBackup(): Promise<BackupFile> {
           reducedMotion: prefs.reducedMotion,
           miniPlayerMode: prefs.miniPlayerMode,
           artworkTint: prefs.artworkTint,
+          appearance: prefs.appearance,
+          ambientIntensity: prefs.ambientIntensity,
+          ambientBlur: prefs.ambientBlur,
+          ambientMotion: prefs.ambientMotion,
+          ambientAdaptiveColors: prefs.ambientAdaptiveColors,
           lyricsStyle: prefs.lyricsStyle,
           lyricFontSize: prefs.lyricFontSize,
           lyricAlignment: prefs.lyricAlignment,
@@ -216,11 +221,23 @@ function sanitizePreferences(raw: Partial<AppPreferences>): AppPreferences {
     if (typeof raw[key] === typeof DEFAULT_PREFERENCES[key]) prefs[key] = raw[key];
   }
   const validMiniPlayerModes = new Set(["auto", "compact", "standard", "expanded"]);
+  const validAppearances = new Set(["default", "ambient-glass"]);
+  const validAmbientBlur = new Set(["low", "medium", "high"]);
   return {
     ...(prefs as AppPreferences),
     miniPlayerMode: validMiniPlayerModes.has(raw.miniPlayerMode as string)
       ? (raw.miniPlayerMode as AppPreferences["miniPlayerMode"])
       : "auto",
+    appearance: validAppearances.has(raw.appearance as string)
+      ? (raw.appearance as AppPreferences["appearance"])
+      : "default",
+    // Clamped here so a hand-edited backup cannot inject an out-of-range value.
+    ambientIntensity: Math.max(0, Math.min(100, num(raw.ambientIntensity, DEFAULT_PREFERENCES.ambientIntensity))),
+    ambientBlur: validAmbientBlur.has(raw.ambientBlur as string)
+      ? (raw.ambientBlur as AppPreferences["ambientBlur"])
+      : "medium",
+    ambientMotion: raw.ambientMotion === true,
+    ambientAdaptiveColors: raw.ambientAdaptiveColors !== false,
     lyricsStyle: raw.lyricsStyle === "word" ? "word" : "line",
     schemaVersion: DB_SCHEMA_VERSION,
   };

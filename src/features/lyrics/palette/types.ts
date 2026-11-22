@@ -44,3 +44,35 @@ export type LyricsPalette = {
     uiText: number;
   };
 };
+
+/**
+ * One soft color pool of the Ambient Glass background (Ambient Glass spec §3).
+ * Colors are stored as plain HSL components; the presentation layer applies
+ * alpha from the ambient-intensity setting so cached palettes stay intensity-
+ * independent. Geometry is in percent of the rendered box; pool centers and
+ * radii are chosen so the tint never reaches the top/bottom edges, keeping
+ * those edges a uniform `base` color that the lyric fades can blend into.
+ */
+export type AmbientPool = {
+  h: number;
+  s: number;
+  l: number;
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+};
+
+/**
+ * Artwork-derived ambient background palette. Derived from the same 32x32
+ * cluster extraction as `LyricsPalette` — never a second image decode path.
+ * Pools are empty for fallback/neutral backgrounds.
+ */
+export type AmbientPalette = {
+  coverKey: string;
+  category: CoverCategory;
+  /** Uniform dark foundation color (hsl string) and ambient edge/fade target. */
+  base: string;
+  baseHsl: HslColor;
+  pools: AmbientPool[];
+};

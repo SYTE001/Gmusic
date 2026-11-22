@@ -53,6 +53,7 @@ export function QueuePanel({
   return (
     <aside
       aria-label="Play queue"
+      data-glass
       className={`fixed inset-x-0 ${
         dockedBottom ? "bottom-0 z-50" : "bottom-[157px] z-30"
       } flex max-h-[70vh] flex-col border-t border-line bg-surface animate-panel-up md:inset-y-0 md:left-auto md:right-0 md:bottom-0 md:w-[360px] md:border-l md:border-t-0 md:animate-panel-right`}
