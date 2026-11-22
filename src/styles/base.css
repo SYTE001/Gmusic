@@ -80,6 +80,16 @@
   --motion-slow: 300ms;
 }
 
+/*
+ * Brand accent: the logo blue, theme-independent. The UI accent stays
+ * monochrome by design; --brand is reserved for the sidebar active state and
+ * local-library highlights where the reference design carries the brand color.
+ */
+:root {
+  --brand: #1e7bf2;
+  --brand-soft: rgba(30, 123, 242, 0.12);
+}
+
 @theme inline {
   --color-app-bg: var(--bg);
   --color-surface: var(--surface);
@@ -93,6 +103,8 @@
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
   --color-accent-contrast: var(--accent-contrast);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
   --color-success: var(--success);
   --color-danger: var(--danger);
   --color-scrim: var(--scrim);
@@ -407,17 +419,16 @@ html[data-motion="on"] .eq[data-playing="true"] i {
   }
 }
 
-/* Active nav indicator: left accent bar + stronger text weight (set in Sidebar) */
+/* Active nav indicator: full-height brand bar at the item's left edge */
 .nav-item[aria-current="page"]::before {
   content: "";
   position: absolute;
   left: 0;
-  top: 50%;
-  translate: 0 -50%;
-  width: 3px;
-  height: 18px;
+  top: 0;
+  width: 4px;
+  height: 100%;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--brand);
 }
 
 /* Keyboard-hint chip shown inside the sidebar search field. Declared in the

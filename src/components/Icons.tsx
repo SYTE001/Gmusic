@@ -185,7 +185,8 @@ export function SettingsIcon({ size, ...props }: IconProps) {
   return (
     <svg {...base(size, props)}>
       <circle cx="12" cy="12" r="3" />
-      <path d="M12 3.5v2.2M12 18.3v2.2M4.9 7.8l1.9 1.1M17.2 15.1l1.9 1.1M4.9 16.2l1.9-1.1M17.2 8.9l1.9-1.1" />
+      <circle cx="12" cy="12" r="7.2" />
+      <path d="M12 4.8V2.2M12 19.2v2.6M4.8 12H2.2M19.2 12h2.6M17.1 6.9l1.8-1.8M6.9 17.1l-1.8 1.8M17.1 17.1l1.8 1.8M6.9 6.9L5.1 5.1" />
     </svg>
   );
 }
@@ -253,6 +254,22 @@ export function ChevronRightIcon({ size, ...props }: IconProps) {
   return (
     <svg {...base(size, props)}>
       <path d="M9.5 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+export function DoubleChevronLeftIcon({ size, ...props }: IconProps) {
+  return (
+    <svg {...base(size, props)}>
+      <path d="M12 6l-6 6 6 6M18.5 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+export function DoubleChevronRightIcon({ size, ...props }: IconProps) {
+  return (
+    <svg {...base(size, props)}>
+      <path d="M6 6l6 6-6 6M12.5 6l6 6-6 6" />
     </svg>
   );
 }
