@@ -63,7 +63,7 @@ export function focusVisibleSearch(): void {
 /** Tile style shared by Create Playlist, Liked Songs, and playlist rows. */
 function navTile(children: ReactNode) {
   return (
-    <span className="grid size-7 shrink-0 place-items-center rounded-md bg-surface-raised text-text-secondary" aria-hidden>
+    <span className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-raised text-text-secondary" aria-hidden>
       {children}
     </span>
   );
@@ -368,7 +368,7 @@ const SidebarPlaylistRow = memo(function SidebarPlaylistRow({ playlist, trackIds
             : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
         }`}
       >
-        <PlaylistThumb playlist={playlist} trackIds={trackIds} className="size-7" />
+        <PlaylistThumb playlist={playlist} trackIds={trackIds} className="size-6" />
         <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
       </NavLink>
       <div
