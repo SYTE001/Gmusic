@@ -13,6 +13,8 @@ import { TransportToggle } from "../../components/TransportToggle";
 import { useTrackActionsContext } from "../library/useTrackActions";
 import { LyricsView } from "../lyrics/LyricsView";
 import { useAdaptiveLyricsPalette } from "../lyrics/useAdaptiveLyricsPalette";
+import { AmbientBackdrop } from "../../components/AmbientBackdrop";
+import { useSettingsStore } from "../../stores/settingsStore";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -565,7 +567,8 @@ export function NowPlayingPage() {
   }, [searchParams]);
 
   const lyricsMode = mode === "lyrics";
-  const showBackground = lyricsMode || ENABLE_STAGE_1_BACKGROUND;
+  const ambientEnabled = useSettingsStore((state) => state.prefs.appearanceStyle === "ambient-glass");
+  const showBackground = (lyricsMode || ENABLE_STAGE_1_BACKGROUND) && !ambientEnabled;
   const [queueOpen, setQueueOpen] = useState(false);
 
   // Close mobile-only docked queue panel if viewport transitions to desktop
@@ -692,7 +695,7 @@ export function NowPlayingPage() {
 
   return (
     <div
-      className={`fixed inset-0 ${
+      className={`ambient-now-playing fixed inset-0 ${
         isMobile ? "z-30" : "z-30 min-[900px]:z-10"
       } flex flex-col overflow-hidden animate-fade-in select-none bg-app-bg`}
       role="region"
@@ -703,6 +706,7 @@ export function NowPlayingPage() {
       data-cover-category={showBackground ? palette.category : undefined}
       style={rootStyle}
     >
+      {ambientEnabled && !isMobile && <AmbientBackdrop />}
       {isMobile ? (
         <MobilePlayer
           track={track}
