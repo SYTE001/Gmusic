@@ -14,6 +14,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   reducedMotion: "system",
   miniPlayerMode: "auto",
   artworkTint: true,
+  appearanceStyle: "default",
   lyricsStyle: "line",
   lyricFontSize: "md",
   lyricAlignment: "center",
@@ -50,6 +51,7 @@ const persist = debounce((prefs: AppPreferences) => {
  */
 export const THEME_CACHE_KEY = "lm-theme";
 const MOTION_CACHE_KEY = "lm-motion";
+const AMBIENT_CACHE_KEY = "lm-ambient";
 
 /** Theme-color meta values for the browser UI chrome, applied per resolved theme. */
 const THEME_COLORS: Record<"dark" | "light", string> = { dark: "#09090b", light: "#f5f5f7" };
@@ -64,6 +66,7 @@ function applyThemeToDocument(theme: AppPreferences["theme"], motion: AppPrefere
   const prefersLight = window.matchMedia("(prefers-color-scheme: light)").matches;
   const resolved = theme === "system" ? (prefersLight ? "light" : "dark") : theme;
   root.dataset.theme = resolved;
+  root.dataset.ambient = useSettingsStore.getState().prefs.appearanceStyle === "ambient-glass" ? "on" : "off";
   if (motion === "system") delete root.dataset.motion;
   else root.dataset.motion = motion === "on" ? "on" : "off";
   // Match the browser chrome / taskbar tint to the active surface.
@@ -72,6 +75,7 @@ function applyThemeToDocument(theme: AppPreferences["theme"], motion: AppPrefere
   try {
     localStorage.setItem(THEME_CACHE_KEY, theme);
     localStorage.setItem(MOTION_CACHE_KEY, motion);
+    localStorage.setItem(AMBIENT_CACHE_KEY, root.dataset.ambient);
   } catch {
     // Private-mode or disabled storage: the IndexedDB copy still works.
   }
@@ -104,7 +108,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   update: (patch) => {
     const prefs = { ...get().prefs, ...patch };
     set({ prefs });
-    if (patch.theme !== undefined || patch.reducedMotion !== undefined) {
+    if (patch.theme !== undefined || patch.reducedMotion !== undefined || patch.appearanceStyle !== undefined) {
       applyThemeToDocument(prefs.theme, prefs.reducedMotion);
     }
     persist(prefs);
