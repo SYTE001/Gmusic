@@ -67,7 +67,7 @@ self.addEventListener("fetch", (event) => {
       if (cached) return cached;
       try {
         const fresh = await fetch(request);
-        if (fresh.ok && (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/") || url.pathname.endsWith(".webmanifest"))) {
+        if (fresh.ok && (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/brand/") || url.pathname.endsWith(".webmanifest"))) {
           const cache = await caches.open(APP_SHELL_CACHE);
           cache.put(request, fresh.clone());
         }

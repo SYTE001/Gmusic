@@ -11,6 +11,7 @@ import { usePlaybackStore } from "../stores/playbackStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { useToastStore } from "../stores/toastStore";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, HeartIcon, HomeIcon, LibraryIcon, PlaylistIcon, SettingsIcon } from "./Icons";
+import { BrandLogo } from "./BrandLogo";
 import { DynamicIslandNotification } from "./DynamicIslandNotification";
 import { TrackActionsProvider } from "../features/library/useTrackActions";
 import { recordComponentRender } from "../utils/perf";
@@ -84,10 +85,8 @@ export function AppShell() {
         >
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-1.5 pb-3 pt-5">
-              <Link to="/" className="grid size-9 place-items-center rounded-lg bg-accent text-accent-contrast" aria-label={`${APP_NAME} home`}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                  <path d="M9 4.5v11.2a3.3 3.3 0 1 0 1.8 2.95V8.1l8-1.8v7.4a3.3 3.3 0 1 0 1.8 2.95V4z" />
-                </svg>
+              <Link to="/" className="flex py-0.5" aria-label={`${APP_NAME} home`}>
+                <BrandLogo variant="mark" className="h-9" />
               </Link>
               <button
                 type="button"
@@ -101,13 +100,8 @@ export function AppShell() {
             </div>
           ) : (
             <div className="flex items-center justify-between pb-3 pl-5 pr-3 pt-5">
-              <Link to="/" className="flex items-center gap-2.5" aria-label={`${APP_NAME} home`}>
-                <span className="grid size-8 place-items-center rounded-lg bg-accent text-accent-contrast" aria-hidden>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M9 4.5v11.2a3.3 3.3 0 1 0 1.8 2.95V8.1l8-1.8v7.4a3.3 3.3 0 1 0 1.8 2.95V4z" />
-                  </svg>
-                </span>
-                <span className="text-body font-semibold tracking-tight">{APP_NAME}</span>
+              <Link to="/" className="flex items-center py-0.5" aria-label={`${APP_NAME} home`}>
+                <BrandLogo variant="full" className="h-7" />
               </Link>
               <button
                 type="button"
@@ -188,7 +182,7 @@ export function AppShell() {
           <div className="absolute inset-0 animate-overlay-in bg-scrim" onClick={() => setDrawerOpen(false)} />
           <div className="absolute inset-y-0 left-0 w-[280px] overflow-y-auto overscroll-contain animate-fade-in border-r bg-surface border-line">
             <div className="flex items-center justify-between px-4 py-3.5">
-              <span className="text-sm font-semibold">{APP_NAME}</span>
+              <BrandLogo variant="full" className="h-6" />
               <button type="button" className="icon-btn size-8" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
                 <CloseIcon size={16} />
               </button>

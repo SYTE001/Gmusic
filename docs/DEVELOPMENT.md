@@ -73,7 +73,6 @@ Root tests never pick up Worker files (`vite.config.ts` excludes `worker/**`); e
 | Script | Purpose |
 |---|---|
 | `build-sw.mjs` | Part of `npm run build`; injects hashed asset list into `public/service-worker.js` with a build-hash cache name |
-| `generate-icons.mjs` | One-off PNG icon generator for `public/icons/` (no dependencies; not wired into npm scripts) |
 | `make-test-media.mjs` | Regenerates the synthetic WAV/LRC fixtures in `test-media/` |
 
 ## Local data & debugging

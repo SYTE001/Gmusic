@@ -1,0 +1,28 @@
+/* Official Gmusic logo. Both theme variants stack in one grid cell; the
+   active one is chosen by the app-wide [data-theme] attribute. */
+
+.brand-logo {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.brand-logo__img {
+  grid-area: 1 / 1;
+  display: block;
+  height: 100%;
+  width: auto;
+  pointer-events: none;
+}
+
+.brand-logo__img--light {
+  display: none;
+}
+
+[data-theme="light"] .brand-logo__img--light {
+  display: block;
+}
+
+[data-theme="light"] .brand-logo__img--dark {
+  display: none;
+}
