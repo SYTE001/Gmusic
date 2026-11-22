@@ -469,3 +469,78 @@ html[data-motion="on"] .eq[data-playing="true"] i {
     backdrop-filter: blur(28px) saturate(135%);
   }
 }
+
+
+/* Ambient Glass is opt-in. Existing design tokens are untouched until selected.
+   No continuously animating filter, canvas, shader, or backdrop blur. */
+html[data-ambient="on"] {
+  color-scheme: dark;
+  --bg: #0c111a;
+  --surface: rgba(14, 22, 34, 0.77);
+  --surface-raised: rgba(43, 58, 76, 0.76);
+  --surface-hover: rgba(65, 82, 105, 0.64);
+  --text-primary: #f8fafc;
+  --text-secondary: #cad3df;
+  --text-muted: #9caabd;
+  --border-subtle: rgba(230, 240, 255, 0.12);
+  --border-strong: rgba(230, 240, 255, 0.22);
+  --accent: #f8fafc;
+  --accent-strong: #f8fafc;
+  --accent-contrast: #101827;
+}
+html[data-ambient="on"] .ambient-shell,
+html[data-ambient="on"] .ambient-now-playing {
+  background: var(--bg);
+}
+.ambient-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: #0c111a;
+}
+.ambient-backdrop__color {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 64% 16%, color-mix(in srgb, var(--ambient-color) 70%, transparent), transparent 72%), var(--ambient-base);
+  opacity: 0.9;
+  transition: background-color 400ms ease, opacity 400ms ease;
+}
+.ambient-backdrop__image {
+  position: absolute;
+  width: 70%;
+  height: 90%;
+  right: -8%;
+  top: -20%;
+  object-fit: cover;
+  filter: blur(56px) saturate(115%);
+  transform: scale(1.17);
+  opacity: 0.22;
+}
+.ambient-backdrop__shade {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 11, 20, 0.49);
+}
+.ambient-shell > :not(.ambient-backdrop),
+.ambient-now-playing > :not(.ambient-backdrop) {
+  position: relative;
+  z-index: 1;
+}
+html[data-ambient="on"] .ambient-shell aside,
+html[data-ambient="on"] .ambient-shell nav[aria-label="Primary"] {
+  background: var(--surface);
+}
+html[data-ambient="on"] .ambient-shell main {
+  background: transparent;
+}
+@media (max-width: 899px) {
+  .ambient-backdrop__image { display: none; }
+  html[data-ambient="on"] .ambient-shell aside,
+  html[data-ambient="on"] .ambient-shell nav[aria-label="Primary"] { background: rgba(12, 19, 30, 0.92); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="off"]) .ambient-backdrop__color { transition: none; }
+}
+html[data-motion="on"] .ambient-backdrop__color { transition: none; }
