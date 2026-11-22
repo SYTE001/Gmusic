@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { SidebarContent, focusVisibleSearch } from "./Sidebar";
+import { LocalLibraryCard, SidebarContent, focusVisibleSearch } from "./Sidebar";
 import { CloudBadge, MobileTopBar, OfflineBadge } from "./TopBar";
 import { MiniPlayer } from "./MiniPlayer";
 import { QueuePanel } from "./QueuePanel";
@@ -10,7 +10,7 @@ import { CreatePlaylistModal } from "../features/playlists/CreatePlaylistModal";
 import { usePlaybackStore } from "../stores/playbackStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { useToastStore } from "../stores/toastStore";
-import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, HeartIcon, HomeIcon, LibraryIcon, PlaylistIcon, SettingsIcon } from "./Icons";
+import { CloseIcon, DoubleChevronLeftIcon, DoubleChevronRightIcon, HeartIcon, HomeIcon, LibraryIcon, PlaylistIcon, SettingsIcon } from "./Icons";
 import { BrandLogo } from "./BrandLogo";
 import { DynamicIslandNotification } from "./DynamicIslandNotification";
 import { TrackActionsProvider } from "../features/library/useTrackActions";
@@ -79,7 +79,7 @@ export function AppShell() {
       <div className="flex min-h-0 flex-1">
         {/* Desktop sidebar (collapsible to an icon rail) */}
         <aside
-          className={`hidden min-h-0 shrink-0 overflow-y-auto overscroll-contain border-r border-line bg-surface transition-[width] duration-200 ease-out min-[900px]:block ${
+          className={`hidden min-h-0 shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-surface transition-[width] duration-200 ease-out min-[900px]:block ${
             sidebarCollapsed ? "w-[76px]" : "w-54"
           }`}
         >
@@ -90,12 +90,12 @@ export function AppShell() {
               </Link>
               <button
                 type="button"
-                className="icon-btn"
+                className="grid size-8 place-items-center rounded-lg border border-line text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
                 aria-label="Expand sidebar"
                 title="Expand sidebar"
                 onClick={() => applySidebarCollapsed(false)}
               >
-                <ChevronRightIcon size={17} />
+                <DoubleChevronRightIcon size={16} />
               </button>
             </div>
           ) : (
@@ -105,12 +105,12 @@ export function AppShell() {
               </Link>
               <button
                 type="button"
-                className="icon-btn size-8"
+                className="grid size-8 place-items-center rounded-lg border border-line text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
                 aria-label="Collapse sidebar"
                 title="Collapse sidebar"
                 onClick={() => applySidebarCollapsed(true)}
               >
-                <ChevronLeftIcon size={16} />
+                <DoubleChevronLeftIcon size={16} />
               </button>
             </div>
           )}
@@ -119,10 +119,11 @@ export function AppShell() {
             onExpand={() => applySidebarCollapsed(false)}
           />
           {!sidebarCollapsed && (
-            <div className="border-t border-line">
+            <div className="mt-auto border-t border-line pt-2">
               <CloudBadge compact />
               <OfflineBadge compact />
               <InstallHint />
+              <LocalLibraryCard />
             </div>
           )}
         </aside>

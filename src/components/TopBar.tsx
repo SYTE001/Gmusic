@@ -125,8 +125,9 @@ export function SearchField({ inTopBar = false }: { inTopBar?: boolean }) {
           className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted [&::-webkit-search-cancel-button]:hidden"
         />
         {!query && (
-          <span className="kbd-hint hidden min-[900px]:inline-flex" aria-hidden>
-            /
+          <span className="hidden min-[900px]:inline-flex items-center gap-1" aria-hidden>
+            <span className="kbd-hint">Ctrl</span>
+            <span className="kbd-hint">K</span>
           </span>
         )}
         {query && (

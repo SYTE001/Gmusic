@@ -9,8 +9,10 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { CreatePlaylistModal } from "../features/playlists/CreatePlaylistModal";
 import { handleArtworkImageError, useArtworkUrl } from "./Artwork";
 import {
+  ChevronRightIcon,
   ClockIcon,
   EditIcon,
+  FolderIcon,
   HeartIcon,
   HomeIcon,
   LibraryIcon,
@@ -117,9 +119,9 @@ export function SidebarContent({
       ? `nav-item relative flex items-center justify-center rounded-lg py-2 transition-colors ${
           isActive ? "bg-surface-raised text-text-primary" : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
         }`
-      : `nav-item relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
+      : `nav-item relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${
           isActive
-            ? "font-medium text-text-primary"
+            ? "bg-brand-soft font-medium text-text-primary"
             : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
         }`;
 
@@ -135,6 +137,13 @@ export function SidebarContent({
         </div>
       )}
 
+      {!collapsed && (
+        <div className="px-3">
+          <div className="px-1 pb-1 pt-1">
+            <span className="text-2xs font-semibold uppercase tracking-wider text-text-muted">Main</span>
+          </div>
+        </div>
+      )}
       <nav aria-label="Main" className={`flex flex-col gap-0.5 ${collapsed ? "px-2" : "px-3"}`}>
         {PRIMARY_NAV.map(({ to, label, icon: Icon, ...rest }) => (
           <NavLink
@@ -146,7 +155,7 @@ export function SidebarContent({
             title={collapsed ? label : undefined}
           >
             <Icon size={19} />
-            {!collapsed && <span>{label}</span>}
+            {!collapsed && <span className="text-text-primary">{label}</span>}
           </NavLink>
         ))}
         <NavLink
@@ -155,12 +164,12 @@ export function SidebarContent({
           aria-label={collapsed ? `Broken (${brokenCount})` : undefined}
           title={collapsed ? `Broken (${brokenCount})` : undefined}
         >
-          {({ isActive }) => (
+          {() => (
             <>
-              <WarningIcon size={19} className={brokenCount > 0 ? "text-danger" : ""} />
+              <WarningIcon size={19} className={brokenCount > 0 ? "text-danger" : "text-text-secondary"} />
               {!collapsed && (
                 <>
-                  <span className={isActive ? "font-medium text-text-primary" : "text-text-secondary"}>Broken</span>
+                  <span className="text-text-primary">Broken</span>
                   {brokenCount > 0 && (
                     <span className="ml-auto rounded-full bg-danger/15 px-1.5 py-0.5 text-xs font-medium text-danger tabular-nums">
                       {brokenCount}
@@ -182,7 +191,7 @@ export function SidebarContent({
           title={collapsed ? "Search ( / )" : undefined}
         >
           <SearchIcon size={19} />
-          {!collapsed && <span>Search</span>}
+          {!collapsed && <span className="text-text-primary">Search</span>}
         </button>
       </nav>
 
@@ -190,26 +199,25 @@ export function SidebarContent({
 
       {!collapsed && (
         <div className="px-3">
-          <div className="px-1 pb-1">
+          <div className="flex items-center justify-between pb-1 pl-1 pr-0.5">
             <span className="text-2xs font-semibold uppercase tracking-wider text-text-muted">Playlists</span>
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="grid size-7 place-items-center rounded-lg border border-line text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+              aria-label="Create playlist"
+              title="Create playlist"
+            >
+              <PlusIcon size={15} />
+            </button>
           </div>
           <div className="pb-2" role="list" aria-label="Your playlists">
-            <div role="listitem" className="contents">
-              <button
-                type="button"
-                onClick={() => setCreating(true)}
-                className="nav-item relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-              >
-                {navTile(<PlusIcon size={14} />)}
-                <span>Create Playlist</span>
-              </button>
-            </div>
             <div role="listitem" className="contents">
               <NavLink to="/liked" className={navClass}>
                 {({ isActive }) => (
                   <>
                     {navTile(<HeartIcon size={14} filled={likedCount > 0} className={likedCount > 0 ? "text-text-primary" : ""} />)}
-                    <span className={isActive ? "font-medium text-text-primary" : "text-text-secondary"}>Liked Songs</span>
+                    <span className={`text-text-primary${isActive ? " font-medium" : ""}`}>Liked Songs</span>
                     {likedCount > 0 && (
                       <span className="ml-auto text-xs text-text-muted tabular-nums">{likedCount}</span>
                     )}
@@ -266,13 +274,39 @@ export function SidebarContent({
             title={collapsed ? label : undefined}
           >
             <Icon size={19} />
-            {!collapsed && <span>{label}</span>}
+            {!collapsed && <span className="text-text-primary">{label}</span>}
           </NavLink>
         ))}
       </nav>
 
       <CreatePlaylistModal open={creating} onClose={() => setCreating(false)} />
     </div>
+  );
+}
+
+/**
+ * Local-library footer card (design reference: folder tile, track count,
+ * chevron). Links to the full library listing; subscribes to the track count
+ * only, so library mutations rerender just this card.
+ */
+export function LocalLibraryCard() {
+  const trackCount = useLibraryStore((state) => state.tracks.length);
+  const songs = `${trackCount.toLocaleString()} ${trackCount === 1 ? "song" : "songs"}`;
+  return (
+    <NavLink
+      to="/library"
+      className="mx-3 mb-3 flex items-center gap-3 rounded-xl border border-line bg-surface-raised/50 p-2.5 transition-colors hover:bg-surface-hover"
+      aria-label={`Local library, ${songs}`}
+    >
+      <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand" aria-hidden>
+        <FolderIcon size={20} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-text-primary">Local Library</span>
+        <span className="block truncate text-xs text-text-muted">{songs}</span>
+      </span>
+      <ChevronRightIcon size={16} className="shrink-0 text-text-muted" />
+    </NavLink>
   );
 }
 
@@ -369,7 +403,7 @@ const SidebarPlaylistRow = memo(function SidebarPlaylistRow({ playlist, trackIds
         }`}
       >
         <PlaylistThumb playlist={playlist} trackIds={trackIds} className="size-6" />
-        <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
+        <span className="min-w-0 flex-1 truncate text-text-primary">{playlist.name}</span>
       </NavLink>
       <div
         className="absolute right-0.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
