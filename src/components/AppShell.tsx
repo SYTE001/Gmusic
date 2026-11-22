@@ -86,7 +86,7 @@ export function AppShell() {
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-1.5 pb-3 pt-5">
               <Link to="/" className="flex py-0.5" aria-label={`${APP_NAME} home`}>
-                <BrandLogo variant="mark" className="h-9" />
+                <BrandLogo variant="mark" className="h-8" />
               </Link>
               <button
                 type="button"
