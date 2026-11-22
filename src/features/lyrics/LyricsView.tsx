@@ -536,7 +536,7 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-12"
+            className="ambient-lyrics-fade pointer-events-none absolute inset-x-0 top-0 z-20 h-12"
             style={{ background: "linear-gradient(to bottom, var(--bg), transparent)" }}
           />
           <Suspense fallback={<div className="grid h-full place-items-center text-sm text-text-muted">Loading…</div>}>
@@ -550,7 +550,7 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
           </Suspense>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-14"
+            className="ambient-lyrics-fade pointer-events-none absolute inset-x-0 bottom-0 z-20 h-14"
             style={{ background: "linear-gradient(to top, var(--bg), transparent)" }}
           />
         </div>
@@ -578,7 +578,7 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-12"
+            className="ambient-lyrics-fade pointer-events-none absolute inset-x-0 top-0 z-20 h-12"
             style={{ background: "linear-gradient(to bottom, var(--bg), transparent)" }}
           />
           <div
@@ -596,7 +596,7 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
           </div>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-14"
+            className="ambient-lyrics-fade pointer-events-none absolute inset-x-0 bottom-0 z-20 h-14"
             style={{ background: "linear-gradient(to top, var(--bg), transparent)" }}
           />
         </div>
