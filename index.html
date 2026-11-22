@@ -28,6 +28,8 @@
           document
             .querySelector('meta[name="theme-color"]')
             .setAttribute("content", resolved === "dark" ? "#09090b" : "#f5f5f7");
+          var ambient = localStorage.getItem("lm-ambient");
+          document.documentElement.dataset.ambient = ambient === "on" ? "on" : "off";
           var motion = localStorage.getItem("lm-motion");
           if (motion === "on" || motion === "off") document.documentElement.dataset.motion = motion;
         } catch (e) {
