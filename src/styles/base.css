@@ -523,11 +523,13 @@ html[data-ambient="on"] .ambient-now-playing {
   inset: 0;
   background: rgba(5, 11, 20, 0.49);
 }
-.ambient-shell > :not(.ambient-backdrop),
-.ambient-now-playing > :not(.ambient-backdrop) {
+.ambient-shell > .flex.min-h-0.flex-1,
+.ambient-shell > nav[aria-label="Primary"] {
   position: relative;
   z-index: 1;
 }
+/* Other direct descendants retain their native fixed/absolute positioning,
+   preserving drawers, overlays, queue popovers and mini-player z tiers. */
 html[data-ambient="on"] .ambient-shell aside,
 html[data-ambient="on"] .ambient-shell nav[aria-label="Primary"] {
   background: var(--surface);
