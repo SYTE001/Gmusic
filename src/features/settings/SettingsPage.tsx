@@ -233,6 +233,14 @@ export function SettingsPage() {
       </div>
 
       <Section title="Appearance">
+        <Row label="Visual style" hint="Ambient Glass follows the current artwork. Default keeps the original interface.">
+          <SegmentedControl
+            value={prefs.appearanceStyle ?? "default"}
+            onChange={(value) => update({ appearanceStyle: value })}
+            options={[{ value: "default", label: "Default" }, { value: "ambient-glass", label: "Ambient Glass" }]}
+            label="Visual style"
+          />
+        </Row>
         <Row label="Theme" hint="Light, Dark, or follow your device's appearance.">
           <SegmentedControl
             value={prefs.theme}
