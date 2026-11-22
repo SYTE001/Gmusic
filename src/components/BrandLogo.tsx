@@ -9,7 +9,7 @@ import "./BrandLogo.css";
 export function BrandLogo({ variant = "full", className }: { variant?: "full" | "mark"; className?: string }) {
   const base = variant === "mark" ? "/brand/logo-mark" : "/brand/logo-full";
   return (
-    <span className={`brand-logo${className ? ` ${className}` : ""}`} aria-hidden="true">
+    <span className={`brand-logo brand-logo--${variant}${className ? ` ${className}` : ""}`} aria-hidden="true">
       <img src={`${base}.png`} alt="" className="brand-logo__img brand-logo__img--dark" draggable={false} />
       <img src={`${base}-light.png`} alt="" className="brand-logo__img brand-logo__img--light" draggable={false} />
     </span>
