@@ -1,0 +1,136 @@
+/*
+ * Gmusic — Ambient Glass appearance (opt-in, Ambient Glass spec §4/§9).
+ *
+ * Everything in this file is scoped under [data-appearance="ambient-glass"]
+ * (set on <html> by settingsStore, mirrored pre-paint in index.html). With
+ * the "default" appearance none of these rules match, so the existing
+ * interface is byte-for-byte unchanged.
+ *
+ * Strategy:
+ * - The dark glass foundation is a set of token overrides placed after the
+ *   theme blocks in base.css (import order in main.tsx), so Tailwind
+ *   utilities (bg-surface, border-line, …) become translucent glass without
+ *   touching component markup.
+ * - Large chrome surfaces (sidebar, player bar, queue, drawer, command
+ *   palette) opt into real backdrop blur with [data-glass]; small text
+ *   surfaces (menus) stay near-opaque for readability. No fullscreen
+ *   backdrop-filter surfaces.
+ * - The ambient background itself is rendered by AmbientBackground.tsx as
+ *   static, precomputed CSS gradients; only compositor-friendly opacity
+ *   crossfades and (opt-in) transform drift are animated.
+ * - Text tokens stay light: the appearance always reads on a dark foundation
+ *   regardless of the Light/Dark/System theme setting, which keeps working
+ *   for everything this file does not override.
+ */
+
+[data-appearance="ambient-glass"] {
+  color-scheme: dark;
+  --bg: #0b0c10;
+  --surface: rgba(16, 18, 24, 0.52);
+  --surface-raised: rgba(28, 30, 38, 0.78);
+  --surface-hover: rgba(255, 255, 255, 0.07);
+  --text-primary: #f5f5f7;
+  --text-secondary: rgba(245, 245, 247, 0.72);
+  --text-muted: rgba(245, 245, 247, 0.52);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --accent: #f5f5f7;
+  --accent-strong: #f5f5f7;
+  --accent-contrast: #101014;
+  --scrim: rgba(4, 5, 8, 0.6);
+  --elevation-overlay: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --elevation-raised: 0 8px 24px rgba(0, 0, 0, 0.3);
+  /* Glass material knobs. --ambient-base is set by AmbientBackground from the
+     cached artwork palette; the fallback keeps surfaces neutral before the
+     first palette resolves or when Adaptive Colors is off. */
+  --glass-blur: 18px;
+  --glass-tint: color-mix(in srgb, var(--ambient-base, #0b0c10) 58%, transparent);
+  --glass-tint-solid: color-mix(in srgb, var(--ambient-base, #0b0c10) 88%, transparent);
+}
+
+[data-appearance="ambient-glass"][data-glass-blur="low"] {
+  --glass-blur: 10px;
+}
+[data-appearance="ambient-glass"][data-glass-blur="high"] {
+  --glass-blur: 28px;
+}
+
+/*
+ * Ambient background layers. The element is placed by its consumer (absolute,
+ * behind content via the parent's stacking context); the layers hold the
+ * precomputed gradient materials and crossfade via opacity only.
+ */
+.ambient-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--ambient-base, #0b0c10);
+}
+
+.ambient-bg__layer {
+  position: absolute;
+  inset: 0;
+  transition: opacity 600ms ease-out;
+}
+
+/* Opt-in background motion (settings default off): transform-only drift,
+   compositor-friendly, collapsed to static by the global reduced-motion rule
+   and the html[data-motion] override. */
+[data-appearance="ambient-glass"][data-ambient-motion="on"] .ambient-bg__layer {
+  animation: ambient-drift 80s ease-in-out infinite alternate;
+}
+
+@keyframes ambient-drift {
+  from {
+    transform: translate3d(-0.6%, -0.3%, 0);
+  }
+  to {
+    transform: translate3d(0.5%, 0.35%, 0);
+  }
+}
+
+/* Softer ambient on small viewports (spec §6: reduced visual complexity). */
+[data-viewport="mobile"] .ambient-bg {
+  opacity: 0.55;
+}
+
+/*
+ * Glass surfaces: translucent artwork-tinted material + selective backdrop
+ * blur. Opted in per surface with [data-glass]; unlayered rules here win over
+ * the Tailwind utilities so no component markup needs conditional classes.
+ */
+[data-appearance="ambient-glass"] [data-glass] {
+  background: var(--glass-tint);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+}
+
+/* Browsers without backdrop-filter: raise opacity instead of losing contrast. */
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  [data-appearance="ambient-glass"] [data-glass] {
+    background: var(--glass-tint-solid);
+  }
+}
+
+/*
+ * Sticky page headers sit over scrolling content; a plain artwork-tinted
+ * translucency blends them into the ambient surface without the per-frame
+ * cost of blurring a scrolling backdrop.
+ */
+[data-appearance="ambient-glass"] [data-page-header] {
+  background: color-mix(in srgb, var(--ambient-base, #0b0c10) 74%, transparent);
+}
+
+/*
+ * Small text surfaces keep near-opaque backgrounds under Ambient Glass:
+ * menus must stay crisp over arbitrary content (they get a touch of blur
+ * instead of heavy transparency), preserving the overlay readability rules.
+ */
+[data-appearance="ambient-glass"] [role="menu"] {
+  background: rgba(24, 26, 33, 0.97);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
