@@ -177,6 +177,8 @@ export type AppPreferences = {
   reducedMotion: ReducedMotionSetting;
   miniPlayerMode: MiniPlayerMode;
   artworkTint: boolean;
+  /** Opt-in ambient artwork surfaces; separate from light/dark theme. */
+  appearanceStyle?: "default" | "ambient-glass";
   lyricsStyle: "line" | "word";
   lyricFontSize: "sm" | "md" | "lg";
   lyricAlignment: "left" | "center";
