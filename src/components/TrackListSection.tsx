@@ -5,6 +5,7 @@ import { TrackActionsProvider } from "../features/library/useTrackActions";
 import { normalizeForSearch } from "../utils/misc";
 import { recordComponentRender } from "../utils/perf";
 import { Select, type SelectOption } from "./Select";
+import { SearchIcon } from "./Icons";
 
 export type SortKey = "title" | "artist" | "album" | "addedAt" | "duration" | "recentlyPlayed";
 
@@ -101,6 +102,7 @@ export function TrackListSection({
   playlistId,
   headerRight,
   maxRowsWithoutVirtualization = 300,
+  appearance = "default",
 }: {
   tracks: Track[];
   context: PlaybackContext;
@@ -113,8 +115,11 @@ export function TrackListSection({
   playlistId?: string;
   headerRight?: ReactNode;
   maxRowsWithoutVirtualization?: number;
+  /** "minimal" is the borderless Library control row; other pages keep the boxed controls. */
+  appearance?: "default" | "minimal";
 }) {
   recordComponentRender("TrackListSection");
+  const minimal = appearance === "minimal";
   const [sortKey, setSortKey] = useState<SortKey>(defaultSort);
   const [localQuery, setLocalQuery] = useState("");
   const query = externalQuery !== undefined ? externalQuery : localQuery;
@@ -188,8 +193,21 @@ export function TrackListSection({
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        {searchable && externalQuery === undefined && (
+      <div className={minimal ? "mb-3 flex flex-wrap items-center gap-x-5 gap-y-2" : "mb-3 flex flex-wrap items-center gap-2"}>
+        {searchable && externalQuery === undefined && minimal && (
+          <div className="flex h-8 min-w-48 flex-1 items-center gap-2.5">
+            <SearchIcon size={16} className="shrink-0 text-text-muted" />
+            <input
+              type="search"
+              value={localQuery}
+              onChange={(event) => setLocalQuery(event.target.value)}
+              placeholder="Filter these songs…"
+              aria-label="Filter songs"
+              className="w-full bg-transparent text-sm text-text-primary placeholder:text-text-muted"
+            />
+          </div>
+        )}
+        {searchable && externalQuery === undefined && !minimal && (
           <input
             type="search"
             value={localQuery}
@@ -200,20 +218,29 @@ export function TrackListSection({
             
           />
         )}
-        <div className="flex items-center gap-2 text-xs text-text-secondary">
-          <span>Sort by</span>
+        <div className={minimal ? "ml-auto flex items-center gap-5" : "flex items-center gap-2 text-xs text-text-secondary"}>
+          <span className={minimal ? "text-sm text-text-secondary" : undefined}>Sort by</span>
           <Select<SortKey>
             size="sm"
+            variant={minimal ? "plain" : "default"}
             value={sortKey}
             onChange={setSortKey}
             options={SORT_OPTIONS}
             ariaLabel="Sort songs by"
+            align={minimal ? "right" : "left"}
           />
+          {minimal && (
+            <span className="text-xs text-text-muted tabular-nums">
+              {filtered.length} song{filtered.length === 1 ? "" : "s"}
+            </span>
+          )}
         </div>
         {headerRight}
-        <span className="ml-auto text-xs text-text-muted tabular-nums">
-          {filtered.length} song{filtered.length === 1 ? "" : "s"}
-        </span>
+        {!minimal && (
+          <span className="ml-auto text-xs text-text-muted tabular-nums">
+            {filtered.length} song{filtered.length === 1 ? "" : "s"}
+          </span>
+        )}
       </div>
 
       {filtered.length === 0 ? (
