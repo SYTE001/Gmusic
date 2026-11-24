@@ -2,7 +2,6 @@ import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useLibraryStore } from "../stores/libraryStore";
 import { useShallow } from "zustand/react/shallow";
-import { SearchField } from "./TopBar";
 import { Menu, type MenuItemSpec } from "./Menu";
 import { Modal } from "./Modal";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -76,6 +75,7 @@ export function SidebarContent({
   collapsed = false,
   onExpand,
   onSearchActivate,
+  onOpenSearch,
 }: {
   showSearch?: boolean;
   collapsed?: boolean;
@@ -83,6 +83,8 @@ export function SidebarContent({
   onExpand?: () => void;
   /** Mobile drawer: close the drawer, then focus the top-bar search field. */
   onSearchActivate?: () => void;
+  /** Desktop: open the app's existing search surface (Command Palette). */
+  onOpenSearch?: () => void;
 }) {
   recordComponentRender("SidebarContent");
   const playlists = useLibraryStore((state) => state.playlists);
@@ -105,6 +107,10 @@ export function SidebarContent({
       onSearchActivate();
       return;
     }
+    if (onOpenSearch) {
+      onOpenSearch();
+      return;
+    }
     if (collapsed) {
       onExpand?.();
       // Focus lands once the width transition has revealed the field.
@@ -116,24 +122,33 @@ export function SidebarContent({
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     collapsed
-      ? `nav-item relative flex items-center justify-center rounded-lg py-2 transition-colors ${
+      ? `nav-item relative flex h-9 items-center justify-center rounded-lg transition-colors ${
           isActive ? "bg-surface-raised text-text-primary" : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
         }`
-      : `nav-item relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${
+      : `nav-item relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors ${
           isActive
-            ? "bg-brand-soft font-medium text-text-primary"
+            ? "bg-brand-soft text-text-primary"
             : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
         }`;
 
   const searchRowClass = collapsed
-    ? "nav-item relative flex items-center justify-center rounded-lg py-2 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-    : "nav-item relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary";
+    ? "nav-item relative flex h-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+    : "nav-item relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary";
 
   return (
     <div className="pb-2">
       {showSearch && !collapsed && (
         <div className="px-3 pb-3 pt-1">
-          <SearchField />
+          <button
+            type="button"
+            onClick={activateSearch}
+            className="flex h-9 w-full items-center gap-2.5 rounded-lg border border-line bg-surface-raised px-3 text-sm font-medium text-text-secondary transition-colors hover:border-line-strong hover:text-text-primary"
+            aria-label="Search"
+            title="Search"
+          >
+            <SearchIcon size={18} className="shrink-0" />
+            <span>Search</span>
+          </button>
         </div>
       )}
 
@@ -154,7 +169,7 @@ export function SidebarContent({
             aria-label={collapsed ? label : undefined}
             title={collapsed ? label : undefined}
           >
-            <Icon size={19} />
+            <Icon size={18} />
             {!collapsed && <span className="text-text-primary">{label}</span>}
           </NavLink>
         ))}
@@ -166,7 +181,7 @@ export function SidebarContent({
         >
           {() => (
             <>
-              <WarningIcon size={19} className={brokenCount > 0 ? "text-danger" : "text-text-secondary"} />
+              <WarningIcon size={18} className={brokenCount > 0 ? "text-danger" : "text-text-secondary"} />
               {!collapsed && (
                 <>
                   <span className="text-text-primary">Broken</span>
@@ -183,16 +198,18 @@ export function SidebarContent({
             </>
           )}
         </NavLink>
-        <button
-          type="button"
-          onClick={activateSearch}
-          className={searchRowClass}
-          aria-label="Search"
-          title={collapsed ? "Search ( / )" : undefined}
-        >
-          <SearchIcon size={19} />
-          {!collapsed && <span className="text-text-primary">Search</span>}
-        </button>
+        {(collapsed || !showSearch) && (
+          <button
+            type="button"
+            onClick={activateSearch}
+            className={searchRowClass}
+            aria-label="Search"
+            title={collapsed ? "Search" : undefined}
+          >
+            <SearchIcon size={18} />
+            {!collapsed && <span className="text-text-primary">Search</span>}
+          </button>
+        )}
       </nav>
 
       <div className="mx-3 my-3 border-t border-line" />
@@ -204,7 +221,7 @@ export function SidebarContent({
             <button
               type="button"
               onClick={() => setCreating(true)}
-              className="grid size-7 place-items-center rounded-lg border border-line text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+              className="icon-btn size-7 border border-line"
               aria-label="Create playlist"
               title="Create playlist"
             >
@@ -248,11 +265,11 @@ export function SidebarContent({
           </button>
           <NavLink
             to="/liked"
-            className="nav-item relative flex items-center justify-center rounded-lg py-2 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+            className="nav-item relative flex h-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
             aria-label="Liked Songs"
             title="Liked Songs"
           >
-            <HeartIcon size={19} filled={likedCount > 0} className={likedCount > 0 ? "text-text-primary" : ""} />
+            <HeartIcon size={18} filled={likedCount > 0} className={likedCount > 0 ? "text-text-primary" : ""} />
           </NavLink>
           {playlists.map((playlist) => (
             <CollapsedPlaylistThumb key={playlist.id} playlist={playlist} trackIds={trackIds} />
@@ -273,7 +290,7 @@ export function SidebarContent({
             aria-label={collapsed ? label : undefined}
             title={collapsed ? label : undefined}
           >
-            <Icon size={19} />
+            <Icon size={18} />
             {!collapsed && <span className="text-text-primary">{label}</span>}
           </NavLink>
         ))}

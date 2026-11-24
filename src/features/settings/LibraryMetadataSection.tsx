@@ -308,7 +308,7 @@ export function LibraryMetadataSection() {
                         <button
                           type="button"
                           onClick={() => startEditing(track)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
+                          className="btn btn-secondary btn-sm"
                           
                           aria-label={`Edit metadata for ${track.title}`}
                         >
@@ -398,7 +398,7 @@ export function LibraryMetadataSection() {
                             <button
                               type="submit"
                               disabled={isSaving || !draftTitle.trim()}
-                              className="rounded-lg bg-accent-strong px-3.5 py-1.5 text-xs font-medium text-accent-contrast transition-opacity disabled:opacity-50"
+                              className="btn btn-primary btn-sm"
                             >
                               {isSaving ? "Saving…" : "Save changes"}
                             </button>
@@ -406,7 +406,7 @@ export function LibraryMetadataSection() {
                               type="button"
                               disabled={isSaving}
                               onClick={cancelEditing}
-                              className="rounded-lg border px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-hover border-line-strong"
+                              className="btn btn-secondary btn-sm"
                             >
                               Cancel
                             </button>

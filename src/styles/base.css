@@ -211,13 +211,89 @@ html[data-motion="on"] * {
    size/spacing utilities at call sites win over the class defaults
    (Phase 8B: `icon-btn size-7` is now truly 28px). */
 @layer components {
+  /*
+   * Button primitives. One geometry (38px tall, 8px radius, 14px/500 label),
+   * three emphases, so primary/secondary/tertiary actions stay visually
+   * distinct without decorative borders, gradients or glows.
+   */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 38px;
+    padding: 0 0.9rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) ease,
+      border-color var(--motion-fast) ease,
+      color var(--motion-fast) ease,
+      opacity var(--motion-fast) ease;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .btn:active:not(:disabled) {
+    opacity: 0.8;
+  }
+  .btn-primary {
+    background: var(--accent-strong);
+    color: var(--accent-contrast);
+  }
+  .btn-primary:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+  .btn-secondary {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--surface-hover);
+  }
+  .btn-ghost {
+    color: var(--text-secondary);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+  .btn-danger {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger);
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 24%, transparent);
+  }
+  /* Compact variant for inline settings/row actions. */
+  .btn-sm {
+    min-height: 32px;
+    padding: 0 0.7rem;
+    font-size: 0.8125rem;
+  }
+  @media (pointer: coarse) {
+    .btn {
+      min-height: 44px;
+    }
+    .btn-sm {
+      min-height: 44px;
+    }
+  }
+}
+
+@layer components {
   .icon-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-control);
     color: var(--text-secondary);
     transition:
       transform var(--motion-fast) ease,

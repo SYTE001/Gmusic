@@ -37,6 +37,7 @@ import {
 } from "../../services/artwork/artworkDiagnostics";
 import { SegmentedControl } from "../../components/SegmentedControl";
 import { Select, type SelectOption } from "../../components/Select";
+import { ImportMusicButtons } from "../library/ImportMusic";
 import { CloudAccountSection } from "./CloudAccountSection";
 import { CloudMigrationSection } from "./CloudMigrationSection";
 import { LibraryMetadataSection } from "./LibraryMetadataSection";
@@ -75,6 +76,17 @@ const LYRIC_ALIGNMENT_OPTIONS: SelectOption[] = [
   { value: "center", label: "Centered" },
   { value: "left", label: "Left" },
 ];
+
+/** Category rail. Only categories backed by real settings are listed. */
+const SETTINGS_SECTIONS = [
+  { id: "appearance", label: "Appearance" },
+  { id: "playback", label: "Playback" },
+  { id: "lyrics", label: "Lyrics" },
+  { id: "library", label: "Library & Import" },
+  { id: "data", label: "Cloud & Data" },
+  { id: "advanced", label: "Advanced" },
+  { id: "about", label: "About" },
+] as const;
 
 type RestoreState =
   | { phase: "idle" }
@@ -226,411 +238,478 @@ export function SettingsPage() {
   );
 
   return (
-    <div className="mx-auto max-w-2xl space-y-8 pb-10">
-      <div>
+    <div className="mx-auto w-full max-w-5xl pb-12">
+      <header className="max-w-2xl">
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-text-secondary">Everything is stored on this device first. An optional cloud account adds private audio storage and cross-device sync — nothing is uploaded without it.</p>
-      </div>
-
-      <Section title="Appearance">
-        <Row label="Theme" hint="Light, Dark, or follow your device's appearance.">
-          <SegmentedControl
-            value={prefs.theme}
-            onChange={(value) => update({ theme: value })}
-            options={[
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-              { value: "system", label: "System" },
-            ]}
-            label="Theme"
-          />
-        </Row>
-        <Row label="Artwork background tint" hint="Tint Now Playing with a soft color from the current cover.">
-          <Toggle checked={prefs.artworkTint} onChange={(value) => update({ artworkTint: value })} label="Artwork tint" />
-        </Row>
-        <Row label="Mini player mode" hint="Auto uses Standard on desktop and Compact on narrower screens.">
-          <Select
-            size="sm"
-            align="right"
-            value={prefs.miniPlayerMode}
-            onChange={(val) => update({ miniPlayerMode: val as typeof prefs.miniPlayerMode })}
-            options={MINI_PLAYER_MODE_OPTIONS}
-            ariaLabel="Mini player mode"
-          />
-        </Row>
-        <Row label="Reduced motion" hint="Follows your system setting by default.">
-          <Select
-            size="sm"
-            align="right"
-            value={prefs.reducedMotion}
-            onChange={(val) => update({ reducedMotion: val as typeof prefs.reducedMotion })}
-            options={REDUCED_MOTION_OPTIONS}
-            ariaLabel="Reduced motion"
-          />
-        </Row>
-      </Section>
-
-      <Section title="Playback defaults">
-        <Row label="Shuffle" hint="Applies when you start playback from a list.">
-          <Toggle checked={prefs.shuffle} onChange={(value) => update({ shuffle: value })} label="Shuffle" />
-        </Row>
-        <Row label="Repeat">
-          <Select
-            size="sm"
-            align="right"
-            value={prefs.repeatMode}
-            onChange={(val) => update({ repeatMode: val as typeof prefs.repeatMode })}
-            options={REPEAT_MODE_OPTIONS}
-            ariaLabel="Repeat mode"
-          />
-        </Row>
-        <Row label="Volume" hint={`${Math.round(prefs.volume * 100)}% — also adjustable in the player.`}>
-          <input
-            type="range"
-            className="app-range w-32"
-            min={0}
-            max={1}
-            step={0.02}
-            value={prefs.volume}
-            aria-label="Default volume"
-            onChange={(event) => update({ volume: Number(event.target.value) })}
-          />
-        </Row>
-      </Section>
-
-      <Section title="Lyrics">
-        <Row
-          label="Lyric style"
-          hint="Word by word highlights each word when the song has word timing, otherwise falls back to line by line."
-        >
-          <Select
-            size="sm"
-            align="right"
-            value={prefs.lyricsStyle}
-            onChange={(val) => update({ lyricsStyle: val as typeof prefs.lyricsStyle })}
-            options={LYRIC_STYLE_OPTIONS}
-            ariaLabel="Lyric style"
-          />
-        </Row>
-        <Row label="Font size">
-          <Select
-            size="sm"
-            align="right"
-            value={prefs.lyricFontSize}
-            onChange={(val) => update({ lyricFontSize: val as typeof prefs.lyricFontSize })}
-            options={LYRIC_FONT_SIZE_OPTIONS}
-            ariaLabel="Font size"
-          />
-        </Row>
-        <Row label="Alignment">
-          <Select
-            size="sm"
-            align="right"
-            value={prefs.lyricAlignment}
-            onChange={(val) => update({ lyricAlignment: val as typeof prefs.lyricAlignment })}
-            options={LYRIC_ALIGNMENT_OPTIONS}
-            ariaLabel="Lyric alignment"
-          />
-        </Row>
-        <Row label="Line spacing">
-          <input
-            type="range"
-            className="app-range w-32"
-            min={1.1}
-            max={2.2}
-            step={0.1}
-            value={prefs.lyricLineSpacing}
-            aria-label="Lyric line spacing"
-            onChange={(event) => update({ lyricLineSpacing: Number(event.target.value) })}
-          />
-        </Row>
-        <p className="px-1 text-xs text-text-muted">
-          Per-song timing offsets are set in the lyrics view (−0.5s / +0.5s) and saved per track.
+        <p className="mt-1 text-sm text-text-secondary">
+          Everything is stored on this device first. An optional cloud account adds private audio storage and
+          cross-device sync — nothing is uploaded without it.
         </p>
-        <Row
-          label="Find lyrics online automatically"
-          hint="When a song starts and no lyrics are saved, look it up on lrcmux. Only the song's title, artist, album, and duration are sent — never the audio file. Found lyrics are cached for offline use."
-        >
-          <Toggle checked={prefs.autoFetchLyrics} onChange={(value) => update({ autoFetchLyrics: value })} label="Find lyrics online" />
-        </Row>
-      </Section>
+      </header>
 
-      <Section title="Storage & file access">
-        <CloudMigrationSection />
-        <div className="space-y-2 rounded-xl border p-4 text-sm border-line">
-          <div className="flex justify-between gap-4">
-            <span className="text-text-secondary">Tracks with retained file access</span>
-            <span className="tabular-nums">{(accessSummary.handle ?? 0) + (accessSummary["desktop-path"] ?? 0)}</span>
-          </div>
-          <div className="flex justify-between gap-4">
-            <span className="text-text-secondary">Tracks stored in this app</span>
-            <span className="tabular-nums">{accessSummary["stored-copy"] ?? 0}</span>
-          </div>
-          <div className="flex justify-between gap-4">
-            <span className="text-text-secondary">Tracks in cloud storage</span>
-            <span className="tabular-nums">{tracks.filter((track) => track.cloudStatus === "ready").length}</span>
-          </div>
-          <div className="flex justify-between gap-4">
-            <span className="text-text-secondary">Tracks needing re-import</span>
-            <span className="tabular-nums">{accessSummary["session-only"] ?? 0}</span>
-          </div>
-          <div className="flex justify-between gap-4 border-t pt-2 border-line">
-            <span className="text-text-secondary">Storage used by this app</span>
-            <span className="tabular-nums">
-              {storage.usage !== null && storage.quota !== null
-                ? `${humanBytes(storage.usage)} of ${humanBytes(storage.quota)}`
-                : "Not reported by this browser"}
-            </span>
-          </div>
-        </div>
-        <Row
-          label="Keep copies of audio in this app"
-          hint={
-            isTauriRuntime()
-              ? "Desktop keeps direct access to your local music files without copying them into app storage."
-              : fileSystemAccessSupported()
-                ? "Files imported through the folder/file fallback can't be re-opened after a reload; a stored copy keeps them playable. Uses device storage."
-                : "This browser can't retain file access between visits, so copies keep your library playable after a reload. Uses device storage."
-          }
-        >
-          <Toggle checked={prefs.storeAudioCopies} onChange={(value) => update({ storeAudioCopies: value })} label="Store audio copies" />
-        </Row>
-        <Row
-          label="Reload missing artwork"
-          hint={
-            artworkReloadSummary ??
-            "Validates artwork and recovers only tracks with missing, broken, or corrupted cover art. Valid artwork is preserved."
-          }
-        >
-          <button
-            type="button"
-            className="inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 border-line-strong"
-            
-            disabled={reloadingArtwork || tracks.length === 0}
-            onClick={() => void handleReloadMissingArtwork()}
+      <div className="mt-6 lg:grid lg:grid-cols-[190px_minmax(0,1fr)] lg:gap-10">
+        <nav aria-label="Settings sections" className="lg:sticky lg:top-2 lg:self-start">
+          <ul className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
+            {SETTINGS_SECTIONS.map((section) => (
+              <li key={section.id} className="shrink-0">
+                <a
+                  href={`#settings-${section.id}`}
+                  className="flex h-9 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+                >
+                  {section.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div className="min-w-0 space-y-9">
+          <Section
+            id="appearance"
+            title="Appearance"
+            description="Theme, motion and how playback surfaces are presented."
           >
-            <RefreshIcon size={15} className={reloadingArtwork ? "animate-spin" : undefined} />
-            {reloadingArtwork
-              ? artworkProgress && artworkProgress.total > 0
-                ? artworkProgress.phase === "scanning"
-                  ? `Scanning (${artworkProgress.done}/${artworkProgress.total})…`
-                  : `Recovering (${artworkProgress.done}/${artworkProgress.total})…`
-                : "Scanning…"
-              : "Reload missing artwork"}
-          </button>
-        </Row>
-        {artworkHealthResult && artworkHealthResult.missingFound > 0 && (
-          <div
-            className="rounded-xl border px-3 py-2.5 border-line"
-            
-            data-testid="artwork-recovery-diagnostics"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
-                <span>No match: {artworkHealthResult.noMatchCount ?? 0}</span>
-                <span>
-                  Provider/network: {artworkHealthResult.providerFailedTracks ?? artworkHealthResult.providerFailures ?? 0}{" "}
-                  track{(artworkHealthResult.providerFailedTracks ?? artworkHealthResult.providerFailures ?? 0) === 1 ? "" : "s"} (
-                  {artworkHealthResult.failedHttpRequests ?? 0} failed HTTP)
-                </span>
-                <span>Image validation: {artworkHealthResult.imageValidationErrorCount ?? 0}</span>
-                <span>Storage: {artworkHealthResult.storageErrorCount ?? 0}</span>
-              </div>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-text-secondary hover:bg-surface-hover"
-                aria-expanded={showArtworkDiagnostics}
-                onClick={() => setShowArtworkDiagnostics((prev) => !prev)}
+            <Card className="divide-y divide-line">
+              <Row label="Theme" hint="Light, Dark, or follow your device's appearance.">
+                <SegmentedControl
+                  value={prefs.theme}
+                  onChange={(value) => update({ theme: value })}
+                  options={[
+                    { value: "light", label: "Light" },
+                    { value: "dark", label: "Dark" },
+                    { value: "system", label: "System" },
+                  ]}
+                  label="Theme"
+                />
+              </Row>
+              <Row label="Artwork background tint" hint="Tint Now Playing with a soft color from the current cover.">
+                <Toggle checked={prefs.artworkTint} onChange={(value) => update({ artworkTint: value })} label="Artwork tint" />
+              </Row>
+              <Row label="Mini player mode" hint="Auto uses Standard on desktop and Compact on narrower screens.">
+                <Select
+                  size="sm"
+                  align="right"
+                  value={prefs.miniPlayerMode}
+                  onChange={(val) => update({ miniPlayerMode: val as typeof prefs.miniPlayerMode })}
+                  options={MINI_PLAYER_MODE_OPTIONS}
+                  ariaLabel="Mini player mode"
+                />
+              </Row>
+              <Row label="Reduced motion" hint="Follows your system setting by default.">
+                <Select
+                  size="sm"
+                  align="right"
+                  value={prefs.reducedMotion}
+                  onChange={(val) => update({ reducedMotion: val as typeof prefs.reducedMotion })}
+                  options={REDUCED_MOTION_OPTIONS}
+                  ariaLabel="Reduced motion"
+                />
+              </Row>
+            </Card>
+          </Section>
+
+          <Section id="playback" title="Playback" description="Defaults applied whenever you start listening.">
+            <Card className="divide-y divide-line">
+              <Row label="Shuffle" hint="Applies when you start playback from a list.">
+                <Toggle checked={prefs.shuffle} onChange={(value) => update({ shuffle: value })} label="Shuffle" />
+              </Row>
+              <Row label="Repeat">
+                <Select
+                  size="sm"
+                  align="right"
+                  value={prefs.repeatMode}
+                  onChange={(val) => update({ repeatMode: val as typeof prefs.repeatMode })}
+                  options={REPEAT_MODE_OPTIONS}
+                  ariaLabel="Repeat mode"
+                />
+              </Row>
+              <Row label="Volume" hint={`${Math.round(prefs.volume * 100)}% — also adjustable in the player.`}>
+                <input
+                  type="range"
+                  className="app-range w-32"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={prefs.volume}
+                  aria-label="Default volume"
+                  onChange={(event) => update({ volume: Number(event.target.value) })}
+                />
+              </Row>
+            </Card>
+          </Section>
+
+          <Section id="lyrics" title="Lyrics" description="How timed and plain lyrics are displayed.">
+            <Card className="divide-y divide-line">
+              <Row
+                label="Lyric style"
+                hint="Word by word highlights each word when the song has word timing, otherwise falls back to line by line."
               >
-                {showArtworkDiagnostics ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
-                <span>
-                  {showArtworkDiagnostics ? "Hide diagnostics" : "View diagnostics"} (
-                  {artworkHealthResult.failedTracks?.length ?? artworkHealthResult.stillMissing})
-                </span>
-              </button>
-            </div>
-            {showArtworkDiagnostics && (
-              <div className="mt-2.5 space-y-2 border-t pt-2.5 border-line">
-                {(artworkHealthResult.failedTracks && artworkHealthResult.failedTracks.length > 0
-                  ? artworkHealthResult.failedTracks
-                  : artworkHealthResult.diagnostics ?? []
-                ).length === 0 ? (
-                  <p className="text-xs text-text-muted">
-                    No remaining track failures.
+                <Select
+                  size="sm"
+                  align="right"
+                  value={prefs.lyricsStyle}
+                  onChange={(val) => update({ lyricsStyle: val as typeof prefs.lyricsStyle })}
+                  options={LYRIC_STYLE_OPTIONS}
+                  ariaLabel="Lyric style"
+                />
+              </Row>
+              <Row label="Font size">
+                <Select
+                  size="sm"
+                  align="right"
+                  value={prefs.lyricFontSize}
+                  onChange={(val) => update({ lyricFontSize: val as typeof prefs.lyricFontSize })}
+                  options={LYRIC_FONT_SIZE_OPTIONS}
+                  ariaLabel="Font size"
+                />
+              </Row>
+              <Row label="Alignment">
+                <Select
+                  size="sm"
+                  align="right"
+                  value={prefs.lyricAlignment}
+                  onChange={(val) => update({ lyricAlignment: val as typeof prefs.lyricAlignment })}
+                  options={LYRIC_ALIGNMENT_OPTIONS}
+                  ariaLabel="Lyric alignment"
+                />
+              </Row>
+              <Row label="Line spacing">
+                <input
+                  type="range"
+                  className="app-range w-32"
+                  min={1.1}
+                  max={2.2}
+                  step={0.1}
+                  value={prefs.lyricLineSpacing}
+                  aria-label="Lyric line spacing"
+                  onChange={(event) => update({ lyricLineSpacing: Number(event.target.value) })}
+                />
+              </Row>
+              <Row
+                label="Find lyrics online automatically"
+                hint="When a song starts and no lyrics are saved, look it up on lrcmux. Only the song's title, artist, album, and duration are sent — never the audio file. Found lyrics are cached for offline use."
+              >
+                <Toggle checked={prefs.autoFetchLyrics} onChange={(value) => update({ autoFetchLyrics: value })} label="Find lyrics online" />
+              </Row>
+            </Card>
+            <p className="px-1 text-xs text-text-muted">
+              Per-song timing offsets are set in the lyrics view (−0.5s / +0.5s) and saved per track.
+            </p>
+          </Section>
+
+          <Section
+            id="library"
+            title="Library &amp; Import"
+            description="Add music and control how files are stored on this device."
+          >
+            <Card>
+              <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="text-sm font-medium text-text-primary">Import music</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-text-muted">
+                    Add audio files or a whole folder. Your files stay on this device and are never uploaded.
                   </p>
-                ) : (
-                  (artworkHealthResult.failedTracks && artworkHealthResult.failedTracks.length > 0
-                    ? artworkHealthResult.failedTracks
-                    : artworkHealthResult.diagnostics ?? []
-                  ).map((item) => {
-                    const showNormalized =
-                      item.normalizedTitle !== item.originalTitle ||
-                      item.normalizedArtist !== item.originalArtist;
-                    const dlLabel = item.imageDownload.attempted
-                      ? item.imageDownload.httpStatus
-                        ? `${item.imageDownload.classification} (HTTP ${item.imageDownload.httpStatus})`
-                        : item.imageDownload.classification
-                      : "not attempted";
-                    const decodeLabel = item.imageDecode.attempted
-                      ? item.imageDecode.valid
-                        ? "ok"
-                        : item.imageDecode.reason ?? "failed"
-                      : item.imageDecode.reason === "cors-displayable"
-                        ? "cors-displayable"
-                        : "not attempted";
-                    const idbLabel = item.indexedDb.attempted
-                      ? item.indexedDb.ok
-                        ? "saved"
-                        : "write-failed"
-                      : item.indexedDb.reason ?? "not attempted";
-                    return (
-                      <div
-                        key={item.trackId}
-                        className="rounded-lg bg-surface-raised p-2.5 text-xs"
-                        data-testid={`artwork-diagnostic-track-${item.trackId}`}
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-medium text-text-primary break-words">
-                              {item.originalTitle || "Untitled"} — {item.originalArtist || "Unknown Artist"}
-                            </div>
-                            {item.originalAlbum && (
-                              <div className="text-text-muted break-words">Album: {item.originalAlbum}</div>
-                            )}
-                            {showNormalized && (
-                              <div className="text-text-muted break-words">
-                                Normalized: {item.normalizedTitle || "(empty)"} — {item.normalizedArtist || "(empty)"}
-                              </div>
-                            )}
-                          </div>
-                          <span
-                            className="shrink-0 rounded border px-1.5 py-0.5 font-mono text-2xs text-text-secondary border-line"
-                            
-                          >
-                            Result: {item.primaryReason ?? "RESTORED"}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 grid gap-0.5 text-text-secondary">
-                          <div>MusicBrainz: {formatMusicBrainzStatusLine(item.musicbrainz)}</div>
-                          <div>CAA: {formatCaaStatusLine(item.caa)}</div>
-                          <div>iTunes: {formatItunesStatusLine(item.itunes)}</div>
-                          {(item.imageDownload.attempted || item.imageDecode.attempted || item.indexedDb.attempted) && (
-                            <div>
-                              Download: {dlLabel} · Decode: {decodeLabel} · IndexedDB: {idbLabel}
-                              {item.selectedArtworkHost ? ` · Host: ${item.selectedArtworkHost}` : ""}
-                            </div>
-                          )}
-                          {item.secondaryReasons.length > 0 && (
-                            <div className="text-text-muted">Secondary: {item.secondaryReasons.join(", ")}</div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
+                </div>
+                <ImportMusicButtons />
               </div>
-            )}
-          </div>
-        )}
-        {storage.persisted === false && navigator.storage?.persist && (
-          <button
-            type="button"
-            className="text-xs text-accent underline underline-offset-2"
-            onClick={() => {
-              void navigator.storage?.persist?.().then((granted) => {
-                setStorage((current) => ({ ...current, persisted: granted }));
-                toast(granted ? "success" : "info", granted ? "Storage marked as persistent." : "The browser declined persistent storage.");
-              });
-            }}
-          >
-            Request persistent storage
-          </button>
-        )}
-      </Section>
+            </Card>
 
-      <CloudAccountSection />
+            <Card>
+              <div className="px-4 py-3">
+                <h3 className="text-sm font-medium text-text-primary">On this device</h3>
+                <p className="mt-0.5 text-xs text-text-muted">Where your tracks live and how much space they use.</p>
+              </div>
+              <dl className="divide-y divide-line border-t border-line text-sm">
+                <Stat
+                  label="Tracks with retained file access"
+                  value={(accessSummary.handle ?? 0) + (accessSummary["desktop-path"] ?? 0)}
+                />
+                <Stat label="Tracks stored in this app" value={accessSummary["stored-copy"] ?? 0} />
+                <Stat label="Tracks in cloud storage" value={tracks.filter((track) => track.cloudStatus === "ready").length} />
+                <Stat label="Tracks needing re-import" value={accessSummary["session-only"] ?? 0} />
+                <Stat
+                  label="Storage used by this app"
+                  value={
+                    storage.usage !== null && storage.quota !== null
+                      ? `${humanBytes(storage.usage)} of ${humanBytes(storage.quota)}`
+                      : "Not reported by this browser"
+                  }
+                />
+              </dl>
+            </Card>
 
-      <LibraryMetadataSection />
+            <Card className="divide-y divide-line">
+              <Row
+                label="Keep copies of audio in this app"
+                hint={
+                  isTauriRuntime()
+                    ? "Desktop keeps direct access to your local music files without copying them into app storage."
+                    : fileSystemAccessSupported()
+                      ? "Files imported through the folder/file fallback can't be re-opened after a reload; a stored copy keeps them playable. Uses device storage."
+                      : "This browser can't retain file access between visits, so copies keep your library playable after a reload. Uses device storage."
+                }
+              >
+                <Toggle checked={prefs.storeAudioCopies} onChange={(value) => update({ storeAudioCopies: value })} label="Store audio copies" />
+              </Row>
+              {storage.persisted === false && navigator.storage?.persist && (
+                <div className="px-4 py-3">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      void navigator.storage?.persist?.().then((granted) => {
+                        setStorage((current) => ({ ...current, persisted: granted }));
+                        toast(granted ? "success" : "info", granted ? "Storage marked as persistent." : "The browser declined persistent storage.");
+                      });
+                    }}
+                  >
+                    Request persistent storage
+                  </button>
+                </div>
+              )}
+            </Card>
+          </Section>
 
-      <Section title="Backup">
-        <p className="px-1 text-sm text-text-secondary">
-          Export your library metadata, playlists, likes, and lyrics as a JSON file. Audio files are never included — after
-          restoring on any device, re-import your music to re-link it.
-        </p>
-        <div className="flex flex-wrap gap-2 px-1">
-          <button
-            type="button"
-            className="inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2 text-sm font-medium text-accent-contrast"
-            onClick={() => void handleExport()}
+          <Section
+            id="data"
+            title="Cloud &amp; Data"
+            description="Optional cloud sync, backup, and resetting what this app stores."
           >
-            <ImportIcon size={16} className="rotate-180" />
-            Export backup
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            aria-hidden
-            tabIndex={-1}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void handleImportFile(file);
-            }}
-          />
-          <button
-            type="button"
-            className="rounded-lg border px-4 py-2 text-sm text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
-            
-            onClick={() => fileInputRef.current?.click()}
+            <CloudAccountSection />
+            <CloudMigrationSection />
+
+            <Card>
+              <div className="px-4 py-3">
+                <h3 className="text-sm font-medium text-text-primary">Backup</h3>
+                <p className="mt-0.5 text-xs leading-relaxed text-text-muted">
+                  Export your library metadata, playlists, likes, and lyrics as a JSON file. Audio files are never
+                  included — after restoring on any device, re-import your music to re-link it.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3">
+                <button type="button" className="btn btn-primary" onClick={() => void handleExport()}>
+                  <ImportIcon size={16} className="rotate-180" />
+                  Export backup
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  aria-hidden
+                  tabIndex={-1}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void handleImportFile(file);
+                  }}
+                />
+                <button type="button" className="btn btn-secondary" onClick={() => fileInputRef.current?.click()}>
+                  Restore from backup…
+                </button>
+              </div>
+            </Card>
+
+            <Card tone="danger">
+              <div className="px-4 py-3">
+                <h3 className="text-sm font-medium text-danger">Danger zone</h3>
+                <p className="mt-0.5 text-xs leading-relaxed text-text-muted">
+                  These actions change or remove data stored by this app. Your original audio files are never deleted.
+                </p>
+              </div>
+              <div className="divide-y divide-line border-t border-line">
+                <Row
+                  label="Clear library metadata"
+                  hint="Removes tracks, playlists, and lyrics from this app. Your audio files are never touched."
+                >
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => setConfirmClearLibrary(true)}>
+                    Clear library
+                  </button>
+                </Row>
+                <Row
+                  label="Reset everything"
+                  hint="Clears the library and all settings, restoring this app to a fresh state."
+                >
+                  <button type="button" className="btn btn-danger btn-sm" onClick={() => setConfirmClearAll(true)}>
+                    Reset app data
+                  </button>
+                </Row>
+              </div>
+            </Card>
+          </Section>
+
+          <Section
+            id="advanced"
+            title="Advanced"
+            description="Maintenance and diagnostics for your local library."
           >
-            Restore from backup…
-          </button>
+            <Card className="divide-y divide-line">
+              <Row
+                label="Reload missing artwork"
+                hint={
+                  artworkReloadSummary ??
+                  "Validates artwork and recovers only tracks with missing, broken, or corrupted cover art. Valid artwork is preserved."
+                }
+              >
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={reloadingArtwork || tracks.length === 0}
+                  onClick={() => void handleReloadMissingArtwork()}
+                >
+                  <RefreshIcon size={15} className={reloadingArtwork ? "animate-spin" : undefined} />
+                  {reloadingArtwork
+                    ? artworkProgress && artworkProgress.total > 0
+                      ? artworkProgress.phase === "scanning"
+                        ? `Scanning (${artworkProgress.done}/${artworkProgress.total})…`
+                        : `Recovering (${artworkProgress.done}/${artworkProgress.total})…`
+                      : "Scanning…"
+                    : "Reload missing artwork"}
+                </button>
+              </Row>
+              {artworkHealthResult && artworkHealthResult.missingFound > 0 && (
+                <div className="px-4 py-3" data-testid="artwork-recovery-diagnostics">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
+                      <span>No match: {artworkHealthResult.noMatchCount ?? 0}</span>
+                      <span>
+                        Provider/network: {artworkHealthResult.providerFailedTracks ?? artworkHealthResult.providerFailures ?? 0}{" "}
+                        track{(artworkHealthResult.providerFailedTracks ?? artworkHealthResult.providerFailures ?? 0) === 1 ? "" : "s"} (
+                        {artworkHealthResult.failedHttpRequests ?? 0} failed HTTP)
+                      </span>
+                      <span>Image validation: {artworkHealthResult.imageValidationErrorCount ?? 0}</span>
+                      <span>Storage: {artworkHealthResult.storageErrorCount ?? 0}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-text-secondary hover:bg-surface-hover"
+                      aria-expanded={showArtworkDiagnostics}
+                      onClick={() => setShowArtworkDiagnostics((prev) => !prev)}
+                    >
+                      {showArtworkDiagnostics ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+                      <span>
+                        {showArtworkDiagnostics ? "Hide diagnostics" : "View diagnostics"} (
+                        {artworkHealthResult.failedTracks?.length ?? artworkHealthResult.stillMissing})
+                      </span>
+                    </button>
+                  </div>
+                  {showArtworkDiagnostics && (
+                    <div className="mt-2.5 space-y-2 border-t border-line pt-2.5">
+                      {(artworkHealthResult.failedTracks && artworkHealthResult.failedTracks.length > 0
+                        ? artworkHealthResult.failedTracks
+                        : artworkHealthResult.diagnostics ?? []
+                      ).length === 0 ? (
+                        <p className="text-xs text-text-muted">No remaining track failures.</p>
+                      ) : (
+                        (artworkHealthResult.failedTracks && artworkHealthResult.failedTracks.length > 0
+                          ? artworkHealthResult.failedTracks
+                          : artworkHealthResult.diagnostics ?? []
+                        ).map((item) => {
+                          const showNormalized =
+                            item.normalizedTitle !== item.originalTitle ||
+                            item.normalizedArtist !== item.originalArtist;
+                          const dlLabel = item.imageDownload.attempted
+                            ? item.imageDownload.httpStatus
+                              ? `${item.imageDownload.classification} (HTTP ${item.imageDownload.httpStatus})`
+                              : item.imageDownload.classification
+                            : "not attempted";
+                          const decodeLabel = item.imageDecode.attempted
+                            ? item.imageDecode.valid
+                              ? "ok"
+                              : item.imageDecode.reason ?? "failed"
+                            : item.imageDecode.reason === "cors-displayable"
+                              ? "cors-displayable"
+                              : "not attempted";
+                          const idbLabel = item.indexedDb.attempted
+                            ? item.indexedDb.ok
+                              ? "saved"
+                              : "write-failed"
+                            : item.indexedDb.reason ?? "not attempted";
+                          return (
+                            <div
+                              key={item.trackId}
+                              className="rounded-lg bg-surface-raised p-2.5 text-xs"
+                              data-testid={`artwork-diagnostic-track-${item.trackId}`}
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-medium text-text-primary break-words">
+                                    {item.originalTitle || "Untitled"} — {item.originalArtist || "Unknown Artist"}
+                                  </div>
+                                  {item.originalAlbum && (
+                                    <div className="text-text-muted break-words">Album: {item.originalAlbum}</div>
+                                  )}
+                                  {showNormalized && (
+                                    <div className="text-text-muted break-words">
+                                      Normalized: {item.normalizedTitle || "(empty)"} — {item.normalizedArtist || "(empty)"}
+                                    </div>
+                                  )}
+                                </div>
+                                <span className="shrink-0 rounded border border-line px-1.5 py-0.5 font-mono text-2xs text-text-secondary">
+                                  Result: {item.primaryReason ?? "RESTORED"}
+                                </span>
+                              </div>
+                              <div className="mt-1.5 grid gap-0.5 text-text-secondary">
+                                <div>MusicBrainz: {formatMusicBrainzStatusLine(item.musicbrainz)}</div>
+                                <div>CAA: {formatCaaStatusLine(item.caa)}</div>
+                                <div>iTunes: {formatItunesStatusLine(item.itunes)}</div>
+                                {(item.imageDownload.attempted || item.imageDecode.attempted || item.indexedDb.attempted) && (
+                                  <div>
+                                    Download: {dlLabel} · Decode: {decodeLabel} · IndexedDB: {idbLabel}
+                                    {item.selectedArtworkHost ? ` · Host: ${item.selectedArtworkHost}` : ""}
+                                  </div>
+                                )}
+                                {item.secondaryReasons.length > 0 && (
+                                  <div className="text-text-muted">Secondary: {item.secondaryReasons.join(", ")}</div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+
+            <details className="rounded-xl border border-line bg-surface">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-medium text-text-primary [&::-webkit-details-marker]:hidden">
+                <span>
+                  Track metadata editor
+                  <span className="mt-0.5 block text-xs font-normal text-text-muted">
+                    Review and correct saved titles and descriptions, track by track.
+                  </span>
+                </span>
+                <ChevronDownIcon size={16} className="shrink-0 text-text-muted" />
+              </summary>
+              <div className="border-t border-line p-4">
+                <LibraryMetadataSection />
+              </div>
+            </details>
+          </Section>
+
+          <Section id="about" title="About" description={`Gmusic ${APP_VERSION} — a local-first personal music player.`}>
+            <Card>
+              <ul className="space-y-3 px-4 py-4 text-sm text-text-secondary">
+                <li>Original implementation; not affiliated with any other music app.</li>
+                <li>Your audio, artwork, lyrics, and metadata never leave this device. There is no server, account, or analytics.</li>
+                <li>
+                  Playback support depends on your browser's codecs: MP3, AAC/M4A, FLAC, OGG/Vorbis/Opus, and WAV generally work in
+                  current Chrome, Edge, and Firefox. Files your browser can't decode are reported during import.
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <OfflineIcon size={15} className="mt-0.5 shrink-0" />
+                  <span>
+                    After the app shell is cached (first visit online, or install), the interface and saved data load offline. Browsers
+                    decide when to evict cached sites under storage pressure.
+                  </span>
+                </li>
+              </ul>
+            </Card>
+          </Section>
         </div>
-      </Section>
-
-      <Section title="Data">
-        <Row
-          label="Clear library metadata"
-          hint="Removes tracks, playlists, and lyrics from this app. Your audio files are never touched."
-        >
-          <button
-            type="button"
-            className="rounded-lg bg-danger/15 px-3.5 py-1.5 text-sm text-danger transition-colors hover:bg-danger/25"
-            onClick={() => setConfirmClearLibrary(true)}
-          >
-            Clear library
-          </button>
-        </Row>
-        <Row label="Reset everything" hint="Clears the library and all settings, restoring this app to a fresh state.">
-          <button
-            type="button"
-            className="rounded-lg bg-danger/15 px-3.5 py-1.5 text-sm text-danger transition-colors hover:bg-danger/25"
-            onClick={() => setConfirmClearAll(true)}
-          >
-            Reset app data
-          </button>
-        </Row>
-      </Section>
-
-      <Section title="About & limits">
-        <ul className="list-inside list-disc space-y-1.5 px-1 text-sm text-text-secondary">
-          <li>Gmusic {APP_VERSION} — an offline personal music player. Original implementation; not affiliated with any other music app.</li>
-          <li>Your audio, artwork, lyrics, and metadata never leave this device. There is no server, account, or analytics.</li>
-          <li>
-            Playback support depends on your browser's codecs: MP3, AAC/M4A, FLAC, OGG/Vorbis/Opus, and WAV generally work in
-            current Chrome, Edge, and Firefox. Files your browser can't decode are reported during import.
-          </li>
-          <li className="flex items-start gap-1.5">
-            <OfflineIcon size={15} className="mt-0.5 shrink-0" />
-            <span>
-              After the app shell is cached (first visit online, or install), the interface and saved data load offline. Browsers
-              decide when to evict cached sites under storage pressure.
-            </span>
-          </li>
-        </ul>
-      </Section>
+      </div>
 
       {/* Dialogs */}
       <ConfirmDialog
@@ -692,14 +771,10 @@ export function SettingsPage() {
               included — you'll re-link them after restoring.
             </p>
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" className="rounded-lg px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover" onClick={() => setRestore({ phase: "idle" })}>
+              <button type="button" className="btn btn-ghost" onClick={() => setRestore({ phase: "idle" })}>
                 Cancel
               </button>
-              <button
-                type="button"
-                className="rounded-lg bg-accent-strong px-4 py-2 text-sm font-medium text-accent-contrast"
-                onClick={() => void confirmRestore()}
-              >
+              <button type="button" className="btn btn-primary" onClick={() => void confirmRestore()}>
                 Replace and restore
               </button>
             </div>
@@ -716,23 +791,61 @@ export function SettingsPage() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <section aria-label={title}>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-text-muted">{title}</h2>
-      <div className="space-y-2">{children}</div>
+    <section id={`settings-${id}`} aria-label={title} className="scroll-mt-4">
+      <h2 className="text-base font-semibold tracking-tight text-text-primary">{title}</h2>
+      {description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}
+      <div className="mt-3 space-y-3">{children}</div>
     </section>
+  );
+}
+
+function Card({
+  children,
+  className = "",
+  tone = "default",
+}: {
+  children: React.ReactNode;
+  className?: string;
+  tone?: "default" | "danger";
+}) {
+  return (
+    <div
+      className={`overflow-hidden rounded-xl border bg-surface ${tone === "danger" ? "border-danger/30" : "border-line"} ${className}`}
+    >
+      {children}
+    </div>
   );
 }
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 rounded-xl px-1 py-2">
+    <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0">
-        <div className="text-sm text-text-primary">{label}</div>
-        {hint && <div className="mt-0.5 text-xs text-text-muted">{hint}</div>}
+        <div className="text-sm font-medium text-text-primary">{label}</div>
+        {hint && <div className="mt-0.5 text-xs leading-relaxed text-text-muted">{hint}</div>}
       </div>
       <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 px-4 py-2.5">
+      <dt className="text-text-secondary">{label}</dt>
+      <dd className="tabular-nums text-text-primary">{value}</dd>
     </div>
   );
 }

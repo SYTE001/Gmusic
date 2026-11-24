@@ -90,7 +90,7 @@ export function AppShell() {
               </Link>
               <button
                 type="button"
-                className="grid size-8 place-items-center rounded-lg border border-line text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+                className="icon-btn size-8 border border-line"
                 aria-label="Expand sidebar"
                 title="Expand sidebar"
                 onClick={() => applySidebarCollapsed(false)}
@@ -105,7 +105,7 @@ export function AppShell() {
               </Link>
               <button
                 type="button"
-                className="grid size-8 place-items-center rounded-lg border border-line text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+                className="icon-btn size-8 border border-line"
                 aria-label="Collapse sidebar"
                 title="Collapse sidebar"
                 onClick={() => applySidebarCollapsed(true)}
@@ -117,6 +117,7 @@ export function AppShell() {
           <SidebarContent
             collapsed={sidebarCollapsed}
             onExpand={() => applySidebarCollapsed(false)}
+            onOpenSearch={() => setPaletteOpen(true)}
           />
           {!sidebarCollapsed && (
             <div className="mt-auto border-t border-line pt-2">
@@ -257,17 +258,29 @@ function useGlobalKeyboardShortcuts(
       if (event.defaultPrevented) return;
 
       const target = event.target as HTMLElement | null;
-      if (
-        target &&
+      const typing =
+        target !== null &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
-          target.isContentEditable ||
-          // Interactive elements keep their native Space/Enter activation:
-          // global shortcuts only apply when no control has focus (Phase 8C).
-          target.closest?.(
-            'button, a, [role="button"], [role="switch"], [role="slider"], [role="option"], [role="menuitem"], [role="radio"], [role="tab"]',
-          ))
+          target.isContentEditable);
+      if (typing) return;
+
+      // "/" opens the same search surface the sidebar trigger opens (the
+      // mobile search field keeps priority by preventing the event itself).
+      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        togglePalette();
+        return;
+      }
+
+      if (
+        target &&
+        // Interactive elements keep their native Space/Enter activation:
+        // global shortcuts only apply when no control has focus (Phase 8C).
+        target.closest?.(
+          'button, a, [role="button"], [role="switch"], [role="slider"], [role="option"], [role="menuitem"], [role="radio"], [role="tab"]',
+        )
       ) {
         return;
       }

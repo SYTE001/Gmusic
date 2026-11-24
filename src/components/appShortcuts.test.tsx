@@ -76,6 +76,13 @@ describe("global playback shortcuts (Phase 8C focus guards)", () => {
     input.remove();
   });
 
+  it("opens the Command Palette with / when no field has focus", () => {
+    renderShell();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    fireEvent.keyDown(window, { key: "/" });
+    expect(screen.getByRole("dialog", { name: "Command Palette" })).toBeTruthy();
+  });
+
   it("closes the mobile navigation drawer on Escape", () => {
     renderShell();
     fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));

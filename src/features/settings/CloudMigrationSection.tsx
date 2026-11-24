@@ -32,7 +32,7 @@ export function CloudMigrationSection() {
           <CloudIcon size={16} />
           <span>Move your library to the cloud</span>
         </div>
-        <p>Sign in to the Cloud section above first. Nothing is uploaded without an account.</p>
+        <p>Sign in to your account above first. Nothing is uploaded without an account.</p>
       </div>
     );
   }
@@ -108,7 +108,7 @@ export function CloudMigrationSection() {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="rounded-lg bg-accent-strong px-4 py-2 text-sm font-medium text-accent-contrast disabled:opacity-50"
+          className="btn btn-primary"
           disabled={isRunning || cloud.busy}
           onClick={start}
         >
@@ -117,7 +117,7 @@ export function CloudMigrationSection() {
         {isRunning && (
           <button
             type="button"
-            className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
+            className="btn btn-secondary"
             
             onClick={() => cloud.cancelMigration()}
           >
@@ -127,7 +127,7 @@ export function CloudMigrationSection() {
         {progress.state === "complete" && progress.failed > 0 && (
           <button
             type="button"
-            className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover border-line-strong"
+            className="btn btn-secondary"
             
             onClick={() => void cloud.retryMigration()}
           >
