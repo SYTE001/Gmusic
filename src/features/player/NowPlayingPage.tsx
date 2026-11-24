@@ -29,6 +29,7 @@ import {
   RepeatIcon,
   RepeatOneIcon,
   ShareIcon,
+  SettingsIcon,
   ShuffleIcon,
 } from "../../components/Icons";
 import type { RepeatMode, Track } from "../../types";
@@ -304,6 +305,11 @@ export function MobilePlayer({
 }) {
   const artworkUrl = useArtworkUrl(track.id);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  // Lyrics settings sheet lives in the header; leaving lyrics mode closes it.
+  const [lyricsSettingsOpen, setLyricsSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (!lyricsMode) setLyricsSettingsOpen(false);
+  }, [lyricsMode]);
   // A failure only applies to the URL that failed; reset when a new URL
   // arrives so retrying the same track through another source can recover.
   useEffect(() => {
@@ -345,12 +351,24 @@ export function MobilePlayer({
             {track.artist || "Unknown artist"}
           </p>
         </div>
-        <div className="size-9 shrink-0" aria-hidden="true" />
+        <button
+          type="button"
+          className="icon-btn shrink-0 text-text-secondary hover:text-text-primary"
+          aria-label="Lyrics settings"
+          aria-expanded={lyricsSettingsOpen}
+          onClick={() => setLyricsSettingsOpen((open) => !open)}
+        >
+          <SettingsIcon size={20} />
+        </button>
       </header>
 
       {/* Immersive Synchronized Lyrics Container */}
       <div className="min-h-0 flex-1 px-6">
-        <LyricsView mobile />
+        <LyricsView
+          mobile
+          settingsOpen={lyricsSettingsOpen}
+          onSettingsOpenChange={setLyricsSettingsOpen}
+        />
       </div>
 
       {/* Minimal Bottom Playback Area: Progress bar + time labels + central Play/Pause */}
