@@ -83,21 +83,23 @@ export function LibraryPage() {
         <ImportMusicButtons />
       </div>
 
-      <div role="tablist" aria-label="Library views" className="flex w-fit rounded-lg border p-0.5 border-line">
+      <div role="tablist" aria-label="Library views" className="flex w-fit items-center gap-1">
         {(["songs", "albums", "artists", "broken"] as ViewMode[]).map((mode) => (
           <button
             key={mode}
             role="tab"
             aria-selected={view === mode}
             type="button"
-            className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-sm capitalize transition-colors ${
-              view === mode ? "bg-surface-raised font-medium text-text-primary" : "text-text-secondary hover:text-text-primary"
+            className={`flex h-8 items-center gap-1.5 rounded-md px-4 text-sm capitalize transition-colors duration-150 ${
+              view === mode
+                ? "bg-surface-raised font-semibold text-text-primary"
+                : "text-text-secondary hover:text-text-primary"
             }`}
             onClick={() => setView(mode)}
           >
             <span>{mode}</span>
             {mode === "broken" && brokenCount > 0 && (
-              <span className="rounded-full bg-danger/15 px-1.5 py-0.5 text-xs font-medium text-danger tabular-nums">
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger/20 px-1.5 text-2xs font-semibold tabular-nums text-danger">
                 {brokenCount}
               </span>
             )}
@@ -113,6 +115,7 @@ export function LibraryPage() {
           context={{ type: "library", label: "All songs" }}
           externalQuery={query}
           defaultSort="addedAt"
+          appearance="minimal"
           emptyState={<LibraryEmptyState />}
         />
       )}

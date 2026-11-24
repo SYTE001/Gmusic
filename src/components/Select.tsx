@@ -21,6 +21,8 @@ export interface SelectProps<T extends string = string> {
   dropdownClassName?: string;
   size?: "sm" | "md";
   align?: "left" | "right";
+  /** "plain" removes the trigger chrome for inline, label-style controls. */
+  variant?: "default" | "plain";
 }
 
 export function Select<T extends string = string>({
@@ -35,6 +37,7 @@ export function Select<T extends string = string>({
   dropdownClassName = "",
   size = "md",
   align = "left",
+  variant = "default",
 }: SelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
@@ -126,6 +129,7 @@ export function Select<T extends string = string>({
   };
 
   const isSmall = size === "sm";
+  const isPlain = variant === "plain";
 
   return (
     <div ref={rootRef} className={`relative inline-block text-left ${className}`}>
@@ -142,14 +146,18 @@ export function Select<T extends string = string>({
         disabled={disabled}
         onClick={() => !disabled && setOpen((prev) => !prev)}
         onKeyDown={handleButtonKeyDown}
-        className={`group flex items-center justify-between gap-2 rounded-lg border font-medium text-text-primary transition-all duration-150 outline-none select-none ${
-          isSmall ? "h-8 px-2.5 py-1 text-xs" : "h-9 px-3 py-1.5 text-sm"
-        } ${
-          disabled
-            ? "cursor-not-allowed border-line opacity-50"
-            : open
-              ? "border-accent bg-surface-raised shadow-xs"
-              : "border-line bg-surface hover:bg-surface-hover hover:border-line-strong"
+        className={`group flex items-center justify-between rounded-lg font-medium text-text-primary transition-colors duration-150 select-none ${
+          isPlain
+            ? `h-8 gap-1.5 text-sm font-semibold ${disabled ? "cursor-not-allowed opacity-40" : "hover:opacity-80"}`
+            : `gap-2 border ${
+                isSmall ? "h-8 px-2.5 py-1 text-xs" : "h-9 px-3 py-1.5 text-sm"
+              } ${
+                disabled
+                  ? "cursor-not-allowed border-line opacity-50"
+                  : open
+                    ? "border-accent bg-surface-raised shadow-xs"
+                    : "border-line bg-surface hover:bg-surface-hover hover:border-line-strong"
+              }`
         } ${buttonClassName}`}
       >
         <span className="flex items-center gap-1.5 truncate">
@@ -157,8 +165,8 @@ export function Select<T extends string = string>({
           <span className="truncate">{selectedOption?.label ?? value}</span>
         </span>
         <ChevronDownIcon
-          size={isSmall ? 12 : 14}
-          className={`shrink-0 text-text-muted transition-transform duration-200 ease-out group-hover:text-text-primary ${
+          size={isSmall && !isPlain ? 12 : 14}
+          className={`shrink-0 text-text-muted transition-transform duration-150 ease-out group-hover:text-text-primary ${
             open ? "rotate-180 text-text-primary" : ""
           }`}
         />
