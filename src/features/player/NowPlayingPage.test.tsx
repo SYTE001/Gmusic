@@ -369,6 +369,38 @@ describe("NowPlayingPage component", () => {
     expect(usePlaybackStore.getState().isPlaying).toBe(true);
   });
 
+  it("opens lyrics settings from the mobile lyrics header and resets them when leaving lyrics mode", () => {
+    setViewport(390, 844);
+    render(
+      <MemoryRouter initialEntries={["/now-playing"]}>
+        <NowPlayingPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show lyrics" }));
+    const root = screen.getByRole("region", { name: "Now playing" });
+
+    const trigger = screen.getByRole("button", { name: "Lyrics settings" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("dialog", { name: "Lyrics settings" })).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const close = screen.getByRole("button", { name: "Close lyrics settings" });
+    close.focus();
+    fireEvent.keyDown(close, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Lyrics settings" })).toBeNull();
+    // Escape dismisses the sheet only; it must not leave lyrics mode.
+    expect(root.getAttribute("data-stage")).toBe("lyrics");
+
+    // Leaving and re-entering lyrics mode starts with the sheet closed.
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Lyrics settings" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide lyrics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show lyrics" }));
+    expect(screen.queryByRole("dialog", { name: "Lyrics settings" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Lyrics settings" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("closes Now Playing with X button or Escape key without stopping playback", () => {
     render(
       <MemoryRouter initialEntries={["/now-playing"]}>

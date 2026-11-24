@@ -183,7 +183,16 @@ function installEngine() {
   usePlaybackStore.getState().setEngineForTests(engine);
 }
 
-async function renderView(lyrics: TrackLyrics, style: "line" | "word", playback: { isPlaying?: boolean } = {}) {
+async function renderView(
+  lyrics: TrackLyrics,
+  style: "line" | "word",
+  playback: { isPlaying?: boolean } = {},
+  viewProps: {
+    mobile?: boolean;
+    settingsOpen?: boolean;
+    onSettingsOpenChange?: (open: boolean) => void;
+  } = {},
+) {
   await repository.clearAllData();
   await repository.putLyrics(lyrics);
   useSettingsStore.setState((current) => ({ prefs: { ...current.prefs, lyricsStyle: style } }));
@@ -204,7 +213,7 @@ async function renderView(lyrics: TrackLyrics, style: "line" | "word", playback:
   installEngine();
   return render(
     <MemoryRouter>
-      <LyricsView />
+      <LyricsView {...viewProps} />
     </MemoryRouter>,
   );
 }
@@ -310,6 +319,40 @@ describe("LyricsView with the AMLL player", () => {
     fireEvent.click(screen.getByLabelText("Shift lyrics half a second later"));
     await waitFor(() => expect(players[0].clock).toBe(500));
     await waitFor(async () => expect((await repository.getLyrics(track.id))?.offsetMs).toBe(500));
+  });
+
+  it("keeps mobile lyrics settings closed by default and dismisses the sheet reliably", async () => {
+    const onSettingsOpenChange = vi.fn();
+    const { rerender } = await renderView(lineOnlyLyrics, "line", {}, {
+      mobile: true,
+      settingsOpen: false,
+      onSettingsOpenChange,
+    });
+    await screen.findByText("first line");
+    expect(screen.queryByRole("dialog", { name: "Lyrics settings" })).toBeNull();
+    expect(screen.queryByLabelText("Shift lyrics half a second later")).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <LyricsView mobile settingsOpen onSettingsOpenChange={onSettingsOpenChange} />
+      </MemoryRouter>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Lyrics settings" });
+    expect(screen.getByText("Synced lyrics · line sync")).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText("Shift lyrics half a second later"));
+    await waitFor(async () => expect((await repository.getLyrics(track.id))?.offsetMs).toBe(500));
+
+    const closeButton = screen.getByRole("button", { name: "Close lyrics settings" });
+    closeButton.focus();
+    fireEvent.keyDown(closeButton, { key: "Escape" });
+    expect(onSettingsOpenChange).toHaveBeenCalledWith(false);
+
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(onSettingsOpenChange).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(closeButton);
+    expect(onSettingsOpenChange).toHaveBeenCalledTimes(3);
   });
 
   it("feeds real word timings in word style and whole lines in line style", async () => {

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePlaybackStore } from "../../stores/playbackStore";
 import { useTrackById } from "../../stores/libraryStore";
 import { useSettingsStore } from "../../stores/settingsStore";
@@ -14,7 +15,7 @@ import {
 import type { TrackLyrics } from "../../types";
 import { detectLyricsCapability } from "../../services/lyrics/capability";
 import { toAmllLines } from "../../services/lyrics/amllAdapter";
-import { ImportIcon, LyricsIcon, OfflineIcon, WarningIcon } from "../../components/Icons";
+import { CloseIcon, ImportIcon, LyricsIcon, OfflineIcon, SettingsIcon, WarningIcon } from "../../components/Icons";
 import { MatchPickerDialog } from "./MatchPickerDialog";
 import { LyricLineItem } from "./LyricLineItem";
 import { LyricQuickEditor } from "./LyricQuickEditor";
@@ -43,7 +44,15 @@ const MOBILE_FONT_SIZES = {
  * and stalls can never make lyrics drift on an independent clock. Plain and
  * instrumental results keep this view's own static UI.
  */
-export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
+export function LyricsView({
+  mobile = false,
+  settingsOpen: controlledSettingsOpen,
+  onSettingsOpenChange,
+}: {
+  mobile?: boolean;
+  settingsOpen?: boolean;
+  onSettingsOpenChange?: (open: boolean) => void;
+} = {}) {
   const currentTrackId = usePlaybackStore((state) => state.currentTrackId);
   const playbackStatus = usePlaybackStore((state) => state.status);
   const track = useTrackById(currentTrackId);
@@ -54,6 +63,17 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
   const [loading, setLoading] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Mobile/tablet expose settings behind a trigger; closed by default so lyrics
+  // are never covered while listening. Unmounting the view resets it.
+  const [settingsOpenState, setSettingsOpenState] = useState(false);
+  const settingsOpen = controlledSettingsOpen ?? settingsOpenState;
+  const setSettingsOpen = useCallback(
+    (next: boolean) => {
+      setSettingsOpenState(next);
+      onSettingsOpenChange?.(next);
+    },
+    [onSettingsOpenChange],
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -165,6 +185,21 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
     }, 0);
     return () => clearTimeout(timer);
   }, [track, loading, playbackStatus, lyrics, discoveryTrackId, discoveryStatus, resolveForTrack]);
+
+  // Escape dismisses the settings sheet and must not reach the page-level
+  // Escape handler (which would leave the lyrics view instead). Capture phase
+  // keeps this scoped to the sheet without a global persistent listener.
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setSettingsOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [settingsOpen, setSettingsOpen]);
 
   const timedLines = lyrics?.format === "lrc";
 
@@ -436,6 +471,121 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
   // cannot deliver it — say so instead of silently doing nothing.
   const wordStyleInactive = lyricsStyle === "word" && payloadCapability === "line";
 
+  // Single source for status + actions, shared by the desktop hover strip and
+  // the touch settings sheet so both stay in sync.
+  const settingsContent = (
+    <>
+      <span className="flex min-w-0 items-center gap-1.5 text-text-muted">
+        {checking ? (
+          <span className="animate-pulse">
+            {discoveryPhase === "identifying"
+              ? "Identifying track…"
+              : discoveryPhase === "validating"
+                ? "Validating lyrics…"
+                : "Searching lyrics…"}
+          </span>
+        ) : lyrics ? (
+          <>
+            <span>
+              {isInstrumental
+                ? "Instrumental"
+                : timedLines
+                  ? `Synced lyrics · ${capabilityBadge}`
+                  : "Plain text — not synchronized"}
+            </span>
+            {wordStyleInactive && (
+              <span className="rounded-full border px-2 py-0.5 border-line" role="note">
+                word style inactive — line sync only
+              </span>
+            )}
+            {sourceBadge && (
+              <span className="rounded-full border px-2 py-0.5 border-line">
+                {sourceBadge}
+              </span>
+            )}
+            {lyrics && lyrics.skippedLines > 0 && timedLines && (
+              <span className="flex items-center gap-1" role="note">
+                <WarningIcon size={12} />
+                {lyrics.skippedLines} line{lyrics.skippedLines === 1 ? "" : "s"} skipped
+              </span>
+            )}
+          </>
+        ) : discoveryTrackId === track.id && discoveryStatus === "offline" ? (
+          <span className="flex items-center gap-1">
+            <OfflineIcon size={12} />
+            Offline — not saved on this device
+          </span>
+        ) : discoveryTrackId === track.id && discoveryStatus === "error" ? (
+          <span className="text-danger">{errorMessage ?? "Lyrics lookup failed"}</span>
+        ) : discoveryTrackId === track.id && discoveryStatus === "needs-selection" ? (
+          <span>Select a matching lyrics candidate</span>
+        ) : discoveryTrackId === track.id && discoveryStatus === "not-found" ? (
+          <span>No reliable match found</span>
+        ) : (
+          <span>No lyrics for this song yet</span>
+        )}
+      </span>
+
+      {lyrics && timedLines && (
+        <LyricsOffsetControls lyrics={lyrics} onAdjustOffset={adjustOffset} />
+      )}
+
+      <button
+        type="button"
+        className="inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+        onClick={() => fileInputRef.current?.click()}
+      >
+        <ImportIcon size={12} />
+        Import
+      </button>
+      {lyrics && (
+        <>
+          <button
+            type="button"
+            className="rounded-lg px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+            onClick={() => {
+              // The editor renders below the sheet; close it so the panel is visible.
+              setSettingsOpen(false);
+              setEditorOpen((open) => !open);
+            }}
+            aria-expanded={editorOpen}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="rounded-lg px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+            onClick={() => void useLyricsStore.getState().searchAgain(track)}
+            title="Search lrcmux again for this song"
+          >
+            Search again
+          </button>
+        </>
+      )}
+      {(discoveryStatus === "error" || discoveryStatus === "not-found") && discoveryTrackId === track.id && (
+        <button
+          type="button"
+          className="rounded-lg bg-accent-strong px-2.5 py-0.5 font-medium text-accent-contrast"
+          onClick={() => void useLyricsStore.getState().retry(track)}
+        >
+          Try again
+        </button>
+      )}
+      {showPickerTrigger && (
+        <button
+          type="button"
+          className="rounded-lg bg-accent-strong px-2.5 py-0.5 font-medium text-accent-contrast"
+          onClick={() => {
+            setSettingsOpen(false);
+            setPickerOpen(true);
+          }}
+        >
+          Choose match ({candidates.length})
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="group/lyrics relative flex h-full min-h-0 flex-col">
       {/* Body — the top area stays completely clean */}
@@ -602,132 +752,81 @@ export function LyricsView({ mobile = false }: { mobile?: boolean } = {}) {
         </div>
       )}
 
-      {/* Hover/focus-revealed control strip — invisible during normal listening,
-          all actions stay reachable (spec §5: accessible without cluttering).
-          On coarse pointers the strip is always visible: there is no hover to
-          reveal it (Phase 8C). */}
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-2 opacity-0 transition-opacity duration-150 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 group-focus-within/lyrics:pointer-events-auto group-focus-within/lyrics:opacity-100 group-hover/lyrics:pointer-events-auto group-hover/lyrics:opacity-100"
-      >
-        <div
-          className="flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border bg-surface-raised px-4 py-1.5 text-xs shadow-overlay border-line"
-        >
-          <span className="flex min-w-0 items-center gap-1.5 text-text-muted">
-            {checking ? (
-              <span className="animate-pulse">
-                {discoveryPhase === "identifying"
-                  ? "Identifying track…"
-                  : discoveryPhase === "validating"
-                    ? "Validating lyrics…"
-                    : "Searching lyrics…"}
-              </span>
-            ) : lyrics ? (
-              <>
-                <span>
-                  {isInstrumental
-                    ? "Instrumental"
-                    : timedLines
-                      ? `Synced lyrics · ${capabilityBadge}`
-                      : "Plain text — not synchronized"}
-                </span>
-                {wordStyleInactive && (
-                  <span className="rounded-full border px-2 py-0.5 border-line" role="note">
-                    word style inactive — line sync only
-                  </span>
-                )}
-                {sourceBadge && (
-                  <span className="rounded-full border px-2 py-0.5 border-line">
-                    {sourceBadge}
-                  </span>
-                )}
-                {lyrics && lyrics.skippedLines > 0 && timedLines && (
-                  <span className="flex items-center gap-1" role="note">
-                    <WarningIcon size={12} />
-                    {lyrics.skippedLines} line{lyrics.skippedLines === 1 ? "" : "s"} skipped
-                  </span>
-                )}
-              </>
-            ) : discoveryTrackId === track.id && discoveryStatus === "offline" ? (
-              <span className="flex items-center gap-1">
-                <OfflineIcon size={12} />
-                Offline — not saved on this device
-              </span>
-            ) : discoveryTrackId === track.id && discoveryStatus === "error" ? (
-              <span className="text-danger">{errorMessage ?? "Lyrics lookup failed"}</span>
-            ) : discoveryTrackId === track.id && discoveryStatus === "needs-selection" ? (
-              <span>Select a matching lyrics candidate</span>
-            ) : discoveryTrackId === track.id && discoveryStatus === "not-found" ? (
-              <span>No reliable match found</span>
-            ) : (
-              <span>No lyrics for this song yet</span>
-            )}
-          </span>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".lrc,.txt"
+        className="hidden"
+        aria-hidden
+        tabIndex={-1}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void importLyricFile(file);
+        }}
+      />
 
-          {lyrics && timedLines && (
-            <LyricsOffsetControls lyrics={lyrics} onAdjustOffset={adjustOffset} />
-          )}
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".lrc,.txt"
-            className="hidden"
-            aria-hidden
-            tabIndex={-1}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void importLyricFile(file);
-            }}
-          />
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <ImportIcon size={12} />
-            Import
-          </button>
-          {lyrics && (
-            <>
-              <button
-                type="button"
-                className="rounded-lg px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-                onClick={() => setEditorOpen((open) => !open)}
-                aria-expanded={editorOpen}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className="rounded-lg px-2 py-0.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-                onClick={() => void useLyricsStore.getState().searchAgain(track)}
-                title="Search lrcmux again for this song"
-              >
-                Search again
-              </button>
-            </>
-          )}
-          {(discoveryStatus === "error" || discoveryStatus === "not-found") && discoveryTrackId === track.id && (
-            <button
-              type="button"
-              className="rounded-lg bg-accent-strong px-2.5 py-0.5 font-medium text-accent-contrast"
-              onClick={() => void useLyricsStore.getState().retry(track)}
-            >
-              Try again
-            </button>
-          )}
-          {showPickerTrigger && (
-            <button
-              type="button"
-              className="rounded-lg bg-accent-strong px-2.5 py-0.5 font-medium text-accent-contrast"
-              onClick={() => setPickerOpen(true)}
-            >
-              Choose match ({candidates.length})
-            </button>
-          )}
+      {/* Desktop hover/focus-revealed control strip — invisible during normal
+          listening, all actions stay reachable (spec §5: accessible without
+          cluttering). Coarse pointers get a single trigger + sheet instead. */}
+      {!mobile && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-4 pb-2 opacity-0 transition-opacity duration-150 pointer-coarse:hidden group-focus-within/lyrics:pointer-events-auto group-focus-within/lyrics:opacity-100 group-hover/lyrics:pointer-events-auto group-hover/lyrics:opacity-100">
+          <div className="flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border bg-surface-raised px-4 py-1.5 text-xs shadow-overlay border-line">
+            {settingsContent}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Touch tablet in the desktop layout: compact trigger instead of a
+          persistent bar covering the lyrics. */}
+      {!mobile && (
+        <button
+          type="button"
+          className="icon-btn absolute bottom-2 right-2 z-20 hidden rounded-full border border-line bg-surface-raised text-text-secondary shadow-overlay pointer-coarse:inline-flex"
+          aria-label="Lyrics settings"
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen(true)}
+        >
+          <SettingsIcon size={18} />
+        </button>
+      )}
+
+      {settingsOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-scrim"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setSettingsOpen(false);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-label="Lyrics settings"
+              className="max-h-[75dvh] w-full max-w-lg overflow-y-auto rounded-t-floating border border-b-0 border-line bg-surface-raised pb-[max(1rem,env(safe-area-inset-bottom))] shadow-overlay animate-fade-in"
+              style={{
+                paddingLeft: "max(1.25rem, env(safe-area-inset-left))",
+                paddingRight: "max(1.25rem, env(safe-area-inset-right))",
+              }}
+            >
+              <div className="flex items-center justify-between gap-3 pt-3 pb-1">
+                <h2 className="text-sm font-semibold text-text-primary">Lyrics settings</h2>
+                <button
+                  type="button"
+                  className="icon-btn -mr-2"
+                  aria-label="Close lyrics settings"
+                  onClick={() => setSettingsOpen(false)}
+                  autoFocus
+                >
+                  <CloseIcon size={18} />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pb-2 text-sm [&_button]:min-h-10">
+                {settingsContent}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {editorOpen && lyrics && <LyricQuickEditor lyrics={lyrics} onSaved={(updated) => setLyrics(updated)} />}
 
