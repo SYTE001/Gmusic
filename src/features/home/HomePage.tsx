@@ -13,8 +13,8 @@ import type { Track } from "../../types";
 /**
  * Home (PRD §7.2): greeting, Liked Songs tile, Recently Played, Your
  * Playlists, Recently Added — all from real local data, never fabricated.
- * Import stays in the header so the primary action is reachable here
- * without opening Settings.
+ * Import stays in the header only while the library is small (fewer than
+ * five tracks); afterwards both actions live in Settings → Library & Import.
  */
 export function HomePage() {
   const navigate = useNavigate();
@@ -67,7 +67,7 @@ export function HomePage() {
     <div className="space-y-9">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-semibold tracking-tight md:text-[28px]">{greetingForNow()}</h1>
-        <ImportMusicButtons />
+        {tracks.length < 5 && <ImportMusicButtons />}
       </div>
 
       {/* Feature tiles */}

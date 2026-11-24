@@ -16,7 +16,7 @@ export function CloudAccountSection() {
 
   if (!cloudConfigured()) {
     return (
-      <Section title="Cloud">
+      <Section title="Account">
         <div className="space-y-2 rounded-xl border p-4 text-sm text-text-secondary border-line">
           <p>Cloud library sync is not configured in this build.</p>
           <p className="text-text-muted">
@@ -52,7 +52,7 @@ export function CloudAccountSection() {
   };
 
   return (
-    <Section title="Cloud">
+    <Section title="Account">
       {cloud.status === "authenticated" && cloud.user ? (
         <div className="space-y-3 rounded-xl border p-4 text-sm border-line">
           <div className="flex items-center gap-2 text-text-primary">
@@ -71,7 +71,7 @@ export function CloudAccountSection() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="rounded-lg border px-3.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover disabled:opacity-50 border-line-strong"
+              className="btn btn-secondary btn-sm"
               
               disabled={cloud.syncStatus === "syncing"}
               onClick={() => void cloud.syncNow()}
@@ -80,7 +80,7 @@ export function CloudAccountSection() {
             </button>
             <button
               type="button"
-              className="rounded-lg border px-3.5 py-1.5 text-sm text-text-secondary transition-colors hover:bg-surface-hover disabled:opacity-50 border-line-strong"
+              className="btn btn-ghost btn-sm"
               
               disabled={cloud.busy}
               onClick={() => void cloud.signOut()}
@@ -116,10 +116,10 @@ export function CloudAccountSection() {
             aria-label="Password"
           />
           {cloud.authError && <p className="text-xs text-danger">{cloud.authError}</p>}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              className="rounded-lg bg-accent-strong px-4 py-2 text-sm font-medium text-accent-contrast disabled:opacity-50"
+              className="btn btn-primary"
               disabled={cloud.busy}
             >
               {mode === "sign-in" ? "Sign in" : "Create account"}
@@ -148,7 +148,7 @@ export function CloudAccountSection() {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section aria-label={title}>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-text-muted">{title}</h2>
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h3>
       <div className="space-y-2">{children}</div>
     </section>
   );

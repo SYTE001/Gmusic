@@ -82,12 +82,11 @@ describe("Sidebar (redesign layout)", () => {
     expect(screen.getByRole("link", { name: "Road Trip" }).getAttribute("href")).toBe("/playlist/p1");
   });
 
-  it("focuses the visible search field when the Search row is activated", () => {
-    renderSidebar();
+  it("opens the existing search surface when the Search trigger is activated", () => {
+    const onOpenSearch = vi.fn();
+    renderSidebar({ onOpenSearch });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    const input = document.querySelector<HTMLInputElement>("input[type='search']");
-    expect(input).not.toBeNull();
-    expect(document.activeElement).toBe(input);
+    expect(onOpenSearch).toHaveBeenCalledTimes(1);
   });
 
   it("expands the rail when the collapsed Search icon is activated", () => {
@@ -108,7 +107,9 @@ describe("Sidebar (redesign layout)", () => {
     const create = screen.getByRole("button", { name: "Create playlist" });
     expect(create.getAttribute("title")).toBe("Create playlist");
     const search = screen.getByRole("button", { name: "Search" });
-    expect(search.getAttribute("title")).toBe("Search ( / )");
+    expect(search.getAttribute("title")).toBe("Search");
+    // The rail shows the search icon only; the label stays accessible.
+    expect(search.textContent ?? "").not.toContain("Search");
   });
 
   it("does not render row labels in the collapsed rail", () => {

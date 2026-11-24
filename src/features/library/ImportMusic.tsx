@@ -203,7 +203,7 @@ export function ImportMusicButtons({ variant = "buttons" }: { variant?: "buttons
   const buttonClass =
     variant === "compact"
       ? "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm hover:bg-surface-hover"
-      : "inline-flex items-center gap-2 rounded-lg bg-accent-strong px-4 py-2.5 text-sm font-medium text-accent-contrast transition-opacity hover:opacity-90 disabled:opacity-50";
+      : "btn btn-primary";
 
   return (
     <div className={variant === "buttons" ? "flex flex-wrap items-center gap-2" : ""}>
@@ -244,7 +244,7 @@ export function ImportMusicButtons({ variant = "buttons" }: { variant?: "buttons
         className={
           variant === "compact"
             ? "flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm hover:bg-surface-hover"
-            : "inline-flex items-center gap-2 rounded-lg border border-line-strong px-4 py-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover disabled:opacity-50"
+            : "btn btn-secondary"
         }
         onClick={() => {
           if (desktopRuntime || supportsPicker || "showDirectoryPicker" in window) void onPickFolder();
