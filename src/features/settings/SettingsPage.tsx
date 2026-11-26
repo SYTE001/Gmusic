@@ -41,6 +41,7 @@ import { ImportMusicButtons } from "../library/ImportMusic";
 import { CloudAccountSection } from "./CloudAccountSection";
 import { CloudMigrationSection } from "./CloudMigrationSection";
 import { LibraryMetadataSection } from "./LibraryMetadataSection";
+import { useDesktopAppearanceStore } from "../../stores/desktopAppearanceStore";
 
 const MINI_PLAYER_MODE_OPTIONS: SelectOption[] = [
   { value: "auto", label: "Auto" },
@@ -97,6 +98,7 @@ type RestoreState =
 export function SettingsPage() {
   const prefs = useSettingsStore((state) => state.prefs);
   const update = useSettingsStore((state) => state.update);
+  const appearance = useDesktopAppearanceStore();
   const tracks = useLibraryStore((state) => state.tracks);
   const clearLibrary = useLibraryStore((state) => state.clearLibrary);
   const [confirmClearLibrary, setConfirmClearLibrary] = useState(false);
@@ -282,6 +284,18 @@ export function SettingsPage() {
                   label="Theme"
                 />
               </Row>
+              {appearance.supported && isTauriRuntime() && (
+                <Row label="Desktop appearance" hint={appearance.storageError
+                  ? "This choice could not be saved. It applies until the app closes."
+                  : "Soft Ambient tints the background with colors from your artwork."}>
+                  <SegmentedControl
+                    value={appearance.preset}
+                    onChange={appearance.select}
+                    options={[{ value: "classic", label: "Classic" }, { value: "soft-ambient", label: "Soft Ambient" }]}
+                    label="Desktop appearance"
+                  />
+                </Row>
+              )}
               <Row label="Artwork background tint" hint="Tint Now Playing with a soft color from the current cover.">
                 <Toggle checked={prefs.artworkTint} onChange={(value) => update({ artworkTint: value })} label="Artwork tint" />
               </Row>
@@ -744,6 +758,7 @@ export function SettingsPage() {
         onConfirm={() => {
           void (async () => {
             await repository.clearAllData();
+            useDesktopAppearanceStore.getState().select("classic");
             await useLibraryStore.getState().init();
             useSettingsStore.getState().update({ theme: "dark" });
           })().then(() => toast("success", "App data reset."));

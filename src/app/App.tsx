@@ -8,6 +8,7 @@ import { usePlaybackStore } from "../stores/playbackStore";
 import { useCloudStore } from "../stores/cloudStore";
 import { startLyricsPrefetch } from "../stores/lyricsStore";
 import { registerServiceWorker } from "../services/offline/offlineService";
+import { DesktopAppearanceRoot } from "../features/appearance/DesktopAppearanceRoot";
 
 /** Top-level error boundary: a crash shows a recoverable message, not a blank page. */
 export class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -126,7 +127,7 @@ export function App() {
   return (
     <>
       <BrowserRouter>
-        <AppRoutes />
+        <DesktopAppearanceRoot><AppRoutes /></DesktopAppearanceRoot>
       </BrowserRouter>
       {showSplash && <IntroSplash onComplete={() => setShowSplash(false)} />}
     </>

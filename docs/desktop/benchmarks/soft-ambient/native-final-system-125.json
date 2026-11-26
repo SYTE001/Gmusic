@@ -1,0 +1,31 @@
+{
+  "check": "native",
+  "exeSha256": "f1bec53f06b34458ab8864f65499bbe4b34c48bcf21ea47467596365d25ecdb3",
+  "windows": "10.0.26200",
+  "logicalCpuCount": 4,
+  "runs": [
+    {
+      "minimized": {
+        "win32": true,
+        "documentHidden": false,
+        "samples": 0,
+        "color": "hsl(193, 22%, 16%)"
+      },
+      "restoredColor": "hsl(0, 0%, 16%)",
+      "playlistColor": "hsl(346, 20%, 16%)",
+      "commandPaletteAndQueueDismissed": true,
+      "narrowViewport": [
+        466,
+        683,
+        1.25
+      ],
+      "presetSwitchAudioSeconds": [
+        0.065791,
+        0.617542
+      ]
+    }
+  ],
+  "webview2": "Edg/158.0.4370.33",
+  "dpr": 1.25,
+  "win32Dpi": 120
+}

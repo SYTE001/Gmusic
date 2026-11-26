@@ -1,0 +1,95 @@
+{
+  "check": "warm-reload",
+  "exeSha256": "b27e8bda77ed7b609693ead05b0cf3f87919dc0e348b70f386f8cdb7756f307f",
+  "windows": "10.0.26200",
+  "logicalCpuCount": 4,
+  "runs": [
+    {
+      "preset": "Classic",
+      "fcpMs": 476,
+      "ambientAppliedMs": null,
+      "backdropAssets": []
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 512,
+      "ambientAppliedMs": 447,
+      "backdropAssets": [
+        {
+          "startMs": 138.89999999850988,
+          "responseEndMs": 142.5
+        },
+        {
+          "startMs": 140.19999999925494,
+          "responseEndMs": 143.89999999850988
+        }
+      ]
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 524,
+      "ambientAppliedMs": 455.19999999925494,
+      "backdropAssets": [
+        {
+          "startMs": 149.5,
+          "responseEndMs": 156.09999999776483
+        },
+        {
+          "startMs": 150.30000000074506,
+          "responseEndMs": 159.30000000074506
+        }
+      ]
+    },
+    {
+      "preset": "Classic",
+      "fcpMs": 484,
+      "ambientAppliedMs": null,
+      "backdropAssets": []
+    },
+    {
+      "preset": "Classic",
+      "fcpMs": 440,
+      "ambientAppliedMs": null,
+      "backdropAssets": []
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 484,
+      "ambientAppliedMs": 450.30000000074506,
+      "backdropAssets": [
+        {
+          "startMs": 142.30000000074506,
+          "responseEndMs": 146.5
+        },
+        {
+          "startMs": 143.30000000074506,
+          "responseEndMs": 147.69999999925494
+        }
+      ]
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 496,
+      "ambientAppliedMs": 445.19999999925494,
+      "backdropAssets": [
+        {
+          "startMs": 128.80000000074506,
+          "responseEndMs": 136.89999999850988
+        },
+        {
+          "startMs": 129.80000000074506,
+          "responseEndMs": 138.30000000074506
+        }
+      ]
+    },
+    {
+      "preset": "Classic",
+      "fcpMs": 464,
+      "ambientAppliedMs": null,
+      "backdropAssets": []
+    }
+  ],
+  "webview2": "Edg/158.0.4370.33",
+  "dpr": 1,
+  "win32Dpi": 96
+}

@@ -1,0 +1,184 @@
+{
+  "ambient": {
+    "launchToObservedShellMs": 2519.8,
+    "viewport": [
+      1280,
+      749,
+      1
+    ],
+    "timing": {
+      "first-paint": 288,
+      "first-contentful-paint": 720
+    },
+    "idleCpuCoresPct": 23.71,
+    "gpuProcessCpuPct": 2.72,
+    "workingSetSumMiB": 529.6,
+    "idleFrameP95Ms": 16.8,
+    "libraryNavMedianMs": 99.2,
+    "lyricsFrameP95Ms": 16.8,
+    "restartPreference": true
+  },
+  "baseline": {
+    "launchToObservedShellMs": 4389.4,
+    "viewport": [
+      1280,
+      749,
+      1
+    ],
+    "timing": {
+      "first-paint": 320,
+      "first-contentful-paint": 736
+    },
+    "idleCpuCoresPct": 20.59,
+    "gpuProcessCpuPct": 2.72,
+    "workingSetSumMiB": 516.9,
+    "idleFrameP95Ms": 16.8,
+    "libraryNavMedianMs": 102.3,
+    "lyricsFrameP95Ms": 16.8
+  },
+  "classic": {
+    "launchToObservedShellMs": 4597.4,
+    "viewport": [
+      1280,
+      749,
+      1
+    ],
+    "timing": {
+      "first-paint": 352,
+      "first-contentful-paint": 820
+    },
+    "idleCpuCoresPct": 24.1,
+    "gpuProcessCpuPct": 2.72,
+    "workingSetSumMiB": 518.9,
+    "idleFrameP95Ms": 16.8,
+    "libraryNavMedianMs": 111.0,
+    "lyricsFrameP95Ms": 16.7
+  },
+  "snapshot-comparison": {
+    "web-baseline-1280-home": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-baseline-1280-library": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-baseline-1280-playlists": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-baseline-1280-settings": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-baseline-360-home": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-baseline-360-library": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-baseline-360-playlists": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-baseline-360-settings": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-media-baseline-1280-lyrics": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-media-baseline-1280-player": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-media-baseline-1280-playlist": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-media-baseline-360-lyrics": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-media-baseline-360-player": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "web-media-baseline-360-playlist": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "baseline-albums": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "baseline-home": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "baseline-library": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "baseline-lyrics": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "baseline-now-playing": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "baseline-playlist": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "baseline-queue": {
+      "changedPixels": 0,
+      "bounds": null
+    },
+    "baseline-settings": {
+      "changedPixels": 33809,
+      "bounds": [
+        407,
+        96,
+        1278,
+        704
+      ]
+    }
+  },
+  "web-baseline": {
+    "paint": [
+      [
+        "first-paint",
+        620
+      ],
+      [
+        "first-contentful-paint",
+        1004
+      ]
+    ]
+  },
+  "web-candidate": {
+    "paint": [
+      [
+        "first-paint",
+        464
+      ],
+      [
+        "first-contentful-paint",
+        964
+      ]
+    ]
+  },
+  "web-media-baseline": {},
+  "web-media-candidate": {},
+  "web-offline": {
+    "cachedAssets": 37,
+    "desktopAssets": 0,
+    "offlineReload": true,
+    "offlineSettings": true
+  }
+}

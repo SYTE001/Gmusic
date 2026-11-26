@@ -69,7 +69,7 @@ export function AppShell() {
   );
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-app-bg text-text-primary">
+    <div className="gm-app-shell flex h-dvh flex-col overflow-hidden bg-app-bg text-text-primary">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-sm">
         Skip to content
       </a>

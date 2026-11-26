@@ -1,0 +1,209 @@
+{
+  "check": "warm-reload",
+  "exeSha256": "b27e8bda77ed7b609693ead05b0cf3f87919dc0e348b70f386f8cdb7756f307f",
+  "windows": "10.0.26200",
+  "logicalCpuCount": 4,
+  "runs": [
+    {
+      "preset": "Classic",
+      "fcpMs": 572,
+      "backdropAssets": []
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 664,
+      "backdropAssets": [
+        {
+          "startMs": 273.5999999977648,
+          "responseEndMs": 291.30000000074506
+        },
+        {
+          "startMs": 274.5999999977648,
+          "responseEndMs": 301.69999999925494
+        }
+      ]
+    },
+    {
+      "preset": "Ambient CSS disabled",
+      "fcpMs": 856,
+      "backdropAssets": [
+        {
+          "startMs": 431.80000000074506,
+          "responseEndMs": 475.1000000014901
+        },
+        {
+          "startMs": 432.70000000298023,
+          "responseEndMs": 514.5
+        }
+      ]
+    },
+    {
+      "preset": "Ambient CSS disabled",
+      "fcpMs": 1052,
+      "backdropAssets": [
+        {
+          "startMs": 643.5999999977648,
+          "responseEndMs": 691
+        },
+        {
+          "startMs": 644.7999999970198,
+          "responseEndMs": 731
+        }
+      ]
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 1036,
+      "backdropAssets": [
+        {
+          "startMs": 611.3999999985099,
+          "responseEndMs": 693
+        },
+        {
+          "startMs": 613,
+          "responseEndMs": 715.8999999985099
+        }
+      ]
+    },
+    {
+      "preset": "Classic",
+      "fcpMs": 708,
+      "backdropAssets": []
+    },
+    {
+      "preset": "Classic",
+      "fcpMs": 692,
+      "backdropAssets": []
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 864,
+      "backdropAssets": [
+        {
+          "startMs": 421.80000000074506,
+          "responseEndMs": 463.6000000014901
+        },
+        {
+          "startMs": 422.5,
+          "responseEndMs": 482.80000000074506
+        }
+      ]
+    },
+    {
+      "preset": "Ambient CSS disabled",
+      "fcpMs": 936,
+      "backdropAssets": [
+        {
+          "startMs": 517.6000000014901,
+          "responseEndMs": 586.5
+        },
+        {
+          "startMs": 525.4000000022352,
+          "responseEndMs": 631.5
+        }
+      ]
+    },
+    {
+      "preset": "Ambient CSS disabled",
+      "fcpMs": 1024,
+      "backdropAssets": [
+        {
+          "startMs": 578.6999999992549,
+          "responseEndMs": 649.6000000014901
+        },
+        {
+          "startMs": 579.4000000022352,
+          "responseEndMs": 693.5
+        }
+      ]
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 764,
+      "backdropAssets": [
+        {
+          "startMs": 355,
+          "responseEndMs": 394.70000000298023
+        },
+        {
+          "startMs": 356.5,
+          "responseEndMs": 421.20000000298023
+        }
+      ]
+    },
+    {
+      "preset": "Classic",
+      "fcpMs": 672,
+      "backdropAssets": []
+    },
+    {
+      "preset": "Classic",
+      "fcpMs": 656,
+      "backdropAssets": []
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 856,
+      "backdropAssets": [
+        {
+          "startMs": 422.30000000074506,
+          "responseEndMs": 481.30000000074506
+        },
+        {
+          "startMs": 424.80000000074506,
+          "responseEndMs": 503.30000000074506
+        }
+      ]
+    },
+    {
+      "preset": "Ambient CSS disabled",
+      "fcpMs": 824,
+      "backdropAssets": [
+        {
+          "startMs": 403.70000000298023,
+          "responseEndMs": 431.1000000014901
+        },
+        {
+          "startMs": 405.4000000022352,
+          "responseEndMs": 451.5
+        }
+      ]
+    },
+    {
+      "preset": "Ambient CSS disabled",
+      "fcpMs": 792,
+      "backdropAssets": [
+        {
+          "startMs": 360.20000000298023,
+          "responseEndMs": 407
+        },
+        {
+          "startMs": 364.9000000022352,
+          "responseEndMs": 422.70000000298023
+        }
+      ]
+    },
+    {
+      "preset": "Soft Ambient",
+      "fcpMs": 988,
+      "backdropAssets": [
+        {
+          "startMs": 513,
+          "responseEndMs": 559.3000000007451
+        },
+        {
+          "startMs": 515.0999999977648,
+          "responseEndMs": 594.5999999977648
+        }
+      ]
+    },
+    {
+      "preset": "Classic",
+      "fcpMs": 640,
+      "backdropAssets": []
+    }
+  ],
+  "webview2": "Edg/158.0.4370.33",
+  "dpr": 1,
+  "win32Dpi": 96
+}

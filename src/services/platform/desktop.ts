@@ -21,6 +21,15 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export async function supportsDesktopAppearance(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return (await invoke<unknown>("supports_desktop_appearance")) === true;
+  } catch {
+    return false;
+  }
+}
+
 export function isDesktopImportItem(item: unknown): item is DesktopImportItem {
   return (
     typeof item === "object" &&

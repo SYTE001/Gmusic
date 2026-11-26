@@ -13,6 +13,8 @@ import { TransportToggle } from "../../components/TransportToggle";
 import { useTrackActionsContext } from "../library/useTrackActions";
 import { LyricsView } from "../lyrics/LyricsView";
 import { useAdaptiveLyricsPalette } from "../lyrics/useAdaptiveLyricsPalette";
+import { useSoftAmbient } from "../../stores/desktopAppearanceStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -600,7 +602,9 @@ export function NowPlayingPage() {
   const repeatMode = usePlaybackStore((state) => state.repeatMode);
   const trackActionsContext = useTrackActionsContext();
 
-  const palette = useAdaptiveLyricsPalette(track, showBackground);
+  const ambient = useSoftAmbient();
+  const artworkTint = useSettingsStore((state) => state.prefs.artworkTint);
+  const palette = useAdaptiveLyricsPalette(track, showBackground && !ambient);
 
   // Explicit navigation action: open lyrics presentation state
   const openLyrics = useCallback(() => {
@@ -692,7 +696,7 @@ export function NowPlayingPage() {
     );
   }
 
-  const rootStyle: CSSProperties = showBackground
+  const rootStyle: CSSProperties | undefined = ambient ? undefined : showBackground
     ? ({
         "--bg": palette.bg,
         "--lyric-active": palette.lyricActive,
@@ -716,9 +720,10 @@ export function NowPlayingPage() {
       role="region"
       aria-label="Now playing"
       data-viewport={isMobile ? "mobile" : "desktop"}
+      data-artwork-tint={ambient && !artworkTint ? "off" : undefined}
       data-stage={showBackground ? "lyrics" : "album"}
       data-theme={showBackground ? "dark" : undefined}
-      data-cover-category={showBackground ? palette.category : undefined}
+      data-cover-category={showBackground && !ambient ? palette.category : undefined}
       style={rootStyle}
     >
       {isMobile ? (
