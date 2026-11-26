@@ -216,6 +216,11 @@ const FAILED_DOWNLOAD_TTL_MS = 5 * 60_000;
 
 const inFlightBlobDownloads = new Map<string, Promise<Blob | null>>();
 const inFlightPersistBlobs = new Map<string, Promise<Blob | undefined>>();
+
+/** Observe work already started by the artwork owner, including remote-to-local upgrades. */
+export function pendingArtwork(trackId: string): Promise<unknown> | undefined {
+  return inFlightPersistBlobs.get(`${trackId}::${urlCache.get(trackId)}`) ?? inFlightLoads.get(trackId);
+}
 const failedDownloadAt = new Map<string, number>();
 
 function pruneMapOldest(map: Map<string, number>, max: number): void {

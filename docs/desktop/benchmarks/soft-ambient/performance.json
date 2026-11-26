@@ -1,0 +1,219 @@
+{
+  "check": "performance",
+  "exeSha256": "0eb4d799e05192e1892952b2402676d10e354e9367c027c161002e5c2984faea",
+  "windows": "10.0.26200",
+  "logicalCpuCount": 4,
+  "runs": [
+    {
+      "preset": "classic",
+      "processLaunchToObservedShellMs": 2948.23,
+      "newProcessFcpMs": 904,
+      "warmReloadFcpMs": 732,
+      "viewport": [
+        1280,
+        749,
+        1
+      ],
+      "idle": {
+        "cpuOneCorePct": 2.339,
+        "workingSetSumMiB": 508.33,
+        "gpuBusiestEngineMeanPct": 0.009,
+        "gpuSamples": 6
+      },
+      "minimized": {
+        "cpuOneCorePct": 3.38,
+        "workingSetSumMiB": 548.07,
+        "gpuBusiestEngineMeanPct": 0.351,
+        "gpuSamples": 6
+      },
+      "idleFrameP95Ms": 16.80000000000109,
+      "lyricsFrameP95Ms": 17.099999999998545,
+      "libraryNavMs": [
+        43.899999998509884,
+        42.5,
+        43.599999997764826,
+        35.70000000298023,
+        42.399999998509884,
+        37.599999997764826,
+        51.70000000298023
+      ],
+      "libraryNavMedianMs": 42.5
+    },
+    {
+      "preset": "soft-ambient",
+      "processLaunchToObservedShellMs": 2544.51,
+      "newProcessFcpMs": 592,
+      "warmReloadFcpMs": 708,
+      "viewport": [
+        1280,
+        749,
+        1
+      ],
+      "idle": {
+        "cpuOneCorePct": 17.412,
+        "workingSetSumMiB": 495.32,
+        "gpuBusiestEngineMeanPct": 0.412,
+        "gpuSamples": 6
+      },
+      "minimized": {
+        "cpuOneCorePct": 4.416,
+        "workingSetSumMiB": 548.71,
+        "gpuBusiestEngineMeanPct": 0.449,
+        "gpuSamples": 6
+      },
+      "idleFrameP95Ms": 16.80000000000109,
+      "lyricsFrameP95Ms": 16.80000000000109,
+      "libraryNavMs": [
+        48.399999998509884,
+        43,
+        53.400000002235174,
+        40.69999999925494,
+        47.899999998509884,
+        57.400000002235174,
+        39.900000002235174
+      ],
+      "libraryNavMedianMs": 47.899999998509884
+    },
+    {
+      "preset": "soft-ambient",
+      "processLaunchToObservedShellMs": 2909.86,
+      "newProcessFcpMs": 668,
+      "warmReloadFcpMs": 816,
+      "viewport": [
+        1280,
+        749,
+        1
+      ],
+      "idle": {
+        "cpuOneCorePct": 21.319,
+        "workingSetSumMiB": 507.73,
+        "gpuBusiestEngineMeanPct": 0.348,
+        "gpuSamples": 6
+      },
+      "minimized": {
+        "cpuOneCorePct": 6.231,
+        "workingSetSumMiB": 547.43,
+        "gpuBusiestEngineMeanPct": 0.416,
+        "gpuSamples": 6
+      },
+      "idleFrameP95Ms": 16.80000000000109,
+      "lyricsFrameP95Ms": 16.80000000000109,
+      "libraryNavMs": [
+        39,
+        40.30000000074506,
+        38.100000001490116,
+        41.600000001490116,
+        41.900000002235174,
+        40.100000001490116,
+        36.30000000074506
+      ],
+      "libraryNavMedianMs": 40.100000001490116
+    },
+    {
+      "preset": "classic",
+      "processLaunchToObservedShellMs": 2799.56,
+      "newProcessFcpMs": 648,
+      "warmReloadFcpMs": 708,
+      "viewport": [
+        1280,
+        749,
+        1
+      ],
+      "idle": {
+        "cpuOneCorePct": 18.432,
+        "workingSetSumMiB": 493.15,
+        "gpuBusiestEngineMeanPct": 0.401,
+        "gpuSamples": 6
+      },
+      "minimized": {
+        "cpuOneCorePct": 5.713,
+        "workingSetSumMiB": 540.59,
+        "gpuBusiestEngineMeanPct": 0.367,
+        "gpuSamples": 6
+      },
+      "idleFrameP95Ms": 16.80000000000109,
+      "lyricsFrameP95Ms": 16.80000000000109,
+      "libraryNavMs": [
+        43,
+        41.100000001490116,
+        56.600000001490116,
+        60.5,
+        36.600000001490116,
+        49,
+        38.70000000298023
+      ],
+      "libraryNavMedianMs": 43
+    },
+    {
+      "preset": "classic",
+      "processLaunchToObservedShellMs": 2603.72,
+      "newProcessFcpMs": 780,
+      "warmReloadFcpMs": 772,
+      "viewport": [
+        1280,
+        749,
+        1
+      ],
+      "idle": {
+        "cpuOneCorePct": 18.703,
+        "workingSetSumMiB": 490.43,
+        "gpuBusiestEngineMeanPct": 0.368,
+        "gpuSamples": 6
+      },
+      "minimized": {
+        "cpuOneCorePct": 5.714,
+        "workingSetSumMiB": 535.03,
+        "gpuBusiestEngineMeanPct": 0.408,
+        "gpuSamples": 6
+      },
+      "idleFrameP95Ms": 16.80000000000109,
+      "lyricsFrameP95Ms": 16.899999999999636,
+      "libraryNavMs": [
+        44.899999998509884,
+        36.600000001490116,
+        41.29999999701977,
+        37.600000001490116,
+        44.399999998509884,
+        38.399999998509884,
+        50.5
+      ],
+      "libraryNavMedianMs": 41.29999999701977
+    },
+    {
+      "preset": "soft-ambient",
+      "processLaunchToObservedShellMs": 3518.42,
+      "newProcessFcpMs": 812,
+      "warmReloadFcpMs": 856,
+      "viewport": [
+        1280,
+        749,
+        1
+      ],
+      "idle": {
+        "cpuOneCorePct": 16.892,
+        "workingSetSumMiB": 496.16,
+        "gpuBusiestEngineMeanPct": 0.406,
+        "gpuSamples": 6
+      },
+      "minimized": {
+        "cpuOneCorePct": 4.935,
+        "workingSetSumMiB": 548.81,
+        "gpuBusiestEngineMeanPct": 0.377,
+        "gpuSamples": 6
+      },
+      "idleFrameP95Ms": 16.80000000000109,
+      "lyricsFrameP95Ms": 16.80000000000109,
+      "libraryNavMs": [
+        39.599999997764826,
+        40.899999998509884,
+        43.69999999925494,
+        40.80000000074506,
+        52.5,
+        56.400000002235174,
+        28.600000001490116
+      ],
+      "libraryNavMedianMs": 40.899999998509884
+    }
+  ],
+  "webview2": "Edg/158.0.4370.33"
+}

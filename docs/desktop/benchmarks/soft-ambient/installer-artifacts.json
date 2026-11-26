@@ -1,0 +1,20 @@
+{
+  "version": "1.1.0",
+  "target": "x86_64-pc-windows-msvc",
+  "artifacts": [
+    {
+      "file": "Gmusic_1.1.0_x64_en-US.msi",
+      "bytes": 8314880,
+      "sha256": "3f161a507ecadecd724f21a7e376e35d4b8061a73430d53dbee972a11ad655f4",
+      "signature": "NotSigned",
+      "extractedExeSha256": "23ab31d9dc3e28bd6d1aa17fa1f4af82c9b234ad52651affe6b5b8d9f4b744d6"
+    },
+    {
+      "file": "Gmusic_1.1.0_x64-setup.exe",
+      "bytes": 6125052,
+      "sha256": "6cddf590edfc4a7799ada30ecd4748be11f432b8a5df4f4fc705ca0cce8b8180",
+      "signature": "NotSigned",
+      "extractedExeSha256": "13425daed72d2795906d4af4f0ecb6c69235d80379d83bbc9789c3dd7bedf35a"
+    }
+  ]
+}

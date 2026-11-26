@@ -273,14 +273,46 @@ fn read_audio_file_slice(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+#[tauri::command]
+fn supports_desktop_appearance() -> bool {
+    cfg!(target_os = "windows")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "windows")]
+    let builder = {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tauri::{Emitter, EventTarget, WindowEvent};
+
+        let was_minimized = AtomicBool::new(false);
+        builder.on_window_event(move |window, event| {
+            if window.label() != "main" || !matches!(event, WindowEvent::Resized(_)) {
+                return;
+            }
+            // Windows sends WM_SIZE on minimize and restore, even when the WebView stays visible.
+            if let Ok(minimized) = window.is_minimized() {
+                if was_minimized.swap(minimized, Ordering::Relaxed) != minimized {
+                    if let Err(error) = window.emit_to(
+                        EventTarget::window(window.label()),
+                        "gmusic:window-minimized",
+                        minimized,
+                    ) {
+                        eprintln!("Could not report desktop window minimize state: {error}");
+                    }
+                }
+            }
+        })
+    };
+
+    builder
         .manage(lyrics::LyricsEngine::new().expect("create lyrics engine"))
         .manage(artwork::ArtworkEngine::new().expect("create artwork engine"))
         .manage(persistence::PersistenceEngine::new().expect("create persistence engine"))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            supports_desktop_appearance,
             inspect_audio_paths,
             scan_audio_folder,
             authorize_desktop_paths,

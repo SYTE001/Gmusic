@@ -12,6 +12,8 @@ async function collectPrecacheUrls() {
   const urls = ["/manifest.webmanifest"];
   const assetsDir = path.join(distDir, "assets");
   for (const entry of await readdir(assetsDir)) {
+    // This lazy chunk and its stylesheet are only used in the Windows WebView.
+    if (entry.startsWith("AmbientBackdrop-")) continue;
     urls.push(`/assets/${entry}`);
   }
   const iconsDir = path.join(distDir, "icons");
