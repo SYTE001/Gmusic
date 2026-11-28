@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -16,7 +17,7 @@ import { resetPlaybackState } from "../../stores/libraryStore";
 import { fileSystemAccessSupported } from "../../services/file-access/FileAccessService";
 import { isTauriRuntime } from "../../services/platform/desktop";
 import { humanBytes } from "../../utils/misc";
-import { APP_VERSION } from "../../types";
+import { APP_VERSION, type Track } from "../../types";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -42,6 +43,7 @@ import { CloudAccountSection } from "./CloudAccountSection";
 import { CloudMigrationSection } from "./CloudMigrationSection";
 import { LibraryMetadataSection } from "./LibraryMetadataSection";
 import { useDesktopAppearanceStore } from "../../stores/desktopAppearanceStore";
+import { useCommandCatalog, type CommandControls } from "../command-palette/useCommandCatalog";
 
 const MINI_PLAYER_MODE_OPTIONS: SelectOption[] = [
   { value: "auto", label: "Auto" },
@@ -88,6 +90,16 @@ const SETTINGS_SECTIONS = [
   { id: "advanced", label: "Advanced" },
   { id: "about", label: "About" },
 ] as const;
+const SHORTCUTS_SECTION = { id: "shortcuts", label: "Keyboard Shortcuts & Commands" };
+
+const ADDITIONAL_SHORTCUTS = [
+  ["Open search", "Ctrl+K or /"],
+  ["Navigate search results", "↑ / ↓"],
+  ["Open selected result", "Enter"],
+  ["Close search", "Esc"],
+  ["Seek backward or forward 5 seconds", "← / →"],
+  ["Adjust volume", "↑ / ↓"],
+] as const;
 
 type RestoreState =
   | { phase: "idle" }
@@ -99,6 +111,10 @@ export function SettingsPage() {
   const prefs = useSettingsStore((state) => state.prefs);
   const update = useSettingsStore((state) => state.update);
   const appearance = useDesktopAppearanceStore();
+  const commandControls = useOutletContext<CommandControls | null>();
+  const sections = commandControls
+    ? [...SETTINGS_SECTIONS.slice(0, 2), SHORTCUTS_SECTION, ...SETTINGS_SECTIONS.slice(2)]
+    : SETTINGS_SECTIONS;
   const tracks = useLibraryStore((state) => state.tracks);
   const clearLibrary = useLibraryStore((state) => state.clearLibrary);
   const [confirmClearLibrary, setConfirmClearLibrary] = useState(false);
@@ -252,11 +268,11 @@ export function SettingsPage() {
       <div className="mt-6 lg:grid lg:grid-cols-[190px_minmax(0,1fr)] lg:gap-10">
         <nav aria-label="Settings sections" className="lg:sticky lg:top-2 lg:self-start">
           <ul className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
-            {SETTINGS_SECTIONS.map((section) => (
+            {sections.map((section) => (
               <li key={section.id} className="shrink-0">
                 <a
                   href={`#settings-${section.id}`}
-                  className="flex h-9 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+                  className={`flex h-9 items-center whitespace-nowrap rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary ${section.id === SHORTCUTS_SECTION.id ? "lg:h-auto lg:min-h-9 lg:whitespace-normal lg:py-1" : ""}`}
                 >
                   {section.label}
                 </a>
@@ -351,6 +367,8 @@ export function SettingsPage() {
               </Row>
             </Card>
           </Section>
+
+          {commandControls && <KeyboardShortcuts tracks={tracks} controls={commandControls} />}
 
           <Section id="lyrics" title="Lyrics" description="How timed and plain lyrics are displayed.">
             <Card className="divide-y divide-line">
@@ -841,6 +859,49 @@ function Card({
     >
       {children}
     </div>
+  );
+}
+
+function KeyboardShortcuts({ tracks, controls }: { tracks: Track[]; controls: CommandControls }) {
+  const { catalog } = useCommandCatalog(true, tracks, controls);
+  return (
+    <Section
+      id={SHORTCUTS_SECTION.id}
+      title={SHORTCUTS_SECTION.label}
+      description="Look up keyboard shortcuts or run a command."
+    >
+      <Card className="mb-3">
+        <dl className="divide-y divide-line">
+          {ADDITIONAL_SHORTCUTS.map(([label, shortcut]) => (
+            <Stat key={label} label={label} value={<kbd className="kbd-hint">{shortcut}</kbd>} />
+          ))}
+        </dl>
+      </Card>
+      <Card className="divide-y divide-line">
+        {catalog.map((command) => (
+          <Row key={command.id} label={command.label} hint={command.disabled ? command.disabledReason : undefined}>
+            <div className="flex items-center gap-3">
+              {command.shortcut && <kbd className="kbd-hint">{command.shortcut}</kbd>}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={command.disabled}
+                aria-label={`Run ${command.label}`}
+                onClick={async () => {
+                  try {
+                    await command.execute();
+                  } catch {
+                    toast("error", "Could not run that action.");
+                  }
+                }}
+              >
+                Run
+              </button>
+            </div>
+          </Row>
+        ))}
+      </Card>
+    </Section>
   );
 }
 

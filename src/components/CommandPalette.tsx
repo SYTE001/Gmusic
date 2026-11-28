@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { useLibraryStore, useTrackById } from "../stores/libraryStore";
+import { useLibraryStore } from "../stores/libraryStore";
 import { usePlaybackStore } from "../stores/playbackStore";
 import { toast } from "../stores/toastStore";
-import { buildCommandCatalog, type CommandDefinition } from "../features/command-palette/commands";
+import type { CommandDefinition } from "../features/command-palette/commands";
 import { searchCommands, searchPlaylists, searchTracks } from "../features/command-palette/search";
-import { formatClock } from "../utils/misc";
+import { useCommandCatalog } from "../features/command-palette/useCommandCatalog";
+import { formatClock, normalizeForSearch } from "../utils/misc";
 import type { Playlist, Track } from "../types";
 import { Artwork } from "./Artwork";
 import {
@@ -85,12 +86,14 @@ function getCommandIcon(cmd: CommandDefinition, isPlaying: boolean, isMuted: boo
 
 export function CommandPalette({
   open,
+  musicOnly = false,
   onClose,
   queueOpen,
   onToggleQueue,
   onOpenCreatePlaylist,
 }: {
   open: boolean;
+  musicOnly?: boolean;
   onClose: () => void;
   queueOpen: boolean;
   onToggleQueue: () => void;
@@ -106,68 +109,23 @@ export function CommandPalette({
 
   const tracks = useLibraryStore((state) => (open ? state.tracks : EMPTY_TRACKS));
   const playlists = useLibraryStore((state) => (open ? state.playlists : EMPTY_PLAYLISTS));
-  const toggleLike = useLibraryStore((state) => state.toggleLike);
+  const { catalog, isPlaying, isMuted, repeatMode } = useCommandCatalog(open && !musicOnly, tracks, {
+    queueOpen, onToggleQueue, onOpenCreatePlaylist,
+  });
 
-  const currentTrackId = usePlaybackStore((state) => state.currentTrackId);
-  const currentTrack = useTrackById(currentTrackId);
-  const isPlaying = usePlaybackStore((state) => state.isPlaying);
-  const isMuted = usePlaybackStore((state) => state.isMuted);
-  const shuffleEnabled = usePlaybackStore((state) => state.shuffleEnabled);
-  const repeatMode = usePlaybackStore((state) => state.repeatMode);
-
-  const catalog = useMemo(
-    () =>
-      open
-        ? buildCommandCatalog({
-            navigate: (to) => navigate(to),
-            toggleQueue: onToggleQueue,
-            openCreatePlaylist: onOpenCreatePlaylist,
-            currentTrack: currentTrack ?? null,
-            tracks,
-            isPlaying,
-            isMuted,
-            shuffleEnabled,
-            repeatMode,
-            queueOpen,
-            togglePlay: () => usePlaybackStore.getState().togglePlay(),
-            nextTrack: () => usePlaybackStore.getState().next(true),
-            previousTrack: () => usePlaybackStore.getState().previous(),
-            toggleShuffle: () => usePlaybackStore.getState().toggleShuffle(),
-            cycleRepeat: () => usePlaybackStore.getState().cycleRepeat(),
-            toggleMute: () => usePlaybackStore.getState().toggleMute(),
-            toggleLike: (id) => toggleLike(id),
-            playTrackFromContext: (trackId, contextIds, ctx) =>
-              usePlaybackStore.getState().playTrackFromContext(trackId, contextIds, ctx),
-            notifyInfo: (msg) => toast("info", msg),
-          })
-        : [],
-    [
-      open,
-      navigate,
-      onToggleQueue,
-      onOpenCreatePlaylist,
-      currentTrack,
-      tracks,
-      isPlaying,
-      isMuted,
-      shuffleEnabled,
-      repeatMode,
-      queueOpen,
-      toggleLike,
-    ],
-  );
-
+  const emptyMusicSearch = musicOnly && !normalizeForSearch(query);
+  const searchLabel = musicOnly ? "Search songs, artists, albums, and playlists" : "Search songs, playlists, or commands";
   const results = useMemo(() => {
-    if (!open) return { commands: [] as CommandDefinition[], tracks: [] as Track[], playlists: [] as Playlist[] };
-    const matchedCommands = searchCommands(catalog, query);
-    const matchedTracks = searchTracks(tracks, query, 8);
+    if (!open || emptyMusicSearch) return { commands: [] as CommandDefinition[], tracks: [] as Track[], playlists: [] as Playlist[] };
+    const matchedCommands = musicOnly ? [] : searchCommands(catalog, query);
+    const matchedTracks = searchTracks(tracks, query, 8, !musicOnly);
     const matchedPlaylists = searchPlaylists(playlists, query, 5);
     return {
       commands: matchedCommands,
       tracks: matchedTracks,
       playlists: matchedPlaylists,
     };
-  }, [open, catalog, tracks, playlists, query]);
+  }, [open, emptyMusicSearch, musicOnly, catalog, tracks, playlists, query]);
 
   const flatItems = useMemo<PaletteItem[]>(() => {
     const items: PaletteItem[] = [];
@@ -319,24 +277,25 @@ export function CommandPalette({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Command Palette"
+        aria-label={musicOnly ? "Search" : "Command Palette"}
         className="surface-card flex max-h-[88dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl shadow-overlay animate-fade-in sm:max-h-[72vh]"
       >
         {/* Top search bar */}
         <div
-          className="flex shrink-0 items-center gap-3 border-b px-4 py-3 border-line"
+          data-windows-search={musicOnly ? "" : undefined}
+          className={`flex shrink-0 items-center gap-3 px-4 py-3 ${emptyMusicSearch ? "" : "border-b border-line"}`}
         >
           <SearchIcon size={18} className="shrink-0 text-text-muted" />
           <input
             ref={inputRef}
             type="text"
             role="combobox"
-            aria-expanded="true"
+            aria-expanded={!emptyMusicSearch}
             aria-controls="command-palette-listbox"
             aria-activedescendant={activeItem ? `palette-opt-${activeItem.id}` : undefined}
             aria-autocomplete="list"
-            aria-label="Search songs, playlists, or commands"
-            placeholder="Search songs, playlists, or type a command…"
+            aria-label={searchLabel}
+            placeholder={musicOnly ? `${searchLabel}…` : "Search songs, playlists, or type a command…"}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -381,7 +340,7 @@ export function CommandPalette({
           <button
             type="button"
             className="icon-btn size-8 shrink-0 text-text-secondary hover:text-text-primary"
-            aria-label="Close Command Palette"
+            aria-label={musicOnly ? "Close search" : "Close Command Palette"}
             title="Close (Esc)"
             onClick={onClose}
           >
@@ -394,14 +353,17 @@ export function CommandPalette({
           id="command-palette-listbox"
           ref={listRef}
           role="listbox"
-          aria-label="Command palette results"
+          aria-label={musicOnly ? "Search results" : "Command palette results"}
+          hidden={emptyMusicSearch}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"
         >
-          {flatItems.length === 0 ? (
+          {emptyMusicSearch ? null : flatItems.length === 0 ? (
             <div className="px-4 py-10 text-center">
               <p className="text-sm font-medium text-text-primary">No results for “{query}”</p>
               <p className="mt-1 text-xs text-text-muted">
-                Try searching by song title, artist, album, playlist name, or command like “Play”, “Queue”, or “Settings”.
+                {musicOnly
+                  ? "Try a song title, artist, album, or playlist name."
+                  : "Try searching by song title, artist, album, playlist name, or command like “Play”, “Queue”, or “Settings”."}
               </p>
             </div>
           ) : (
@@ -545,7 +507,7 @@ export function CommandPalette({
         </div>
 
         {/* Footer hints */}
-        <div
+        {!musicOnly && <div
           className="hidden shrink-0 items-center justify-between border-t px-4 py-2 text-2xs text-text-muted sm:flex border-line"
           
         >
@@ -565,7 +527,7 @@ export function CommandPalette({
             </span>
           </div>
           <span>Local search & quick actions</span>
-        </div>
+        </div>}
       </div>
     </div>,
     document.body,

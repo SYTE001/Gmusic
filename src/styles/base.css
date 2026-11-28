@@ -169,6 +169,55 @@ body {
   outline-offset: 2px;
 }
 
+[data-windows-search] input {
+  border-bottom: 2px solid transparent;
+}
+
+[data-windows-search] input:focus-visible {
+  border-bottom-color: var(--text-secondary);
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  [data-windows-search] input:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+[data-windows-sidebar] {
+  background-color: transparent;
+  border-width: 0;
+}
+
+[data-windows-sidebar] :is(.border, .border-t) {
+  border-width: 0;
+}
+
+[data-windows-sidebar] :is(.nav-item, [role="listitem"] > a) {
+  min-height: 2.5rem;
+}
+
+[data-windows-sidebar] .nav-item > svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+}
+
+[data-windows-sidebar] [data-collapsed] nav .nav-item,
+[data-windows-sidebar] [data-collapsed] .nav-item[aria-label="Liked Songs"] {
+  width: 2.5rem;
+  align-self: center;
+}
+
+[data-windows-sidebar] [data-collapsed] .nav-item[aria-current="page"] {
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+[data-windows-sidebar] [data-collapsed] .nav-item[aria-current="page"]::before {
+  content: none;
+}
+
 ::selection {
   background: var(--accent-strong);
   color: var(--accent-contrast);

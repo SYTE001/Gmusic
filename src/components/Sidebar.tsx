@@ -76,6 +76,7 @@ export function SidebarContent({
   onExpand,
   onSearchActivate,
   onOpenSearch,
+  searchAccessory,
 }: {
   showSearch?: boolean;
   collapsed?: boolean;
@@ -85,6 +86,7 @@ export function SidebarContent({
   onSearchActivate?: () => void;
   /** Desktop: open the app's existing search surface (Command Palette). */
   onOpenSearch?: () => void;
+  searchAccessory?: ReactNode;
 }) {
   recordComponentRender("SidebarContent");
   const playlists = useLibraryStore((state) => state.playlists);
@@ -136,8 +138,22 @@ export function SidebarContent({
     : "nav-item relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary";
 
   return (
-    <div className="pb-2">
-      {showSearch && !collapsed && (
+    <div className="pb-2" data-collapsed={searchAccessory && collapsed ? "true" : undefined}>
+      {searchAccessory ? (
+        <div className={`flex gap-1.5 pb-3 pt-5 ${collapsed ? "flex-col items-center px-2" : "items-center px-3"}`}>
+          <button
+            type="button"
+            onClick={activateSearch}
+            className={`${searchRowClass} ${collapsed ? "w-10" : "flex-1"}`}
+            aria-label="Search"
+            title={collapsed ? "Search" : undefined}
+          >
+            <SearchIcon size={18} aria-hidden />
+            {!collapsed && <span>Search</span>}
+          </button>
+          {searchAccessory}
+        </div>
+      ) : showSearch && !collapsed && (
         <div className="px-3 pb-3 pt-1">
           <button
             type="button"
@@ -198,7 +214,7 @@ export function SidebarContent({
             </>
           )}
         </NavLink>
-        {(collapsed || !showSearch) && (
+        {!searchAccessory && (collapsed || !showSearch) && (
           <button
             type="button"
             onClick={activateSearch}

@@ -47,7 +47,7 @@ body[data-gm-appearance="soft-ambient"] {
 [data-gm-appearance="soft-ambient"] [aria-label="Now playing"][data-stage="album"] {
   background-color: transparent;
 }
-[data-gm-appearance="soft-ambient"] .gm-app-shell > div > aside:not([aria-label="Play queue"]),
+[data-gm-appearance="soft-ambient"] .gm-app-shell > div > aside:not([aria-label="Play queue"], [data-windows-sidebar]),
 [data-gm-appearance="soft-ambient"] [data-mini-player-mode] > .bg-surface {
   background-color: var(--gm-chrome);
 }

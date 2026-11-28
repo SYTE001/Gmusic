@@ -80,7 +80,7 @@ export function matchQueryAgainstFields(
 export const MAX_TRACK_RESULTS = 8;
 export const MAX_PLAYLIST_RESULTS = 5;
 
-export function searchTracks(tracks: Track[], query: string, limit = MAX_TRACK_RESULTS): Track[] {
+export function searchTracks(tracks: Track[], query: string, limit = MAX_TRACK_RESULTS, includeFilename = true): Track[] {
   const normalized = normalizeForSearch(query);
   if (!normalized) {
     return tracks.slice(0, limit);
@@ -91,7 +91,7 @@ export function searchTracks(tracks: Track[], query: string, limit = MAX_TRACK_R
     const match = matchQueryAgainstFields(normalized, track.title, [
       track.artist,
       track.album,
-      track.fileName,
+      ...(includeFilename ? [track.fileName] : []),
     ]);
     if (match) {
       matches.push({ item: track, tier: match.tier, score: match.score });
