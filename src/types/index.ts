@@ -74,6 +74,8 @@ export type Track = {
   fingerprint: string | null;
   /** True when title/artist came from the filename rather than tags. */
   metadataFromFilename: boolean;
+  /** The user has corrected this track's title or artist in the library. */
+  metadataEdited?: boolean;
   /** Broken status details if playback permanently failed. */
   broken?: BrokenInfo | null;
   /** Optional user-editable description or personal notes for this track. */

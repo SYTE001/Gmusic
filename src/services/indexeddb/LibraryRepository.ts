@@ -698,24 +698,34 @@ export class LibraryRepository {
   async putTrackWithFiles(
     track: Track,
     files: { artwork?: Blob; handle?: FileSystemFileHandle; audio?: Blob },
-  ): Promise<void> {
+    reconcile?: (current: Track) => Track,
+  ): Promise<Track> {
     if (await this.useSqlite()) {
-      await sqlitePutTrackWithFiles(track, {
-        artwork: files.artwork,
-        audio: track.desktopPath ? undefined : files.audio,
+      const next = await this.runSerialized(`track:${track.id}`, async () => {
+        const current = reconcile && await sqliteGetTrack(track.id);
+        const next = current && reconcile ? reconcile(current) : track;
+        await sqlitePutTrackWithFiles(next, {
+          artwork: files.artwork,
+          audio: next.desktopPath ? undefined : files.audio,
+        });
+        return next;
       });
       if (files.handle) {
         await withTransaction([STORES.handles], "readwrite", (tx) => {
           tx.objectStore(STORES.handles).put({ trackId: track.id, handle: files.handle! } satisfies HandleRecord);
         }).catch(() => undefined);
       }
-      return;
+      return next;
     }
-    await withTransaction([STORES.tracks, STORES.artwork, STORES.handles, STORES.audio], "readwrite", (tx) => {
+    return withTransaction([STORES.tracks, STORES.artwork, STORES.handles, STORES.audio], "readwrite", async (tx) => {
+      const store = tx.objectStore(STORES.tracks);
+      const current = reconcile && await requestToPromise(store.get(track.id) as IDBRequest<Track | undefined>);
+      const next = current && reconcile ? reconcile(current) : track;
       if (files.artwork) tx.objectStore(STORES.artwork).put({ trackId: track.id, blob: files.artwork } satisfies ArtworkRecord);
       if (files.handle) tx.objectStore(STORES.handles).put({ trackId: track.id, handle: files.handle } satisfies HandleRecord);
       if (files.audio) tx.objectStore(STORES.audio).put({ trackId: track.id, blob: files.audio } satisfies AudioRecord);
-      tx.objectStore(STORES.tracks).put(track);
+      store.put(next);
+      return next;
     });
   }
 

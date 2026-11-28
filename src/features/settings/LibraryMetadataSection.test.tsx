@@ -1,9 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { CommandPalette } from "../../components/CommandPalette";
+import { MiniPlayer } from "../../components/MiniPlayer";
+import { QueuePanel } from "../../components/QueuePanel";
 import { LibraryMetadataSection } from "./LibraryMetadataSection";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { useCloudStore } from "../../stores/cloudStore";
+import { usePlaybackStore } from "../../stores/playbackStore";
+import { useLyricsStore } from "../../stores/lyricsStore";
+import { LibraryPage } from "../library/LibraryPage";
+import { TrackActionsProvider } from "../library/useTrackActions";
+import { LikedPage } from "../liked/LikedPage";
+import { NowPlayingPage } from "../player/NowPlayingPage";
+import { PlaylistDetailPage } from "../playlists/PlaylistDetailPage";
+import { RecentPage } from "../recent/RecentPage";
 import { repository } from "../../services/indexeddb/LibraryRepository";
+import { resetDBConnection } from "../../services/indexeddb/db";
 import type { Track } from "../../types";
 
 const authState = vi.hoisted(() => ({
@@ -112,10 +125,20 @@ describe("LibraryMetadataSection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Edit metadata for Kali Uchis" }));
     fireEvent.change(screen.getByLabelText(/Track title/i), { target: { value: "Moonlight" } });
-    fireEvent.change(screen.getByLabelText("Track Artist"), { target: { value: "Kali Uchis" } });
+    fireEvent.change(screen.getByLabelText("Artist"), { target: { value: "Kali Uchis" } });
     expect(useLibraryStore.getState().tracks[0]).toMatchObject({ title: "Kali Uchis", artist: "Moonlight" });
-    fireEvent.click(screen.getByRole("button", { name: /save/i }));
-    await screen.findByText("Saved to this device.");
+    const previousLyrics = { ...useLyricsStore.getState() };
+    const resetLyrics = vi.spyOn(useLyricsStore.getState(), "resetForTrackChange");
+    useLyricsStore.setState({ trackId: track.id, status: "not-found" });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /save/i }));
+      await screen.findByText("Saved to this device.");
+      expect(resetLyrics).toHaveBeenCalledWith(track.id);
+      expect(useLyricsStore.getState()).toMatchObject({ trackId: track.id, status: "idle" });
+    } finally {
+      resetLyrics.mockRestore();
+      useLyricsStore.setState(previousLyrics);
+    }
     expect(useLibraryStore.getState().tracks[0]).toMatchObject({ title: "Moonlight", artist: "Kali Uchis" });
     expect(await repository.getTrack(track.id)).toMatchObject({
       ...track, title: "Moonlight", artist: "Kali Uchis", updatedAt: expect.any(Number),
@@ -161,17 +184,17 @@ describe("LibraryMetadataSection", () => {
     expect(screen.getByText(/No track titles match “nonexistent”/)).toBeTruthy();
   });
 
-  it("allows editing Track Title and Description, saving using stable ID", async () => {
+  it("persists title, artist and independent optional notes across a library restart", async () => {
     const track = makeTrack({ id: "stable-123", title: "Original Song", description: "Old Note", fileName: "original.mp3" });
     await repository.putTracks([track]);
     useLibraryStore.setState({ tracks: [track] });
 
-    render(<LibraryMetadataSection />);
+    await repository.putAudioBlob(track.id, new Blob(["original audio"], { type: track.mimeType }));
+    const view = render(<LibraryMetadataSection />);
 
     // Click Edit button
     const editBtn = screen.getByLabelText("Edit metadata for Original Song");
     fireEvent.click(editBtn);
-    expect(screen.queryByLabelText("Track Artist")).toBeNull();
 
     // Verify stable ID is displayed and filename is presented as read-only / untouched
     expect(screen.getByText("stable-123")).toBeTruthy();
@@ -180,14 +203,17 @@ describe("LibraryMetadataSection", () => {
 
     // Inputs are visible
     const titleInput = screen.getByLabelText(/Track Title/);
+    const artistInput = screen.getByLabelText("Artist");
     const descInput = screen.getByLabelText(/Description \/ Notes/);
 
     expect((titleInput as HTMLInputElement).value).toBe("Original Song");
+    expect((artistInput as HTMLInputElement).value).toBe("Queen");
     expect((descInput as HTMLTextAreaElement).value).toBe("Old Note");
 
     // Modify fields
-    fireEvent.change(titleInput, { target: { value: "New Masterpiece" } });
-    fireEvent.change(descInput, { target: { value: "Updated Notes for testing" } });
+    fireEvent.change(titleInput, { target: { value: "Édition spéciale" } });
+    fireEvent.change(artistInput, { target: { value: "Beyoncé" } });
+    fireEvent.change(descInput, { target: { value: "" } });
 
     // Submit
     const saveBtn = screen.getByRole("button", { name: "Save changes" });
@@ -198,15 +224,84 @@ describe("LibraryMetadataSection", () => {
     });
 
     // Verify stored track in IndexedDB and Zustand store
-    const stored = await repository.getTrack("stable-123");
-    expect(stored?.title).toBe("New Masterpiece");
-    expect(stored?.description).toBe("Updated Notes for testing");
-    // Original filename was never touched
-    expect(stored?.fileName).toBe("original.mp3");
+    const expected = { id: track.id, title: "Édition spéciale", artist: "Beyoncé", description: "", fileName: track.fileName };
+    expect(useLibraryStore.getState().tracks[0]).toMatchObject(expected);
 
-    const inStore = useLibraryStore.getState().tracks.find((t) => t.id === "stable-123");
-    expect(inStore?.title).toBe("New Masterpiece");
-    expect(inStore?.description).toBe("Updated Notes for testing");
+    view.unmount();
+    useLibraryStore.setState({ tracks: [] });
+    resetDBConnection();
+    await useLibraryStore.getState().init();
+    expect(useLibraryStore.getState().tracks[0]).toMatchObject({ ...expected, metadataEdited: true });
+    expect(await (await repository.getAudioBlob(track.id))?.text()).toBe("original audio");
+  });
+
+  it("updates all mounted track views from one save while playback continues", async () => {
+    const track = makeTrack({ id: "playing", lastPlayedAt: 1000, isLiked: true, description: undefined });
+    await repository.putTracks([track]);
+    useLibraryStore.setState({
+      status: "ready",
+      tracks: [track],
+      trackStats: {},
+      playlists: [{ id: "mix", name: "Mix", description: "", trackIds: [track.id], createdAt: 1, updatedAt: 1 }],
+    });
+    const before = usePlaybackStore.getState();
+    const playback = {
+      currentTrackId: track.id,
+      currentTimeMs: 30_000,
+      durationMs: track.durationMs,
+      isPlaying: true,
+      status: "ready" as const,
+      queueTrackIds: [track.id],
+      queueIndex: 0,
+    };
+    usePlaybackStore.setState(playback);
+    const noop = () => undefined;
+    const view = render(
+      <MemoryRouter initialEntries={["/playlists/mix"]}>
+        <div data-testid="library"><TrackActionsProvider><LibraryPage /></TrackActionsProvider></div>
+        <div data-testid="mini"><MiniPlayer onToggleQueue={noop} queueOpen /></div>
+        <div data-testid="now"><NowPlayingPage /></div>
+        <div data-testid="playlist">
+          <Routes><Route path="/playlists/:id" element={<PlaylistDetailPage />} /></Routes>
+        </div>
+        <div data-testid="queue"><QueuePanel open onClose={noop} /></div>
+        <div data-testid="recent"><RecentPage /></div>
+        <div data-testid="liked"><LikedPage /></div>
+        <CommandPalette open musicOnly onClose={noop} queueOpen onToggleQueue={noop} onOpenCreatePlaylist={noop} />
+        <LibraryMetadataSection />
+      </MemoryRouter>,
+    );
+
+    try {
+      const search = within(screen.getByRole("dialog", { name: "Search" }));
+      const searchInput = search.getByRole("combobox");
+      fireEvent.change(searchInput, { target: { value: track.artist } });
+      expect(search.getByText(track.title)).toBeTruthy();
+
+      fireEvent.click(screen.getByLabelText(`Edit metadata for ${track.title}`));
+      fireEvent.change(screen.getByLabelText(/Track Title/), { target: { value: "Version spéciale" } });
+      fireEvent.change(screen.getByLabelText("Artist"), { target: { value: "Beyoncé" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(useLibraryStore.getState().tracks[0]).toMatchObject({ title: "Version spéciale", artist: "Beyoncé" });
+      }, { timeout: 5000 });
+
+      for (const surface of ["library", "mini", "now", "playlist", "queue", "recent", "liked"]) {
+        const region = within(screen.getByTestId(surface));
+        expect(region.getAllByText("Version spéciale").length).toBeGreaterThan(0);
+        expect(region.getAllByText("Beyoncé").length).toBeGreaterThan(0);
+        expect(region.queryByText(track.title)).toBeNull();
+      }
+
+      expect(search.queryByText(track.title)).toBeNull();
+      fireEvent.change(searchInput, { target: { value: "beyonce" } });
+      expect(search.getByText("Version spéciale")).toBeTruthy();
+      expect(search.getByText(/^Beyoncé/)).toBeTruthy();
+      expect(usePlaybackStore.getState()).toMatchObject(playback);
+    } finally {
+      view.unmount();
+      usePlaybackStore.setState(before);
+    }
   });
 
   it("cancels editing without saving changes", () => {

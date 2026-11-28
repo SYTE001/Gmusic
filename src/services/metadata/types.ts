@@ -1,4 +1,11 @@
 /* eslint-disable no-control-regex */
+import type { Track } from "../../types";
+
+export function hasTrackMetadataEdits(track: Pick<Track, "metadataEdited" | "description">): boolean {
+  // Earlier versions always saved a description string, even for title-only edits.
+  return track.metadataEdited ?? typeof track.description === "string";
+}
+
 export type ParsedTags = {
   title?: string;
   artist?: string;

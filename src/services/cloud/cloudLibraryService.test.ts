@@ -427,6 +427,12 @@ describe("local merge (pull side)", () => {
     expect(merged[0]?.objectKey).toBeNull();
   });
 
+  it("applies a newer artist edit from cloud and preserves it on local reimport", () => {
+    const local = [makeTrack({ id: "t-1", artist: "Old artist", updatedAt: 100, metadataEdited: false })];
+    const cloud = [makeTrack({ id: "t-1", artist: "Björk", updatedAt: 200 })];
+    expect(mergeCloudIntoLocal(local, cloud)[0]).toMatchObject({ artist: "Björk", metadataEdited: true });
+  });
+
   it("keeps the higher play count and the later play date", () => {
     const local = [makeTrack({ id: "t-1", playCount: 4, lastPlayedAt: 500, cloudStatus: "ready", lastSyncedAt: 1000 })];
     const cloud = [

@@ -389,13 +389,13 @@ fn upsert_track_tx(tx: &Transaction<'_>, track: &TrackDto) -> Result<(), String>
             file_name, file_size, mime_type, added_at, last_played_at, play_count,
             is_liked, availability, access_mode, fingerprint, metadata_from_filename,
             broken_json, description, updated_at, desktop_path, object_key,
-            artwork_object_key, storage_provider, cloud_status, last_synced_at
+            artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7,
             ?8, ?9, ?10, ?11, ?12, ?13,
             ?14, ?15, ?16, ?17, ?18,
             ?19, ?20, ?21, ?22, ?23,
-            ?24, ?25, ?26, ?27
+            ?24, ?25, ?26, ?27, ?28
         )
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
@@ -423,7 +423,8 @@ fn upsert_track_tx(tx: &Transaction<'_>, track: &TrackDto) -> Result<(), String>
             artwork_object_key = excluded.artwork_object_key,
             storage_provider = excluded.storage_provider,
             cloud_status = excluded.cloud_status,
-            last_synced_at = excluded.last_synced_at
+            last_synced_at = excluded.last_synced_at,
+            metadata_edited = excluded.metadata_edited
         "#,
         )
         .map_err(|e| format!("Failed to prepare track upsert: {e}"))?;
@@ -460,6 +461,7 @@ fn upsert_track_tx(tx: &Transaction<'_>, track: &TrackDto) -> Result<(), String>
             track.storage_provider,
             track.cloud_status,
             track.last_synced_at,
+            track.metadata_edited,
         ])
         .map_err(|e| format!("Failed to upsert track {}: {e}", track.id))?;
     Ok(())
@@ -498,6 +500,7 @@ fn row_to_track(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrackDto> {
         storage_provider: row.get(24)?,
         cloud_status: row.get(25)?,
         last_synced_at: row.get(26)?,
+        metadata_edited: row.get(27)?,
     })
 }
 
@@ -510,7 +513,7 @@ pub fn list_tracks(conn: &Connection) -> Result<Vec<TrackDto>, String> {
                 file_name, file_size, mime_type, added_at, last_played_at, play_count,
                 is_liked, availability, access_mode, fingerprint, metadata_from_filename,
                 broken_json, description, updated_at, desktop_path, object_key,
-                artwork_object_key, storage_provider, cloud_status, last_synced_at
+                artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited
             FROM tracks
             ORDER BY rowid ASC
             "#,
@@ -537,7 +540,7 @@ pub fn get_track(conn: &Connection, id: &str) -> Result<Option<TrackDto>, String
             file_name, file_size, mime_type, added_at, last_played_at, play_count,
             is_liked, availability, access_mode, fingerprint, metadata_from_filename,
             broken_json, description, updated_at, desktop_path, object_key,
-            artwork_object_key, storage_provider, cloud_status, last_synced_at
+            artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited
         FROM tracks
         WHERE id = ?1
         "#,

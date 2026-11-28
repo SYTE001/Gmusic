@@ -50,11 +50,18 @@ vi.mock("../indexeddb/LibraryRepository", () => ({
   repository: {
     putTracks: (...args: unknown[]) => putTracks(...(args as [Track[]])),
     // Mirrors the real all-or-nothing write: files first, the track only if they succeeded.
-    putTrackWithFiles: async (track: Track, files: { artwork?: Blob; handle?: FileSystemFileHandle; audio?: Blob }) => {
+    putTrackWithFiles: async (
+      track: Track,
+      files: { artwork?: Blob; handle?: FileSystemFileHandle; audio?: Blob },
+      reconcile?: (current: Track) => Track,
+    ) => {
+      const current = libraryMap.get(track.id);
+      const next = current && reconcile ? reconcile(current) : track;
       if (files.artwork) await putArtwork(track.id, files.artwork);
       if (files.handle) await putHandle(track.id, files.handle);
       if (files.audio) await putAudioBlob(track.id, files.audio);
-      await putTracks([track]);
+      await putTracks([next]);
+      return next;
     },
     putArtwork: (...args: unknown[]) => putArtwork(...(args as [string, Blob])),
     putHandle: (...args: unknown[]) => putHandle(...(args as [string, FileSystemFileHandle])),
@@ -125,17 +132,26 @@ describe("Windows import metadata", () => {
     expect(result.newTracks).toMatchObject([{ title, artist }]);
   });
 
-  it("keeps existing metadata when the same desktop audio is imported again", async () => {
+  it.each([
+    ["legacy", undefined],
+    ["unmodified", false],
+  ])("reconciles embedded tags with a %s desktop row", async (_kind, metadataEdited) => {
     const { parseAudioTags } = await import("../metadata");
     const item = { kind: "desktop-file" as const, path: "C:/Music/track.mp3", name: "track.mp3", size: 1, mimeType: "audio/mpeg" };
     vi.mocked(parseAudioTags).mockResolvedValueOnce({ artist: "Original Artist", album: "Album" });
     const imported = await importAudioItems([item], { existingTracks: [], storeCopies: true });
-    const edited = { ...imported.newTracks![0], title: "My title", artist: "My Artist", isLiked: true };
+    const edited = { ...imported.newTracks![0], title: "My title", artist: "My Artist", isLiked: true, metadataEdited };
+    libraryMap.set(edited.id, edited);
     expect(edited.metadataFromFilename).toBe(true);
     vi.mocked(parseAudioTags).mockResolvedValueOnce({ title: "Original", artist: "Original Artist", album: "Album" });
     const result = await importAudioItems([item], { existingTracks: [edited], storeCopies: true });
-    expect(result.duplicatesSkipped).toBe(1);
-    expect(result.updatedTracks).toEqual([]);
+    if (metadataEdited === undefined) {
+      expect(result.duplicatesSkipped).toBe(1);
+      expect(result.updatedTracks).toEqual([]);
+      expect(libraryMap.get(edited.id)).toEqual(edited);
+    } else {
+      expect(result.updatedTracks).toMatchObject([{ id: edited.id, title: "Original", artist: "Original Artist", isLiked: true }]);
+    }
   });
 });
 
@@ -155,6 +171,58 @@ describe("importAudioItems intelligent re-import & duplicate reconciliation", ()
     const outcome = await run([audioFile("first.mp3", "audio-content-one")]);
     expect(outcome.added).toBe(1);
     expect(outcome.duplicatesSkipped).toBe(0);
+  });
+
+  it("keeps embedded Unicode identity even when the filename suggests reversed fields", async () => {
+    const { parseAudioTags } = await import("../metadata");
+    vi.mocked(parseAudioTags).mockResolvedValueOnce({ title: "Café and Crème", artist: "Beyoncé" });
+    const outcome = await run([audioFile("Café and Crème - Beyoncé.mp3", "tagged-unicode-audio")]);
+    expect(outcome.newTracks?.[0]).toMatchObject({ title: "Café and Crème", artist: "Beyoncé" });
+  });
+
+  it("uses a partial tag to identify filename order and leaves ambiguous stems intact", async () => {
+    const { parseAudioTags } = await import("../metadata");
+    vi.mocked(parseAudioTags)
+      .mockResolvedValueOnce({ artist: "Beyoncé" })
+      .mockResolvedValueOnce({});
+    const outcome = await run([
+      audioFile("Désir — Beyoncé.mp3", "partial-tag-identity"),
+      audioFile("Azul - Verde - Gris.mp3", "ambiguous-filename"),
+    ]);
+    expect(outcome.newTracks?.[0]).toMatchObject({ title: "Désir", artist: "Beyoncé" });
+    expect(outcome.newTracks?.[1]).toMatchObject({ title: "Azul - Verde - Gris", artist: "Unknown Artist" });
+  });
+
+  it("keeps legacy edited metadata on reimport even with empty notes", async () => {
+    const { parseAudioTags } = await import("../metadata");
+    vi.mocked(parseAudioTags).mockResolvedValueOnce({});
+    const file = audioFile("song.mp3", "legacy-edited-track");
+    const first = await run([file]);
+    const track = first.newTracks![0];
+    libraryMap.set(track.id, { ...track, title: "Édition personnelle", description: "", metadataEdited: undefined });
+
+    vi.mocked(parseAudioTags).mockResolvedValueOnce({ title: "Embedded", artist: "Embedded artist", album: "New album" });
+    const second = await run([file]);
+    expect(second.updatedTracks?.[0]).toMatchObject({ id: track.id, title: "Édition personnelle", description: "", album: "New album" });
+  });
+
+  it("keeps an artist edit made after reimport starts and still relinks the source", async () => {
+    const { parseAudioTags } = await import("../metadata");
+    vi.mocked(parseAudioTags).mockResolvedValueOnce({ title: "Original", artist: "Original artist" });
+    const file = audioFile("song.mp3", "edited-during-reimport");
+    const first = await run([file]);
+    const track = first.newTracks![0];
+    libraryMap.set(track.id, { ...track, availability: "missing" });
+
+    vi.mocked(parseAudioTags).mockImplementationOnce(async () => {
+      libraryMap.set(track.id, { ...track, availability: "missing", artist: "", metadataEdited: true });
+      return { title: "New embedded title", artist: "New embedded artist" };
+    });
+    const result = await run([file]);
+    expect(result.updatedTracks?.[0]).toMatchObject({
+      id: track.id, title: track.title, artist: "", availability: "available", metadataEdited: true,
+    });
+    expect(libraryMap.get(track.id)).toEqual(result.updatedTracks?.[0]);
   });
 
   // Case 1: Importing exact same audio twice -> no duplicate
@@ -486,6 +554,7 @@ describe("importAudioItems intelligent re-import & duplicate reconciliation", ()
   });
 
   it("normalizes noisy filename metadata on import while preserving original fileName", async () => {
+    libraryMap.set("known-billie", { ...makeIndexedTrack("known-billie", "billie-fixture"), artist: "Billie Eilish" });
     const outcome = await run([
       audioFile("Billie Eilish - Ocean Eyes (Dance Performance Video).mp3", "video-track-bytes"),
     ]);

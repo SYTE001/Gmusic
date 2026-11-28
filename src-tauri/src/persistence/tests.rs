@@ -37,6 +37,7 @@ fn make_track(id: &str, title: &str) -> TrackDto {
         access_mode: "desktop-path".into(),
         fingerprint: Some(format!("fp-{id}")),
         metadata_from_filename: false,
+        metadata_edited: None,
         broken: None,
         description: Some("Classic track".into()),
         updated_at: Some(2500),
@@ -50,7 +51,7 @@ fn make_track(id: &str, title: &str) -> TrackDto {
 }
 
 #[test]
-fn fresh_database_initialization_sets_pragmas_and_schema_v1() {
+fn fresh_database_initialization_sets_pragmas_and_schema_version() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("gmusic.sqlite3");
     let mut conn = open_and_initialize_db(&db_path).unwrap();
@@ -63,9 +64,36 @@ fn fresh_database_initialization_sets_pragmas_and_schema_v1() {
 
     let status = get_status(&mut conn).unwrap();
     assert_eq!(status.authority, "indexeddb");
-    assert_eq!(status.schema_version, 1);
+    assert_eq!(status.schema_version, CURRENT_SCHEMA_VERSION);
     assert!(status.integrity_ok);
     assert_eq!(status.track_count, 0);
+}
+
+#[test]
+fn edited_identity_survives_v1_upgrade_and_database_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("legacy.sqlite3");
+    let mut legacy = Connection::open(&db_path).unwrap();
+    apply_migrations_up_to(&mut legacy, 1, &[]).unwrap();
+    legacy.execute(
+        "INSERT INTO tracks (id, title, artist, file_name, added_at, availability, access_mode, description)
+         VALUES ('stable', 'Old title', 'Old artist', 'original.flac', 1, 'available', 'desktop-path', '')",
+        [],
+    ).unwrap();
+    drop(legacy);
+
+    let mut conn = open_and_initialize_db(&db_path).unwrap();
+    let mut track = get_track(&conn, "stable").unwrap().unwrap();
+    assert_eq!(track.metadata_edited, None);
+    assert_eq!(track.description.as_deref(), Some(""));
+    track.title = "Édition spéciale".into();
+    track.artist = "Beyoncé".into();
+    track.metadata_edited = Some(true);
+    put_tracks(&mut conn, std::slice::from_ref(&track)).unwrap();
+    drop(conn);
+
+    let reopened = open_and_initialize_db(&db_path).unwrap();
+    assert_eq!(get_track(&reopened, "stable").unwrap().unwrap(), track);
 }
 
 #[test]
@@ -92,10 +120,8 @@ fn newer_schema_refusal_preserves_the_database_unchanged() {
 
 #[test]
 fn schema_upgrade_and_transactional_rollback_on_failure() {
-    let dir = tempfile::tempdir().unwrap();
-    let db_path = dir.path().join("upgrade.sqlite3");
-    let mut conn = open_and_initialize_db(&db_path).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 1);
+    let mut conn = Connection::open_in_memory().unwrap();
+    assert_eq!(apply_migrations_up_to(&mut conn, 1, &[]).unwrap(), 1);
 
     // Attempt a v2 upgrade that fails halfway -> must roll back table creation and keep user_version = 1
     let bad_steps = [(

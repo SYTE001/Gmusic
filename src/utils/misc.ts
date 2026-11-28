@@ -68,18 +68,6 @@ export function deriveTitleFromFileName(fileName: string): { title: string; trac
   return { title: withoutExt, trackNumber: null };
 }
 
-/** "Artist - Title" split used when tags are missing. */
-export function deriveArtistTitleFromFileName(
-  fileName: string,
-): { artist: string; title: string; trackNumber: number | null } {
-  const { title: base, trackNumber } = deriveTitleFromFileName(fileName);
-  const split = base.match(/^(.+?)\s+[-–—]\s+(.+)$/);
-  if (split) {
-    return { artist: split[1].trim(), title: split[2].trim(), trackNumber };
-  }
-  return { artist: "", title: base, trackNumber };
-}
-
 export function debounce<A extends unknown[]>(fn: (...args: A) => void, waitMs: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const wrapped = (...args: A) => {

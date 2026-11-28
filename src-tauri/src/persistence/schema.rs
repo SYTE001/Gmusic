@@ -1,6 +1,8 @@
 use rusqlite::Connection;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 1;
+pub const CURRENT_SCHEMA_VERSION: i32 = 2;
+
+const MIGRATION_V2_SQL: &str = "ALTER TABLE tracks ADD COLUMN metadata_edited INTEGER;";
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS tracks (
@@ -130,7 +132,7 @@ pub fn read_user_version(conn: &Connection) -> Result<i32, String> {
 }
 
 pub fn apply_migrations(conn: &mut Connection) -> Result<i32, String> {
-    apply_migrations_up_to(conn, CURRENT_SCHEMA_VERSION, &[])
+    apply_migrations_up_to(conn, CURRENT_SCHEMA_VERSION, &[(2, MIGRATION_V2_SQL)])
 }
 
 pub fn apply_migrations_up_to(
