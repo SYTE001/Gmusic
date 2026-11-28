@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { LocalLibraryCard, SidebarContent, focusVisibleSearch } from "./Sidebar";
 import { CloudBadge, MobileTopBar, OfflineBadge } from "./TopBar";
@@ -6,6 +6,7 @@ import { MiniPlayer } from "./MiniPlayer";
 import { QueuePanel } from "./QueuePanel";
 import { CommandPalette } from "./CommandPalette";
 import { isTauriRuntime } from "../services/platform/desktop";
+import { useDesktopAppearanceStore } from "../stores/desktopAppearanceStore";
 import { CreatePlaylistModal } from "../features/playlists/CreatePlaylistModal";
 import { usePlaybackStore } from "../stores/playbackStore";
 import { useLibraryStore } from "../stores/libraryStore";
@@ -33,12 +34,19 @@ const SIDEBAR_COLLAPSED_KEY = "lm-sidebar-collapsed";
  */
 export function AppShell() {
   recordComponentRender("AppShell");
+  const windowsDesktop = useDesktopAppearanceStore((state) => state.supported) && isTauriRuntime();
   const [queueOpen, setQueueOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const toggleQueue = useCallback(() => setQueueOpen((open) => !open), []);
+  const openCreatePlaylist = useCallback(() => setCreatingPlaylist(true), []);
+  const commandControls = useMemo(
+    () => windowsDesktop ? { queueOpen, onToggleQueue: toggleQueue, onOpenCreatePlaylist: openCreatePlaylist } : null,
+    [windowsDesktop, queueOpen, toggleQueue, openCreatePlaylist],
+  );
 
   // Escape closes the mobile navigation drawer. Menus inside the drawer stop
   // propagation on their own Escape handling, so only the drawer closes here.
@@ -63,7 +71,7 @@ export function AppShell() {
   // outlet; persistent chrome and playback controls keep their render work.
 
   useGlobalKeyboardShortcuts(
-    () => setQueueOpen((open) => !open),
+    toggleQueue,
     () => setPaletteOpen((open) => !open),
     paletteOpen,
   );
@@ -79,11 +87,12 @@ export function AppShell() {
       <div className="flex min-h-0 flex-1">
         {/* Desktop sidebar (collapsible to an icon rail) */}
         <aside
+          data-windows-sidebar={windowsDesktop ? "" : undefined}
           className={`hidden min-h-0 shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-surface transition-[width] duration-200 ease-out min-[900px]:block ${
             sidebarCollapsed ? "w-[76px]" : "w-54"
           }`}
         >
-          {sidebarCollapsed ? (
+          {!windowsDesktop && (sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-1.5 pb-3 pt-5">
               <Link to="/" className="flex py-0.5" aria-label={`${APP_NAME} home`}>
                 <BrandLogo variant="mark" className="h-8" />
@@ -113,11 +122,23 @@ export function AppShell() {
                 <DoubleChevronLeftIcon size={16} />
               </button>
             </div>
-          )}
+          ))}
           <SidebarContent
             collapsed={sidebarCollapsed}
             onExpand={() => applySidebarCollapsed(false)}
             onOpenSearch={() => setPaletteOpen(true)}
+            searchAccessory={windowsDesktop && (
+              <button
+                type="button"
+                className="icon-btn size-9 shrink-0"
+                aria-expanded={!sidebarCollapsed}
+                aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                onClick={() => applySidebarCollapsed(!sidebarCollapsed)}
+              >
+                {sidebarCollapsed ? <DoubleChevronRightIcon size={18} /> : <DoubleChevronLeftIcon size={18} />}
+              </button>
+            )}
           />
           {!sidebarCollapsed && (
             <div className="mt-auto border-t border-line pt-2">
@@ -137,7 +158,7 @@ export function AppShell() {
           <main id="main-content" className="min-h-0 flex-1 overflow-y-auto" tabIndex={-1}>
             <div className="mx-auto w-full max-w-[1400px] px-4 pb-8 pt-5 md:px-8 md:pt-7 lg:pb-10">
               <TrackActionsProvider>
-                <Outlet />
+                <Outlet context={commandControls} />
               </TrackActionsProvider>
             </div>
           </main>
@@ -203,10 +224,11 @@ export function AppShell() {
 
       <CommandPalette
         open={paletteOpen}
+        musicOnly={windowsDesktop}
         onClose={() => setPaletteOpen(false)}
         queueOpen={queueOpen}
-        onToggleQueue={() => setQueueOpen((open) => !open)}
-        onOpenCreatePlaylist={() => setCreatingPlaylist(true)}
+        onToggleQueue={toggleQueue}
+        onOpenCreatePlaylist={openCreatePlaylist}
       />
 
       <CreatePlaylistModal open={creatingPlaylist} onClose={() => setCreatingPlaylist(false)} />

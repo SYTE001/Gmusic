@@ -8,7 +8,13 @@ import { PlaylistDetailPage } from "../features/playlists/PlaylistDetailPage";
 import { useLibraryStore } from "../stores/libraryStore";
 import { bindPlaybackHelpers, usePlaybackStore } from "../stores/playbackStore";
 import { repository } from "../services/indexeddb/LibraryRepository";
+import { SettingsPage } from "../features/settings/SettingsPage";
+import { useDesktopAppearanceStore } from "../stores/desktopAppearanceStore";
 import type { Playlist, Track } from "../types";
+
+vi.mock("../features/settings/LibraryMetadataSection", () => ({
+  LibraryMetadataSection: () => null,
+}));
 
 function createTestTrack(overrides: Partial<Track> = {}): Track {
   return {
@@ -103,21 +109,66 @@ describe("CommandPalette integration in AppShell", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
+    useDesktopAppearanceStore.setState({ supported: false });
+    localStorage.removeItem("lm-sidebar-collapsed");
   });
 
-  function renderShell() {
+  function renderShell(path = "/") {
     return render(
-      <MemoryRouter initialEntries={["/"]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<HomePage />} />
             <Route path="library" element={<LibraryPage />} />
             <Route path="playlist/:id" element={<PlaylistDetailPage />} />
+            <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Routes>
       </MemoryRouter>,
     );
   }
+
+  it("keeps Windows search empty until typing and matches only music metadata", () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    useDesktopAppearanceStore.setState({ supported: true });
+    renderShell();
+    const sidebar = document.querySelector<HTMLElement>("[data-windows-sidebar]")!;
+    const searchTrigger = within(sidebar).getByRole("button", { name: "Search" });
+    expect(sidebar.querySelector("button")).toBe(searchTrigger);
+    expect(within(sidebar).queryByRole("link", { name: /gmusic home/i })).toBeNull();
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Collapse sidebar" }));
+    expect(sidebar.querySelector("button")).toBe(searchTrigger);
+    expect(within(sidebar).getByRole("button", { name: "Expand sidebar" })).toBeTruthy();
+    searchTrigger.focus();
+    fireEvent.keyDown(searchTrigger, { key: "k", ctrlKey: true });
+    const dialog = within(screen.getByRole("dialog", { name: "Search" }));
+    const input = dialog.getByRole("combobox");
+    expect(document.activeElement).toBe(input);
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(input.getAttribute("placeholder")).toContain("artists, albums");
+    expect(dialog.queryByRole("listbox")).toBeNull();
+    for (const query of ["Aurora", "Solaris", "Northern Skies", "Night Drive"]) {
+      fireEvent.change(input, { target: { value: query } });
+      expect(dialog.getAllByRole("option")).toHaveLength(1);
+    }
+    for (const query of ["play", ".flac"]) {
+      fireEvent.change(input, { target: { value: query } });
+      expect(dialog.queryByRole("option")).toBeNull();
+    }
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(document.activeElement).toBe(searchTrigger);
+  });
+
+  it("moves Windows command controls and references to Settings", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    useDesktopAppearanceStore.setState({ supported: true });
+    renderShell("/settings");
+    const section = within(screen.getByRole("region", { name: "Keyboard Shortcuts & Commands" }));
+    expect(section.getByText("Ctrl+K or /")).toBeTruthy();
+    fireEvent.click(section.getByRole("button", { name: "Run Create Playlist" }));
+    expect(await screen.findByRole("dialog", { name: "New playlist" })).toBeTruthy();
+  });
 
   it("opens on Ctrl+K and Meta+K, focuses the input, and restores focus to trigger on Escape", () => {
     renderShell();
