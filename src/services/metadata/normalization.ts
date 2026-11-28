@@ -1,5 +1,6 @@
 import type { Track } from "../../types";
 import { normalizeForSearch } from "../../utils/misc";
+import { isTauriRuntime } from "../platform/desktop";
 
 /**
  * Matching normalization that unifies diacritics, smart quotes/apostrophes,
@@ -440,8 +441,9 @@ export function normalizeTrackMetadata(
   track: Pick<Track, "title" | "artist" | "album" | "durationMs" | "fileName">,
   context?: { libraryTracks?: Track[] },
 ): NormalizedIdentity {
+  const useStoredOrder = isTauriRuntime();
   const knownArtists = new Set<string>();
-  if (context?.libraryTracks) {
+  if (!useStoredOrder && context?.libraryTracks) {
     for (const t of context.libraryTracks) {
       if (t.artist && t.artist.trim()) {
         knownArtists.add(normalizeForSearch(t.artist));
@@ -449,7 +451,7 @@ export function normalizeTrackMetadata(
     }
   }
 
-  const cacheKey = `${track.fileName}:${track.title}:${track.artist}:${track.album}:${track.durationMs ?? 0}:${knownArtists.size}`;
+  const cacheKey = `${useStoredOrder}:${track.fileName}:${track.title}:${track.artist}:${track.album}:${track.durationMs ?? 0}:${knownArtists.size}`;
   const cached = normalizedMetadataCache.get(cacheKey);
   if (cached) return cached;
 
@@ -466,7 +468,7 @@ export function normalizeTrackMetadata(
   const isSuspect = isSuspectChannelOrNoise(detectedArtist);
 
   // If artist tag is missing or suspect, attempt extraction from title or filename
-  if (!detectedArtist || isSuspect) {
+  if (!useStoredOrder && (!detectedArtist || isSuspect)) {
     const candidateSource = DELIMITER_REGEX.test(detectedTitle)
       ? detectedTitle
       : DELIMITER_REGEX.test(rawFileName)
@@ -483,7 +485,7 @@ export function normalizeTrackMetadata(
         isFlipped = extracted.isFlipped;
       }
     }
-  } else if (DELIMITER_REGEX.test(detectedTitle)) {
+  } else if (!useStoredOrder && DELIMITER_REGEX.test(detectedTitle)) {
     // Artist tag is present and valid, but title itself contains "Artist - Title" delimiter
     const extracted = extractArtistAndTitle(detectedTitle, {
       knownArtists,
@@ -505,7 +507,7 @@ export function normalizeTrackMetadata(
       }
       isFlipped = extracted.isFlipped;
     }
-  } else {
+  } else if (!useStoredOrder) {
     // Both artist and title are present without delimiter in title.
     // Check if detectedTitle and detectedArtist are reversed:
     // e.g. Title is "Ellie Goulding dan Juice WRLD" and Artist is "Hate Me"
@@ -554,7 +556,7 @@ export function normalizeTrackMetadata(
   let canonicalArtist = cleanArtistRes.cleaned || rawArtist;
 
   // If canonical artist is suspect or equal to "topic", fallback to candidate extraction
-  if (isSuspectChannelOrNoise(canonicalArtist) || canonicalArtist.toLowerCase() === "topic") {
+  if (!useStoredOrder && (isSuspectChannelOrNoise(canonicalArtist) || canonicalArtist.toLowerCase() === "topic")) {
     if (DELIMITER_REGEX.test(rawTitle)) {
       const extracted = extractArtistAndTitle(rawTitle, { knownArtists });
       if (extracted.artist && !isSuspectChannelOrNoise(extracted.artist)) {
@@ -642,7 +644,7 @@ export function normalizeTrackMetadata(
   }
 
   // Swapped order as last fallback (only when artist and title differ meaningfully):
-  if (canonicalArtist && canonicalTitle && normalizeForMatching(canonicalArtist) !== normalizeForMatching(canonicalTitle)) {
+  if (!useStoredOrder && canonicalArtist && canonicalTitle && normalizeForMatching(canonicalArtist) !== normalizeForMatching(canonicalTitle)) {
     pushAlternate({
       trackName: canonicalArtist,
       artistName: canonicalTitle,

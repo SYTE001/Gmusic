@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { LibraryMetadataSection } from "./LibraryMetadataSection";
 import { useLibraryStore } from "../../stores/libraryStore";
@@ -9,6 +9,11 @@ import type { Track } from "../../types";
 const authState = vi.hoisted(() => ({
   status: "anonymous" as "anonymous" | "authenticated",
   user: null as unknown,
+}));
+
+vi.mock("../../services/platform/persistence", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../services/platform/persistence")>(),
+  getDesktopPersistenceStatus: async () => null,
 }));
 
 vi.mock("../../services/cloud/cloudAuthService", () => ({
@@ -77,6 +82,8 @@ function makeTrack(overrides: Partial<Track> = {}): Track {
 }
 
 describe("LibraryMetadataSection", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(async () => {
     vi.clearAllMocks();
     authState.status = "anonymous";
@@ -92,6 +99,28 @@ describe("LibraryMetadataSection", () => {
     render(<LibraryMetadataSection />);
     expect(screen.getByRole("region", { name: "Library Metadata" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Library Metadata" })).toBeTruthy();
+  });
+
+  it("repairs a Windows track in place only after Save", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    const track = makeTrack({ title: "Kali Uchis", artist: "Moonlight", isLiked: true, playCount: 7, lastPlayedAt: 42 });
+    const playlist = { id: "p1", name: "Favorites", description: "", trackIds: [track.id], createdAt: 1, updatedAt: 1 };
+    await repository.putTracks([track]);
+    await repository.putPlaylist(playlist);
+    useLibraryStore.setState({ tracks: [track], playlists: [playlist] });
+    render(<LibraryMetadataSection />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit metadata for Kali Uchis" }));
+    fireEvent.change(screen.getByLabelText(/Track title/i), { target: { value: "Moonlight" } });
+    fireEvent.change(screen.getByLabelText("Track Artist"), { target: { value: "Kali Uchis" } });
+    expect(useLibraryStore.getState().tracks[0]).toMatchObject({ title: "Kali Uchis", artist: "Moonlight" });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await screen.findByText("Saved to this device.");
+    expect(useLibraryStore.getState().tracks[0]).toMatchObject({ title: "Moonlight", artist: "Kali Uchis" });
+    expect(await repository.getTrack(track.id)).toMatchObject({
+      ...track, title: "Moonlight", artist: "Kali Uchis", updatedAt: expect.any(Number),
+    });
+    expect(await repository.listPlaylists()).toEqual([playlist]);
   });
 
   it("handles empty library state gracefully", () => {
@@ -142,6 +171,7 @@ describe("LibraryMetadataSection", () => {
     // Click Edit button
     const editBtn = screen.getByLabelText("Edit metadata for Original Song");
     fireEvent.click(editBtn);
+    expect(screen.queryByLabelText("Track Artist")).toBeNull();
 
     // Verify stable ID is displayed and filename is presented as read-only / untouched
     expect(screen.getByText("stable-123")).toBeTruthy();

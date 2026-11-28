@@ -4,6 +4,7 @@ import { useCloudStore } from "../../stores/cloudStore";
 import { repository, type PendingMetadataSync } from "../../services/indexeddb/LibraryRepository";
 import { retryPendingMetadataSync } from "../../services/cloud/cloudMetadataSyncService";
 import { toast } from "../../stores/toastStore";
+import { isTauriRuntime } from "../../services/platform/desktop";
 import type { Track } from "../../types";
 import {
   CheckIcon,
@@ -32,6 +33,7 @@ type SaveFeedback = {
  *   and retains local edits + queues for retry on sync failure.
  */
 export function LibraryMetadataSection() {
+  const desktop = isTauriRuntime();
   const tracks = useLibraryStore((state) => state.tracks);
   const updateTrackMetadata = useLibraryStore((state) => state.updateTrackMetadata);
   const cloud = useCloudStore();
@@ -39,6 +41,7 @@ export function LibraryMetadataSection() {
   const [searchQuery, setSearchQuery] = useState("");
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
+  const [draftArtist, setDraftArtist] = useState("");
   const [draftDescription, setDraftDescription] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<SaveFeedback | null>(null);
@@ -72,6 +75,7 @@ export function LibraryMetadataSection() {
   const startEditing = (track: Track) => {
     setEditingTrackId(track.id);
     setDraftTitle(track.title);
+    setDraftArtist(track.artist);
     setDraftDescription(track.description ?? "");
     setSaveFeedback(null);
   };
@@ -79,6 +83,7 @@ export function LibraryMetadataSection() {
   const cancelEditing = () => {
     setEditingTrackId(null);
     setDraftTitle("");
+    setDraftArtist("");
     setDraftDescription("");
     setSaveFeedback(null);
   };
@@ -97,6 +102,7 @@ export function LibraryMetadataSection() {
       const result = await updateTrackMetadata(track.id, {
         title: trimmedTitle,
         description: draftDescription.trim(),
+        ...(desktop && draftArtist.trim() !== track.artist ? { artist: draftArtist.trim() } : {}),
       });
 
       await refreshPendingQueue();
@@ -170,7 +176,7 @@ export function LibraryMetadataSection() {
         Library Metadata
       </h2>
       <p className="px-1 mb-3 text-sm text-text-secondary">
-        Edit track titles and custom descriptions. Edits are saved locally in IndexedDB first, then synced with
+        {desktop ? "Edit track titles, artists, and custom descriptions." : "Edit track titles and custom descriptions."} Edits are saved locally in IndexedDB first, then synced with
         your cloud account when connected. The original audio files and their embedded tags are never modified.
       </p>
 
@@ -357,6 +363,25 @@ export function LibraryMetadataSection() {
                             required
                           />
                         </div>
+
+                        {desktop && (
+                          <div>
+                            <label
+                              htmlFor={`metadata-artist-${track.id}`}
+                              className="block text-xs font-medium text-text-secondary"
+                            >
+                              Track Artist
+                            </label>
+                            <input
+                              id={`metadata-artist-${track.id}`}
+                              type="text"
+                              value={draftArtist}
+                              onChange={(event) => setDraftArtist(event.target.value)}
+                              disabled={isSaving}
+                              className="mt-1 w-full rounded-lg border bg-surface px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-accent border-line-strong"
+                            />
+                          </div>
+                        )}
 
                         {/* Description textarea */}
                         <div>

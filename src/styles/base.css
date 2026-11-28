@@ -169,18 +169,41 @@ body {
   outline-offset: 2px;
 }
 
-[data-windows-search] input {
-  border-bottom: 2px solid transparent;
+[data-windows-search-dialog] {
+  gap: 4px;
+}
+
+[data-windows-search] {
+  --gm-search-fill: color-mix(in srgb, var(--gm-wash, var(--bg)) 72%, var(--bg));
+  background-color: color-mix(in srgb, var(--text-primary) 7%, var(--gm-search-fill));
+  border-radius: 999px;
+}
+
+[data-windows-search]:has(input:focus-visible) {
+  background-color: color-mix(in srgb, var(--text-primary) 10%, var(--gm-search-fill));
+}
+
+[data-windows-search]:has(input:focus-visible) > svg {
+  color: var(--text-primary);
+}
+
+[data-windows-search-dialog] [role="listbox"] {
+  background-color: var(--gm-overlay, var(--surface));
+  border-radius: var(--radius-surface);
 }
 
 [data-windows-search] input:focus-visible {
-  border-bottom-color: var(--text-secondary);
   outline: none;
 }
 
+[data-windows-search] input::placeholder {
+  color: color-mix(in srgb, var(--text-secondary) 80%, var(--text-primary));
+}
+
 @media (forced-colors: active) {
-  [data-windows-search] input:focus-visible {
-    outline: 2px solid Highlight;
+  [data-windows-search]:has(input:focus-visible) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
   }
 }
 

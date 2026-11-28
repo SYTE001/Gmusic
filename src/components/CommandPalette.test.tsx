@@ -142,8 +142,13 @@ describe("CommandPalette integration in AppShell", () => {
     expect(within(sidebar).getByRole("button", { name: "Expand sidebar" })).toBeTruthy();
     searchTrigger.focus();
     fireEvent.keyDown(searchTrigger, { key: "k", ctrlKey: true });
-    const dialog = within(screen.getByRole("dialog", { name: "Search" }));
+    const panel = screen.getByRole("dialog", { name: "Search" });
+    const dialog = within(panel);
     const input = dialog.getByRole("combobox");
+    const searchBar = input.closest("[data-windows-search]");
+    expect(panel.hasAttribute("data-windows-search-dialog")).toBe(true);
+    expect(panel.classList.contains("surface-card")).toBe(false);
+    expect(searchBar?.contains(dialog.getByRole("button", { name: "Close search" }))).toBe(true);
     expect(document.activeElement).toBe(input);
     expect(input.getAttribute("aria-expanded")).toBe("false");
     expect(input.getAttribute("placeholder")).toContain("artists, albums");
@@ -180,7 +185,8 @@ describe("CommandPalette integration in AppShell", () => {
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const dialog = screen.getByRole("dialog", { name: "Command Palette" });
-    expect(dialog).toBeTruthy();
+    expect(dialog.hasAttribute("data-windows-search-dialog")).toBe(false);
+    expect(dialog.classList.contains("surface-card")).toBe(true);
 
     const input = screen.getByRole("combobox", { name: /Search songs, playlists, or commands/i });
     expect(document.activeElement).toBe(input);

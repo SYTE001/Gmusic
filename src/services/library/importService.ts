@@ -2,7 +2,8 @@ import type { ImportOutcome, Track } from "../../types";
 import { createId, deriveArtistTitleFromFileName, looksLikeAudioFile, normalizeForSearch } from "../../utils/misc";
 import { parseAudioTags, probeAudioFile, probeAudioUrl } from "../metadata";
 import { isCorruptedOrSuspiciousMetadata, type ParsedTags } from "../metadata/types";
-import { normalizeTrackMetadata } from "../metadata/normalization";
+import { isPlaceholderArtist, normalizeTrackMetadata } from "../metadata/normalization";
+import { deriveDesktopFilenameMetadata } from "../metadata/desktopFilename";
 import { repository } from "../indexeddb/LibraryRepository";
 import { rememberSessionFile } from "../file-access/FileAccessService";
 import { extractDesktopEmbeddedArtwork } from "../platform/artwork";
@@ -324,6 +325,7 @@ export function evaluateMetadataImprovement(
   tags: ParsedTags,
   _fallback: { title: string; artist: string; trackNumber?: number | null },
   probeDurationMs: number | null,
+  refreshExistingIdentity = true,
 ): MetadataComparison {
   const hasNewTags = Boolean(
     (tags.title && tags.title.trim().length > 0) ||
@@ -347,7 +349,8 @@ export function evaluateMetadataImprovement(
 
   // Title:
   // If imported tags provide a valid title that differs from existing, or existing had filename title or corruption
-  const validTagTitle = tags.title && !isCorruptedOrSuspiciousMetadata(tags.title) ? tags.title.trim() : undefined;
+  const validTagTitle = (refreshExistingIdentity || existingTitleCorrupted) &&
+    tags.title && !isCorruptedOrSuspiciousMetadata(tags.title) ? tags.title.trim() : undefined;
   if (validTagTitle) {
     if (existing.metadataFromFilename || existingTitleCorrupted || existing.title !== validTagTitle) {
       improvedTitle = validTagTitle;
@@ -357,7 +360,8 @@ export function evaluateMetadataImprovement(
   }
 
   // Artist:
-  const validTagArtist = tags.artist && !isCorruptedOrSuspiciousMetadata(tags.artist) ? tags.artist.trim() : undefined;
+  const validTagArtist = (refreshExistingIdentity || existingArtistCorrupted) &&
+    tags.artist && !isCorruptedOrSuspiciousMetadata(tags.artist) ? tags.artist.trim() : undefined;
   if (validTagArtist) {
     if (
       existing.metadataFromFilename ||
@@ -416,7 +420,7 @@ export function evaluateMetadataImprovement(
     improvedAlbumTrackCount !== undefined ||
     improvedArtwork !== undefined ||
     improvedDurationMs !== undefined ||
-    (existing.metadataFromFilename && hasNewTags)
+    (refreshExistingIdentity && existing.metadataFromFilename && hasNewTags)
   );
 
   return {
@@ -488,6 +492,11 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
 
   const libraryTracks: Track[] = [...options.existingTracks];
   const matchIndex = createImportMatchIndex(libraryTracks);
+  const knownDesktopArtists = items.some(isDesktopImportItem)
+    ? new Set(libraryTracks.filter((track) => !track.metadataFromFilename &&
+      !isPlaceholderArtist(track.artist) && !isCorruptedOrSuspiciousMetadata(track.artist))
+      .map((track) => normalizeForSearch(track.artist)))
+    : undefined;
 
   let done = 0;
   for (const item of items) {
@@ -520,11 +529,14 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
       const fingerprint = await computeFingerprint(file, probe.durationMs);
       const tailHash = extractTailHash(fingerprint);
       const tags = await parseAudioTags(file);
-      const fallback = deriveArtistTitleFromFileName(file.name);
-
-      const validTagTitle = tags.title && !isCorruptedOrSuspiciousMetadata(tags.title) ? tags.title.trim() : undefined;
-      const validTagArtist = tags.artist && !isCorruptedOrSuspiciousMetadata(tags.artist) ? tags.artist.trim() : undefined;
+      const validTagTitle = tags.title && !isCorruptedOrSuspiciousMetadata(tags.title) &&
+        (!isDesktop || !/^unknown(?:\s+(?:track|title))?$/i.test(tags.title.trim())) ? tags.title.trim() : undefined;
+      const validTagArtist = tags.artist && !isCorruptedOrSuspiciousMetadata(tags.artist) &&
+        (!isDesktop || !isPlaceholderArtist(tags.artist)) ? tags.artist.trim() : undefined;
       const validTagAlbum = tags.album && !isCorruptedOrSuspiciousMetadata(tags.album) ? tags.album.trim() : undefined;
+      const fallback = isDesktop
+        ? deriveDesktopFilenameMetadata(file.name, { title: validTagTitle, artist: validTagArtist }, knownDesktopArtists)
+        : deriveArtistTitleFromFileName(file.name);
 
       const validFallbackTitle = fallback.title && !isCorruptedOrSuspiciousMetadata(fallback.title) ? fallback.title.trim() : undefined;
       const validFallbackArtist = fallback.artist && !isCorruptedOrSuspiciousMetadata(fallback.artist) ? fallback.artist.trim() : undefined;
@@ -538,7 +550,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
       const initialAlbum = validTagAlbum ?? "";
       const effectiveDurationMs = probe.durationMs ?? tags.durationMs ?? null;
 
-      const normalized = normalizeTrackMetadata(
+      const normalized = isDesktop ? null : normalizeTrackMetadata(
         {
           title: initialTitle,
           artist: initialArtist,
@@ -549,10 +561,10 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
         { libraryTracks },
       );
 
-      const rawTitle = (normalized.title && !isCorruptedOrSuspiciousMetadata(normalized.title))
+      const rawTitle = (normalized?.title && !isCorruptedOrSuspiciousMetadata(normalized.title))
         ? normalized.title
         : initialTitle;
-      const rawArtist = (normalized.artist && !isCorruptedOrSuspiciousMetadata(normalized.artist))
+      const rawArtist = (normalized?.artist && !isCorruptedOrSuspiciousMetadata(normalized.artist))
         ? normalized.artist
         : initialArtist;
 
@@ -580,7 +592,14 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           const nativeArt = await extractDesktopEmbeddedArtwork(item.path, matchedTrack.id, "500");
           if (nativeArt) tags.artwork = nativeArt;
         }
-        const comparison = evaluateMetadataImprovement(matchedTrack, tags, fallback, effectiveDurationMs);
+        const comparison = evaluateMetadataImprovement(
+          matchedTrack,
+          isDesktop ? { ...tags, title: validTagTitle, artist: validTagArtist } : tags,
+          fallback,
+          effectiveDurationMs,
+          // Existing desktop rows may contain user edits without provenance.
+          !isDesktop,
+        );
         const wasBroken = matchedTrack.availability === "broken" || Boolean(matchedTrack.broken?.isBroken);
         // A matching file for a track that currently has no usable audio (broken,
         // missing after a restore/reload, permission lost, cloud-only offline)
@@ -613,7 +632,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
             trackNumber: comparison.improvedTrackNumber !== undefined ? comparison.improvedTrackNumber : matchedTrack.trackNumber,
             albumTrackCount: comparison.improvedAlbumTrackCount !== undefined ? comparison.improvedAlbumTrackCount : matchedTrack.albumTrackCount,
             durationMs: matchedTrack.durationMs ?? effectiveDurationMs,
-            metadataFromFilename: comparison.hasNewTags ? false : matchedTrack.metadataFromFilename,
+            metadataFromFilename: !isDesktop && comparison.hasNewTags ? false : matchedTrack.metadataFromFilename,
             fileName: file.name,
             fileSize: file.size,
             mimeType: file.type || matchedTrack.mimeType,
@@ -682,7 +701,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           id: newTrackId,
           title: rawTitle,
           artist: rawArtist,
-          album: (normalized.album && !isCorruptedOrSuspiciousMetadata(normalized.album)) ? normalized.album : initialAlbum,
+          album: (normalized?.album && !isCorruptedOrSuspiciousMetadata(normalized.album)) ? normalized.album : initialAlbum,
           trackNumber: tags.trackNumber ?? fallback.trackNumber ?? null,
           albumTrackCount: tags.albumTrackCount ?? null,
           durationMs: effectiveDurationMs,
@@ -699,7 +718,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           accessMode,
           desktopPath: isDesktop ? item.path : undefined,
           fingerprint,
-          metadataFromFilename: !validTagTitle,
+          metadataFromFilename: !validTagTitle || (isDesktop && !validTagArtist),
         };
 
         // One transaction: no orphan artwork/audio/handle if the track write fails.
@@ -713,6 +732,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
         if (accessMode === "session-only") outcome.sessionOnlyAdded += 1;
         outcome.added += 1;
         libraryTracks.push(track);
+        if (isDesktop && validTagArtist) knownDesktopArtists?.add(normalizeForSearch(validTagArtist));
         matchIndex.upsert(track);
       }
     } catch (error) {

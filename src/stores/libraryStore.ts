@@ -33,6 +33,8 @@ import {
 } from "../services/library/playbackSession";
 import { createId, debounce, deriveArtistTitleFromFileName } from "../utils/misc";
 import { isCorruptedOrSuspiciousMetadata } from "../services/metadata/types";
+import { deriveDesktopFilenameMetadata } from "../services/metadata/desktopFilename";
+import { isTauriRuntime } from "../services/platform/desktop";
 import { bindPlaybackHelpers, resetPlaybackRuntime, usePlaybackStore } from "./playbackStore";
 import { useSettingsStore } from "./settingsStore";
 import { toast } from "./toastStore";
@@ -91,7 +93,7 @@ type LibraryState = {
   keepLocalCopyFromCloud: (trackId: string) => Promise<void>;
   updateTrackMetadata: (
     trackId: string,
-    metadata: { title: string; description: string },
+    metadata: { title: string; description: string; artist?: string },
   ) => Promise<{ syncStatus: "synced" | "queued" | "local"; error?: string }>;
 };
 
@@ -278,6 +280,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
     try {
       const [tracks, playlists] = await Promise.all([repository.listTracks(), repository.listPlaylists()]);
+      const desktop = isTauriRuntime();
 
       // Healing migration: safely clean any corrupted cached metadata (mojibake from prior buggy parser)
       const corruptedUpdates: Array<{ id: string; patch: Partial<Track> }> = [];
@@ -290,7 +293,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           return track;
         }
 
-        const fallback = deriveArtistTitleFromFileName(track.fileName);
+        const fallback = desktop
+          ? deriveDesktopFilenameMetadata(track.fileName, {
+            title: titleCorrupted ? undefined : track.title,
+            artist: artistCorrupted || track.artist === "Unknown Artist" ? undefined : track.artist,
+          })
+          : deriveArtistTitleFromFileName(track.fileName);
         const newTitle = titleCorrupted ? (fallback.title || "Unknown Track") : track.title;
         const newArtist = artistCorrupted ? (fallback.artist || "Unknown Artist") : track.artist;
         const newAlbum = albumCorrupted ? "" : track.album;
@@ -712,23 +720,29 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       throw new Error("Track title cannot be empty.");
     }
     const cleanDescription = metadata.description.trim();
+    const cleanArtist = metadata.artist === undefined ? undefined : metadata.artist.trim() || "Unknown Artist";
     const now = Date.now();
     const patch: Partial<Track> = {
       title: cleanTitle,
       description: cleanDescription,
+      ...(cleanArtist === undefined ? {} : { artist: cleanArtist }),
       updatedAt: now,
     };
 
     // 1. Save locally in IndexedDB first
     await repository.updateTrack(trackId, patch);
-    const updatedTrack: Track = { ...track, ...patch };
+    const updatedTrack: Track = { ...(get().tracks.find((item) => item.id === trackId) ?? track), ...patch };
     set({
-      tracks: get().tracks.map((item) => (item.id === trackId ? updatedTrack : item)),
+      tracks: get().tracks.map((item) => (item.id === trackId ? { ...item, ...patch } : item)),
     });
 
-    // If the track title changed and the track's artwork was online-resolved (or has no embedded blob),
+    // If the identity changed and artwork was online-resolved (or has no embedded blob),
     // invalidate stale cache keys and re-trigger artwork lookup under the updated metadata identity.
-    if (track.title !== cleanTitle) {
+    if (track.title !== cleanTitle || (cleanArtist !== undefined && track.artist !== cleanArtist)) {
+      if (isTauriRuntime()) {
+        const lyrics = useLyricsStore.getState();
+        if (lyrics.trackId === trackId) lyrics.resetForTrackChange(trackId);
+      }
       const hadOnlineCache = getCachedArtworkEntry(track) !== undefined;
       if (hadOnlineCache || !getArtworkUrl(trackId)?.startsWith("blob:")) {
         const albumKey = getAlbumArtworkCacheKey(track);
