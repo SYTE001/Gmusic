@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   cleanNoiseFromText,
   extractArtistAndTitle,
@@ -7,6 +7,26 @@ import {
   normalizeTrackMetadata,
 } from "./normalization";
 import type { Track } from "../../types";
+
+it("keeps the stored Windows identity for artwork and lyrics queries", () => {
+  const track = {
+    title: "Woman & Friends",
+    artist: "The Weeknd",
+    album: "",
+    durationMs: null,
+    fileName: "The Weeknd - Woman & Friends.mp3",
+  };
+  vi.stubGlobal("__TAURI_INTERNALS__", {});
+  try {
+    const result = normalizeTrackMetadata(track);
+    expect(result).toMatchObject({ title: track.title, artist: track.artist });
+    expect(result.alternateQueries.some((query) => query.trackName === track.artist)).toBe(false);
+    expect(normalizeTrackMetadata({ ...track, title: "Blue - Green", artist: "Unknown Artist" }))
+      .toMatchObject({ title: "Blue - Green", artist: "" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("cleanNoiseFromText", () => {
   it("strips bracketed video descriptors", () => {
