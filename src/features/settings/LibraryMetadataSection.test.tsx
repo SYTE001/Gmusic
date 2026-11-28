@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { CommandPalette } from "../../components/CommandPalette";
@@ -8,6 +8,7 @@ import { LibraryMetadataSection } from "./LibraryMetadataSection";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { useCloudStore } from "../../stores/cloudStore";
 import { usePlaybackStore } from "../../stores/playbackStore";
+import { useLyricsStore } from "../../stores/lyricsStore";
 import { LibraryPage } from "../library/LibraryPage";
 import { TrackActionsProvider } from "../library/useTrackActions";
 import { LikedPage } from "../liked/LikedPage";
@@ -21,6 +22,11 @@ import type { Track } from "../../types";
 const authState = vi.hoisted(() => ({
   status: "anonymous" as "anonymous" | "authenticated",
   user: null as unknown,
+}));
+
+vi.mock("../../services/platform/persistence", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../services/platform/persistence")>(),
+  getDesktopPersistenceStatus: async () => null,
 }));
 
 vi.mock("../../services/cloud/cloudAuthService", () => ({
@@ -89,6 +95,8 @@ function makeTrack(overrides: Partial<Track> = {}): Track {
 }
 
 describe("LibraryMetadataSection", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(async () => {
     vi.clearAllMocks();
     authState.status = "anonymous";
@@ -104,6 +112,38 @@ describe("LibraryMetadataSection", () => {
     render(<LibraryMetadataSection />);
     expect(screen.getByRole("region", { name: "Library Metadata" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Library Metadata" })).toBeTruthy();
+  });
+
+  it("repairs a Windows track in place only after Save", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    const track = makeTrack({ title: "Kali Uchis", artist: "Moonlight", isLiked: true, playCount: 7, lastPlayedAt: 42 });
+    const playlist = { id: "p1", name: "Favorites", description: "", trackIds: [track.id], createdAt: 1, updatedAt: 1 };
+    await repository.putTracks([track]);
+    await repository.putPlaylist(playlist);
+    useLibraryStore.setState({ tracks: [track], playlists: [playlist] });
+    render(<LibraryMetadataSection />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit metadata for Kali Uchis" }));
+    fireEvent.change(screen.getByLabelText(/Track title/i), { target: { value: "Moonlight" } });
+    fireEvent.change(screen.getByLabelText("Artist"), { target: { value: "Kali Uchis" } });
+    expect(useLibraryStore.getState().tracks[0]).toMatchObject({ title: "Kali Uchis", artist: "Moonlight" });
+    const previousLyrics = { ...useLyricsStore.getState() };
+    const resetLyrics = vi.spyOn(useLyricsStore.getState(), "resetForTrackChange");
+    useLyricsStore.setState({ trackId: track.id, status: "not-found" });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: /save/i }));
+      await screen.findByText("Saved to this device.");
+      expect(resetLyrics).toHaveBeenCalledWith(track.id);
+      expect(useLyricsStore.getState()).toMatchObject({ trackId: track.id, status: "idle" });
+    } finally {
+      resetLyrics.mockRestore();
+      useLyricsStore.setState(previousLyrics);
+    }
+    expect(useLibraryStore.getState().tracks[0]).toMatchObject({ title: "Moonlight", artist: "Kali Uchis" });
+    expect(await repository.getTrack(track.id)).toMatchObject({
+      ...track, title: "Moonlight", artist: "Kali Uchis", updatedAt: expect.any(Number),
+    });
+    expect(await repository.listPlaylists()).toEqual([playlist]);
   });
 
   it("handles empty library state gracefully", () => {

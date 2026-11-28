@@ -17,8 +17,17 @@ Object.defineProperty(globalThis, "crypto", { value: webcrypto });
 
 vi.mock("../metadata", () => ({
   probeAudioFile: vi.fn(async () => ({ supported: true, durationMs: 180_000 })),
+  probeAudioUrl: vi.fn(async () => ({ supported: true, durationMs: 180_000 })),
   parseAudioTags: vi.fn(async () => ({})),
 }));
+
+vi.mock("../platform/desktop", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../platform/desktop")>(),
+  createDesktopSliceFile: ({ name }: { name: string }) => audioFile(name, name),
+  toDesktopAudioUrl: () => "asset://test",
+}));
+
+vi.mock("../platform/artwork", () => ({ extractDesktopEmbeddedArtwork: vi.fn(async () => null) }));
 
 const libraryMap = new Map<string, Track>();
 const audioMap = new Map<string, Blob>();
@@ -99,6 +108,53 @@ async function run(files: File[]) {
   return importAudioItems(files, { existingTracks: librarySoFar(), storeCopies: true });
 }
 
+describe("Windows import metadata", () => {
+  it.each([
+    ["Woman - Doja Cat.mp3", {}, "Woman", "Doja Cat"],
+    ["The Weeknd - São Paulo.mp3", { title: "São Paulo" }, "São Paulo", "The Weeknd"],
+    ["Moonlight - Kali Uchis.mp3", { artist: "Kali Uchis" }, "Moonlight", "Kali Uchis"],
+    ["Kali Uchis - Moonlight - Radio Edit.mp3", { artist: "Kali Uchis" }, "Moonlight - Radio Edit", "Kali Uchis"],
+    ["The Weeknd & Anitta - São Paulo.mp3", { artist: "The Weeknd" }, "São Paulo", "The Weeknd"],
+    ["São Paulo (DJ Edit Remix) - The Weeknd & Anitta.mp3", {}, "São Paulo (DJ Edit Remix)", "The Weeknd & Anitta"],
+    ["01 - Blue - Green.mp3", {}, "Blue - Green", "Unknown Artist"],
+    ["São Paulo - The Weeknd.mp3", {}, "São Paulo - The Weeknd", "Unknown Artist"],
+    ["Moonlight - Kali Uchis.mp3", { title: "Unknown Track", artist: "Kali Uchis" }, "Moonlight", "Kali Uchis"],
+    ["01 - Blue - Green.mp3", { artist: "Unrelated Artist" }, "Blue - Green", "Unrelated Artist"],
+    ["Doja Cat - Woman.mp3", { title: "Woman & Friends", artist: "The Weeknd" }, "Woman & Friends", "The Weeknd"],
+  ])("resolves %s using embedded tags and independent evidence", async (name, tags, title, artist) => {
+    const { parseAudioTags } = await import("../metadata");
+    vi.mocked(parseAudioTags).mockResolvedValueOnce(tags);
+    const result = await importAudioItems(
+      [{ kind: "desktop-file", path: `C:\\Music\\${name}`, name, size: 1, mimeType: "audio/mpeg" }],
+      { existingTracks: [{ ...makeIndexedTrack("reference", "unique"), artist: "Doja Cat" }], storeCopies: true },
+    );
+    expect(result.failed).toEqual([]);
+    expect(result.newTracks).toMatchObject([{ title, artist }]);
+  });
+
+  it.each([
+    ["legacy", undefined],
+    ["unmodified", false],
+  ])("reconciles embedded tags with a %s desktop row", async (_kind, metadataEdited) => {
+    const { parseAudioTags } = await import("../metadata");
+    const item = { kind: "desktop-file" as const, path: "C:/Music/track.mp3", name: "track.mp3", size: 1, mimeType: "audio/mpeg" };
+    vi.mocked(parseAudioTags).mockResolvedValueOnce({ artist: "Original Artist", album: "Album" });
+    const imported = await importAudioItems([item], { existingTracks: [], storeCopies: true });
+    const edited = { ...imported.newTracks![0], title: "My title", artist: "My Artist", isLiked: true, metadataEdited };
+    libraryMap.set(edited.id, edited);
+    expect(edited.metadataFromFilename).toBe(true);
+    vi.mocked(parseAudioTags).mockResolvedValueOnce({ title: "Original", artist: "Original Artist", album: "Album" });
+    const result = await importAudioItems([item], { existingTracks: [edited], storeCopies: true });
+    if (metadataEdited === undefined) {
+      expect(result.duplicatesSkipped).toBe(1);
+      expect(result.updatedTracks).toEqual([]);
+      expect(libraryMap.get(edited.id)).toEqual(edited);
+    } else {
+      expect(result.updatedTracks).toMatchObject([{ id: edited.id, title: "Original", artist: "Original Artist", isLiked: true }]);
+    }
+  });
+});
+
 describe("importAudioItems intelligent re-import & duplicate reconciliation", () => {
   beforeEach(() => {
     libraryMap.clear();
@@ -143,7 +199,7 @@ describe("importAudioItems intelligent re-import & duplicate reconciliation", ()
     const file = audioFile("song.mp3", "legacy-edited-track");
     const first = await run([file]);
     const track = first.newTracks![0];
-    libraryMap.set(track.id, { ...track, title: "Édition personnelle", description: "" });
+    libraryMap.set(track.id, { ...track, title: "Édition personnelle", description: "", metadataEdited: undefined });
 
     vi.mocked(parseAudioTags).mockResolvedValueOnce({ title: "Embedded", artist: "Embedded artist", album: "New album" });
     const second = await run([file]);

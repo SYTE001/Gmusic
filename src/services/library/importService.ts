@@ -336,7 +336,9 @@ export function evaluateMetadataImprovement(
   const validTagTitle = validIdentityTag(tags.title, UNKNOWN_TITLE);
   const validTagArtist = validIdentityTag(tags.artist, UNKNOWN_ARTIST);
   const edited = hasTrackMetadataEdits(existing);
-  const hasEmbeddedIdentity = !edited && Boolean(validTagTitle && validTagArtist);
+  // Older desktop rows can contain corrections without an edit marker.
+  const refreshIdentity = existing.accessMode !== "desktop-path" || existing.metadataEdited === false;
+  const hasEmbeddedIdentity = !edited && refreshIdentity && Boolean(validTagTitle && validTagArtist);
 
   let improvedTitle: string | undefined;
   let improvedArtist: string | undefined;
@@ -352,13 +354,13 @@ export function evaluateMetadataImprovement(
   const existingAlbumCorrupted = isCorruptedOrSuspiciousMetadata(existing.album);
 
   if (!edited) {
-    if (validTagTitle && existing.title !== validTagTitle) {
+    if (validTagTitle && existing.title !== validTagTitle && (refreshIdentity || !validIdentityTag(existing.title, UNKNOWN_TITLE))) {
       improvedTitle = validTagTitle;
     } else if (existingTitleCorrupted && fallback.title && !isCorruptedOrSuspiciousMetadata(fallback.title)) {
       improvedTitle = validTagTitle ?? fallback.title;
     }
 
-    if (validTagArtist && existing.artist !== validTagArtist) {
+    if (validTagArtist && existing.artist !== validTagArtist && (refreshIdentity || !validIdentityTag(existing.artist, UNKNOWN_ARTIST))) {
       improvedArtist = validTagArtist;
     } else if (existingArtistCorrupted && fallback.artist && !isCorruptedOrSuspiciousMetadata(fallback.artist)) {
       improvedArtist = validTagArtist ?? fallback.artist;
@@ -683,6 +685,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           desktopPath: isDesktop ? item.path : undefined,
           fingerprint,
           metadataFromFilename: !validTagTitle || !validTagArtist,
+          metadataEdited: false,
         };
 
         // One transaction: no orphan artwork/audio/handle if the track write fails.

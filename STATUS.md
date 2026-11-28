@@ -15,3 +15,11 @@ Implemented on `fix/track-metadata` from `origin/main` at `1992854`. Beads issue
 - Rust SQLite persistence tests passed with 22 tests, including v1 migration and database reopen.
 - Typecheck, ESLint, production web build, Rust formatting, and staged whitespace checks passed.
 - Native GUI playback, live cloud sync, Windows Sandbox, VMs, and virtualized installer testing were skipped.
+
+## 2026-11-29 merge with main
+
+Merged `origin/main` at `802f5eb` into `fix/track-metadata` and resolved the four PR #30 conflicts. Retained PR #29's Windows search UI, provider lookup order, and lyrics refresh. The shared filename parser now handles primary-artist matches and unambiguous version hints. The editor remains available on Web and Windows, and reimport protects edits and valid metadata on legacy desktop rows.
+
+- Passed 219 Vitest regression tests across 16 files and 22 Rust persistence tests.
+- Passed typecheck, lint, production web build, and staged diff checks.
+- Native GUI, Windows Sandbox, VMs, and virtualized installer checks were skipped.

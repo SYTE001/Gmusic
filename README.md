@@ -62,6 +62,16 @@ Playback timing never goes through React state. One shared `HTMLAudioElement`, o
 
 When a track plays, sources resolve locally first — session file, stored copy, retained file handle, then cloud — so a local track never waits on the network.
 
+On Windows Desktop, imports keep valid embedded titles and artists. When a tag is
+missing, GMusic can read either filename order using a matching tag, a known local
+artist, or a clear version suffix. If the order is unclear, the filename stays
+as the title and a missing artist displays as Unknown Artist.
+
+To correct a previously imported track, open **Settings → Library Metadata**,
+choose **Edit**, update **Track Title** and **Track Artist**, and save. This updates
+the library entry in place and preserves the audio file, playlists, likes, playback
+history, and attached lyrics.
+
 ```text
 UI (pages and components)
   -> Zustand stores (playback, library, lyrics, settings, cloud)

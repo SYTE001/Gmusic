@@ -54,7 +54,7 @@ body[data-gm-appearance="soft-ambient"] {
 
 /* Keep the panel opaque without filling the surrounding dismiss target. */
 [data-gm-appearance="soft-ambient"] :is(
-  [role="dialog"]:not([aria-label="Navigation"]),
+  [role="dialog"]:not([aria-label="Navigation"], [data-windows-search-dialog]),
   [aria-label="Navigation"] > .bg-surface,
   [role="menu"], [role="listbox"], [aria-label="Play queue"],
   [role="group"][aria-label="Volume"], .shadow-overlay.bg-surface-raised

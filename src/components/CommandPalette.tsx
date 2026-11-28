@@ -278,12 +278,13 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label={musicOnly ? "Search" : "Command Palette"}
-        className="surface-card flex max-h-[88dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl shadow-overlay animate-fade-in sm:max-h-[72vh]"
+        data-windows-search-dialog={musicOnly ? "" : undefined}
+        className={`flex max-h-[88dvh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl animate-fade-in sm:max-h-[72vh] ${musicOnly ? "" : "surface-card shadow-overlay"}`}
       >
         {/* Top search bar */}
         <div
           data-windows-search={musicOnly ? "" : undefined}
-          className={`flex shrink-0 items-center gap-3 px-4 py-3 ${emptyMusicSearch ? "" : "border-b border-line"}`}
+          className={`flex shrink-0 items-center gap-3 px-4 py-3 ${musicOnly ? "" : "border-b border-line"}`}
         >
           <SearchIcon size={18} className="shrink-0 text-text-muted" />
           <input

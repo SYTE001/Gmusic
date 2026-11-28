@@ -34,6 +34,7 @@ import {
 import { createId, debounce } from "../utils/misc";
 import { hasTrackMetadataEdits, isCorruptedOrSuspiciousMetadata } from "../services/metadata/types";
 import { inferFilenameMetadata } from "../services/metadata/filename";
+import { isTauriRuntime } from "../services/platform/desktop";
 import { bindPlaybackHelpers, resetPlaybackRuntime, usePlaybackStore } from "./playbackStore";
 import { useSettingsStore } from "./settingsStore";
 import { toast } from "./toastStore";
@@ -92,7 +93,7 @@ type LibraryState = {
   keepLocalCopyFromCloud: (trackId: string) => Promise<void>;
   updateTrackMetadata: (
     trackId: string,
-    metadata: { title: string; artist: string; description: string },
+    metadata: { title: string; artist?: string; description: string },
   ) => Promise<{ syncStatus: "synced" | "queued" | "local"; error?: string }>;
 };
 
@@ -716,13 +717,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (!cleanTitle) {
       throw new Error("Track title cannot be empty.");
     }
-    const cleanArtist = metadata.artist.trim();
-    const identityChanged = track.title !== cleanTitle || track.artist !== cleanArtist;
+    const cleanArtist = metadata.artist?.trim();
+    const identityChanged = track.title !== cleanTitle || (cleanArtist !== undefined && track.artist !== cleanArtist);
     const cleanDescription = metadata.description.trim();
     const now = Date.now();
     const patch: Partial<Track> = {
       title: cleanTitle,
-      artist: cleanArtist,
+      ...(cleanArtist === undefined ? {} : { artist: cleanArtist }),
       description: cleanDescription,
       metadataEdited: identityChanged || hasTrackMetadataEdits(track),
       updatedAt: now,
@@ -739,6 +740,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     // If the identity changed and the artwork was online-resolved (or has no embedded blob),
     // invalidate stale cache keys and re-trigger artwork lookup under the updated metadata identity.
     if (identityChanged) {
+      if (isTauriRuntime()) {
+        const lyrics = useLyricsStore.getState();
+        if (lyrics.trackId === trackId) lyrics.resetForTrackChange(trackId);
+      }
       const hadOnlineCache = getCachedArtworkEntry(track) !== undefined;
       if (hadOnlineCache || !getArtworkUrl(trackId)?.startsWith("blob:")) {
         const albumKey = getAlbumArtworkCacheKey(track);
