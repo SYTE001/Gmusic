@@ -97,7 +97,12 @@ export function mergeCloudIntoLocal(localTracks: Track[], cloudTracks: Track[]):
       byId.set(cloud.id, {
         ...byIdMatch,
         title: preferCloud ? cloud.title : byIdMatch.title,
-        description: preferCloud ? (cloud.description ?? "") : (byIdMatch.description ?? ""),
+        artist: preferCloud ? cloud.artist : byIdMatch.artist,
+        description: preferCloud ? cloud.description : byIdMatch.description,
+        // Cloud rows predate local edit provenance. Protect newer remote identity changes.
+        metadataEdited: preferCloud && (cloud.title !== byIdMatch.title || cloud.artist !== byIdMatch.artist)
+          ? true
+          : byIdMatch.metadataEdited,
         updatedAt: Math.max(localUpdated, cloudUpdated) || undefined,
 
         objectKey: cloud.objectKey ?? byIdMatch.objectKey ?? null,

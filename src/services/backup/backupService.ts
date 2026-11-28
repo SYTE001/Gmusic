@@ -192,7 +192,7 @@ function normalizeTrack(
     ...(existingDesktopPath ? { desktopPath: existingDesktopPath } : {}),
     artist: str(track.artist, "Unknown Artist"),
     album: str(track.album, ""),
-    description: str(track.description, ""),
+    description: typeof track.description === "string" ? track.description : undefined,
     trackNumber: numOrNull(track.trackNumber),
     albumTrackCount: numOrNull(track.albumTrackCount),
     durationMs: numOrNull(track.durationMs),
@@ -204,6 +204,7 @@ function normalizeTrack(
     isLiked: track.isLiked === true,
     fingerprint: typeof track.fingerprint === "string" ? track.fingerprint : null,
     metadataFromFilename: track.metadataFromFilename === true,
+    metadataEdited: typeof track.metadataEdited === "boolean" ? track.metadataEdited : undefined,
     availability: hasDesktopPath || hasHandle || hasStoredCopy ? "available" : cloud ? "offline" : "missing",
     accessMode,
   };

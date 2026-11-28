@@ -82,8 +82,8 @@ describe("backup round-trip with IndexedDB", () => {
     await repository.clearAllData();
   });
 
-  it("exports and restores playlists, liked state, and lyrics without audio access", async () => {
-    const track = makeTrack();
+  it("exports and restores playlists, liked state, lyrics and edited metadata without audio access", async () => {
+    const track = makeTrack({ title: "Jóga", artist: "Björk", metadataEdited: true });
     const playlist: Playlist = {
       id: "p1",
       name: "Road trip",
@@ -106,8 +106,9 @@ describe("backup round-trip with IndexedDB", () => {
 
     const validation = validateBackupText(JSON.stringify(backup));
     expect(validation.ok).toBe(true);
+    if (!validation.ok) throw new Error("Expected a valid backup");
 
-    await restoreBackup(backup);
+    await restoreBackup(validation.backup);
     const [restoredTracks, restoredPlaylists, restoredLyrics, restoredPrefs] = await Promise.all([
       repository.listTracks(),
       repository.listPlaylists(),
@@ -115,7 +116,7 @@ describe("backup round-trip with IndexedDB", () => {
       repository.getPreferences(),
     ]);
     expect(restoredTracks).toHaveLength(1);
-    expect(restoredTracks[0].isLiked).toBe(true);
+    expect(restoredTracks[0]).toMatchObject({ isLiked: true, title: "Jóga", artist: "Björk", metadataEdited: true });
     expect(restoredPlaylists[0].trackIds).toEqual(["t1"]);
     expect(restoredLyrics?.offsetMs).toBe(500);
     expect(restoredLyrics?.lines[0].text).toBe("hey");

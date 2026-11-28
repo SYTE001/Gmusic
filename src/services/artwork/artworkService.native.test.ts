@@ -112,6 +112,7 @@ describe("native desktop artwork integration", () => {
       if (files.artwork) {
         artworkStore.set(track.id, files.artwork);
       }
+      return track;
     });
     vi.mocked(isTauriRuntime).mockReturnValue(true);
     vi.mocked(extractDesktopEmbeddedArtwork).mockReset().mockResolvedValue(null);

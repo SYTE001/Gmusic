@@ -25,7 +25,7 @@ type SaveFeedback = {
  * Settings -> Library Metadata editor (PRD & Agent guidelines):
  * - Exclusively placed inside Settings.
  * - Searchable by track title.
- * - Allows editing Track Title and Description.
+ * - Allows editing Track Title, Artist and Description.
  * - Saves using the track's stable ID, never its filename.
  * - Preserves original audio files and embedded tags untouched.
  * - Saves locally in IndexedDB first, syncs to Supabase when connected,
@@ -39,6 +39,7 @@ export function LibraryMetadataSection() {
   const [searchQuery, setSearchQuery] = useState("");
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
+  const [draftArtist, setDraftArtist] = useState("");
   const [draftDescription, setDraftDescription] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<SaveFeedback | null>(null);
@@ -72,6 +73,7 @@ export function LibraryMetadataSection() {
   const startEditing = (track: Track) => {
     setEditingTrackId(track.id);
     setDraftTitle(track.title);
+    setDraftArtist(track.artist);
     setDraftDescription(track.description ?? "");
     setSaveFeedback(null);
   };
@@ -79,6 +81,7 @@ export function LibraryMetadataSection() {
   const cancelEditing = () => {
     setEditingTrackId(null);
     setDraftTitle("");
+    setDraftArtist("");
     setDraftDescription("");
     setSaveFeedback(null);
   };
@@ -96,6 +99,7 @@ export function LibraryMetadataSection() {
     try {
       const result = await updateTrackMetadata(track.id, {
         title: trimmedTitle,
+        artist: draftArtist,
         description: draftDescription.trim(),
       });
 
@@ -149,6 +153,7 @@ export function LibraryMetadataSection() {
       if (track) {
         const result = await updateTrackMetadata(track.id, {
           title: track.title,
+          artist: track.artist,
           description: track.description ?? "",
         });
         await refreshPendingQueue();
@@ -170,7 +175,7 @@ export function LibraryMetadataSection() {
         Library Metadata
       </h2>
       <p className="px-1 mb-3 text-sm text-text-secondary">
-        Edit track titles and custom descriptions. Edits are saved locally in IndexedDB first, then synced with
+        Edit track titles, artists, and notes. Edits are saved on this device first, then synced with
         your cloud account when connected. The original audio files and their embedded tags are never modified.
       </p>
 
@@ -355,6 +360,23 @@ export function LibraryMetadataSection() {
                             
                             placeholder="Track title"
                             required
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor={`metadata-artist-${track.id}`}
+                            className="block text-xs font-medium text-text-secondary"
+                          >
+                            Artist
+                          </label>
+                          <input
+                            id={`metadata-artist-${track.id}`}
+                            type="text"
+                            value={draftArtist}
+                            onChange={(e) => setDraftArtist(e.target.value)}
+                            disabled={isSaving}
+                            className="mt-1 w-full rounded-lg border bg-surface px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-accent border-line-strong"
                           />
                         </div>
 

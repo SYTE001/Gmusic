@@ -4,7 +4,7 @@ import { cloudConfigured, currentAuthState } from "./cloudAuthService";
 import { upsertCloudTracks } from "./cloudLibraryService";
 
 /**
- * CloudMetadataSyncService — synchronizes track metadata (title and description)
+ * CloudMetadataSyncService — synchronizes track metadata (title, artist, and description)
  * to Supabase with offline retention and automatic retry queuing.
  */
 

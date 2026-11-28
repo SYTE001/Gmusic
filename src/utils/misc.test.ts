@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveArtistTitleFromFileName, formatClock, looksLikeAudioFile, normalizeForSearch } from "./misc";
+import { deriveTitleFromFileName, formatClock, looksLikeAudioFile, normalizeForSearch } from "./misc";
 
 describe("normalizeForSearch", () => {
   it("lowercases, strips diacritics, and collapses whitespace", () => {
@@ -40,25 +40,15 @@ describe("formatClock", () => {
   });
 });
 
-describe("deriveArtistTitleFromFileName", () => {
-  it("splits 'Artist - Title' without extension", () => {
-    expect(deriveArtistTitleFromFileName("Aurora - Runaway.mp3")).toEqual({
-      artist: "Aurora",
-      title: "Runaway",
-      trackNumber: null,
-    });
-  });
-
+describe("deriveTitleFromFileName", () => {
   it("extracts leading track numbers", () => {
-    const result = deriveArtistTitleFromFileName("03 - Beach House - Space Song.mp3");
+    const result = deriveTitleFromFileName("03 - Beach House - Space Song.mp3");
     expect(result.trackNumber).toBe(3);
-    expect(result.artist).toBe("Beach House");
-    expect(result.title).toBe("Space Song");
+    expect(result.title).toBe("Beach House - Space Song");
   });
 
   it("falls back to the whole name as title", () => {
-    const result = deriveArtistTitleFromFileName("untitled_recording.wav");
+    const result = deriveTitleFromFileName("untitled_recording.wav");
     expect(result.title).toBe("untitled_recording");
-    expect(result.artist).toBe("");
   });
 });

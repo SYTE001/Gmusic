@@ -31,8 +31,9 @@ import {
   savePlaybackSession,
   type PlaybackSession,
 } from "../services/library/playbackSession";
-import { createId, debounce, deriveArtistTitleFromFileName } from "../utils/misc";
-import { isCorruptedOrSuspiciousMetadata } from "../services/metadata/types";
+import { createId, debounce } from "../utils/misc";
+import { hasTrackMetadataEdits, isCorruptedOrSuspiciousMetadata } from "../services/metadata/types";
+import { inferFilenameMetadata } from "../services/metadata/filename";
 import { bindPlaybackHelpers, resetPlaybackRuntime, usePlaybackStore } from "./playbackStore";
 import { useSettingsStore } from "./settingsStore";
 import { toast } from "./toastStore";
@@ -91,7 +92,7 @@ type LibraryState = {
   keepLocalCopyFromCloud: (trackId: string) => Promise<void>;
   updateTrackMetadata: (
     trackId: string,
-    metadata: { title: string; description: string },
+    metadata: { title: string; artist: string; description: string },
   ) => Promise<{ syncStatus: "synced" | "queued" | "local"; error?: string }>;
 };
 
@@ -282,15 +283,19 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       // Healing migration: safely clean any corrupted cached metadata (mojibake from prior buggy parser)
       const corruptedUpdates: Array<{ id: string; patch: Partial<Track> }> = [];
       const sanitizedTracks = tracks.map((track) => {
-        const titleCorrupted = isCorruptedOrSuspiciousMetadata(track.title);
-        const artistCorrupted = isCorruptedOrSuspiciousMetadata(track.artist);
+        const edited = hasTrackMetadataEdits(track);
+        const titleCorrupted = !edited && isCorruptedOrSuspiciousMetadata(track.title);
+        const artistCorrupted = !edited && isCorruptedOrSuspiciousMetadata(track.artist);
         const albumCorrupted = isCorruptedOrSuspiciousMetadata(track.album);
 
         if (!titleCorrupted && !artistCorrupted && !albumCorrupted) {
           return track;
         }
 
-        const fallback = deriveArtistTitleFromFileName(track.fileName);
+        const fallback = inferFilenameMetadata(track.fileName, {
+          title: titleCorrupted ? undefined : track.title,
+          artist: artistCorrupted || track.artist === "Unknown Artist" ? undefined : track.artist,
+        });
         const newTitle = titleCorrupted ? (fallback.title || "Unknown Track") : track.title;
         const newArtist = artistCorrupted ? (fallback.artist || "Unknown Artist") : track.artist;
         const newAlbum = albumCorrupted ? "" : track.album;
@@ -711,24 +716,29 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (!cleanTitle) {
       throw new Error("Track title cannot be empty.");
     }
+    const cleanArtist = metadata.artist.trim();
+    const identityChanged = track.title !== cleanTitle || track.artist !== cleanArtist;
     const cleanDescription = metadata.description.trim();
     const now = Date.now();
     const patch: Partial<Track> = {
       title: cleanTitle,
+      artist: cleanArtist,
       description: cleanDescription,
+      metadataEdited: identityChanged || hasTrackMetadataEdits(track),
       updatedAt: now,
     };
 
     // 1. Save locally in IndexedDB first
     await repository.updateTrack(trackId, patch);
-    const updatedTrack: Track = { ...track, ...patch };
-    set({
-      tracks: get().tracks.map((item) => (item.id === trackId ? updatedTrack : item)),
-    });
+    set((state) => ({
+      tracks: state.tracks.map((item) => (item.id === trackId ? { ...item, ...patch } : item)),
+    }));
+    const updatedTrack = get().tracks.find((item) => item.id === trackId);
+    if (!updatedTrack) throw new Error("Track not found.");
 
-    // If the track title changed and the track's artwork was online-resolved (or has no embedded blob),
+    // If the identity changed and the artwork was online-resolved (or has no embedded blob),
     // invalidate stale cache keys and re-trigger artwork lookup under the updated metadata identity.
-    if (track.title !== cleanTitle) {
+    if (identityChanged) {
       const hadOnlineCache = getCachedArtworkEntry(track) !== undefined;
       if (hadOnlineCache || !getArtworkUrl(trackId)?.startsWith("blob:")) {
         const albumKey = getAlbumArtworkCacheKey(track);

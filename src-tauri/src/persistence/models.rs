@@ -51,6 +51,8 @@ pub struct TrackDto {
     #[serde(default)]
     pub metadata_from_filename: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata_edited: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub broken: Option<BrokenInfoDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,

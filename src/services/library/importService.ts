@@ -1,8 +1,8 @@
 import type { ImportOutcome, Track } from "../../types";
-import { createId, deriveArtistTitleFromFileName, looksLikeAudioFile, normalizeForSearch } from "../../utils/misc";
+import { createId, looksLikeAudioFile, normalizeForSearch } from "../../utils/misc";
 import { parseAudioTags, probeAudioFile, probeAudioUrl } from "../metadata";
-import { isCorruptedOrSuspiciousMetadata, type ParsedTags } from "../metadata/types";
-import { normalizeTrackMetadata } from "../metadata/normalization";
+import { hasTrackMetadataEdits, isCorruptedOrSuspiciousMetadata, type ParsedTags } from "../metadata/types";
+import { inferFilenameMetadata } from "../metadata/filename";
 import { repository } from "../indexeddb/LibraryRepository";
 import { rememberSessionFile } from "../file-access/FileAccessService";
 import { extractDesktopEmbeddedArtwork } from "../platform/artwork";
@@ -316,21 +316,27 @@ export type MetadataComparison = {
   improvedAlbumTrackCount?: number | null;
   improvedArtwork?: Blob;
   improvedDurationMs?: number | null;
-  hasNewTags: boolean;
+  hasEmbeddedIdentity: boolean;
 };
+
+function validIdentityTag(value: string | undefined, placeholder: RegExp): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed && !placeholder.test(trimmed) && !isCorruptedOrSuspiciousMetadata(trimmed) ? trimmed : undefined;
+}
+
+const UNKNOWN_TITLE = /^unknown(?:\s+(?:track|title))?$/i;
+const UNKNOWN_ARTIST = /^unknown(?:\s+artist)?$/i;
 
 export function evaluateMetadataImprovement(
   existing: Track,
   tags: ParsedTags,
-  _fallback: { title: string; artist: string; trackNumber?: number | null },
+  fallback: { title: string; artist: string; trackNumber?: number | null },
   probeDurationMs: number | null,
 ): MetadataComparison {
-  const hasNewTags = Boolean(
-    (tags.title && tags.title.trim().length > 0) ||
-    (tags.artist && tags.artist.trim().length > 0) ||
-    (tags.album && tags.album.trim().length > 0) ||
-    (tags.trackNumber !== undefined && tags.trackNumber !== null)
-  );
+  const validTagTitle = validIdentityTag(tags.title, UNKNOWN_TITLE);
+  const validTagArtist = validIdentityTag(tags.artist, UNKNOWN_ARTIST);
+  const edited = hasTrackMetadataEdits(existing);
+  const hasEmbeddedIdentity = !edited && Boolean(validTagTitle && validTagArtist);
 
   let improvedTitle: string | undefined;
   let improvedArtist: string | undefined;
@@ -345,31 +351,18 @@ export function evaluateMetadataImprovement(
   const existingArtistCorrupted = isCorruptedOrSuspiciousMetadata(existing.artist);
   const existingAlbumCorrupted = isCorruptedOrSuspiciousMetadata(existing.album);
 
-  // Title:
-  // If imported tags provide a valid title that differs from existing, or existing had filename title or corruption
-  const validTagTitle = tags.title && !isCorruptedOrSuspiciousMetadata(tags.title) ? tags.title.trim() : undefined;
-  if (validTagTitle) {
-    if (existing.metadataFromFilename || existingTitleCorrupted || existing.title !== validTagTitle) {
+  if (!edited) {
+    if (validTagTitle && existing.title !== validTagTitle) {
       improvedTitle = validTagTitle;
+    } else if (existingTitleCorrupted && fallback.title && !isCorruptedOrSuspiciousMetadata(fallback.title)) {
+      improvedTitle = validTagTitle ?? fallback.title;
     }
-  } else if (existingTitleCorrupted && _fallback.title && !isCorruptedOrSuspiciousMetadata(_fallback.title)) {
-    improvedTitle = _fallback.title.trim();
-  }
 
-  // Artist:
-  const validTagArtist = tags.artist && !isCorruptedOrSuspiciousMetadata(tags.artist) ? tags.artist.trim() : undefined;
-  if (validTagArtist) {
-    if (
-      existing.metadataFromFilename ||
-      existingArtistCorrupted ||
-      existing.artist === "Unknown Artist" ||
-      !existing.artist ||
-      existing.artist !== validTagArtist
-    ) {
+    if (validTagArtist && existing.artist !== validTagArtist) {
       improvedArtist = validTagArtist;
+    } else if (existingArtistCorrupted && fallback.artist && !isCorruptedOrSuspiciousMetadata(fallback.artist)) {
+      improvedArtist = validTagArtist ?? fallback.artist;
     }
-  } else if (existingArtistCorrupted && _fallback.artist && !isCorruptedOrSuspiciousMetadata(_fallback.artist)) {
-    improvedArtist = _fallback.artist.trim();
   }
 
   // Album:
@@ -416,7 +409,7 @@ export function evaluateMetadataImprovement(
     improvedAlbumTrackCount !== undefined ||
     improvedArtwork !== undefined ||
     improvedDurationMs !== undefined ||
-    (existing.metadataFromFilename && hasNewTags)
+    (existing.metadataFromFilename && hasEmbeddedIdentity)
   );
 
   return {
@@ -428,7 +421,7 @@ export function evaluateMetadataImprovement(
     improvedAlbumTrackCount,
     improvedArtwork,
     improvedDurationMs,
-    hasNewTags,
+    hasEmbeddedIdentity,
   };
 }
 
@@ -488,6 +481,11 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
 
   const libraryTracks: Track[] = [...options.existingTracks];
   const matchIndex = createImportMatchIndex(libraryTracks);
+  const knownArtists = new Set(libraryTracks
+    .filter((track) => !track.metadataFromFilename || hasTrackMetadataEdits(track))
+    .map((track) => validIdentityTag(track.artist, UNKNOWN_ARTIST))
+    .filter((artist) => artist !== undefined)
+    .map(normalizeForSearch));
 
   let done = 0;
   for (const item of items) {
@@ -520,41 +518,15 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
       const fingerprint = await computeFingerprint(file, probe.durationMs);
       const tailHash = extractTailHash(fingerprint);
       const tags = await parseAudioTags(file);
-      const fallback = deriveArtistTitleFromFileName(file.name);
+      const validTagTitle = validIdentityTag(tags.title, UNKNOWN_TITLE);
+      const validTagArtist = validIdentityTag(tags.artist, UNKNOWN_ARTIST);
+      const fallback = inferFilenameMetadata(file.name, { title: validTagTitle, artist: validTagArtist }, knownArtists);
 
-      const validTagTitle = tags.title && !isCorruptedOrSuspiciousMetadata(tags.title) ? tags.title.trim() : undefined;
-      const validTagArtist = tags.artist && !isCorruptedOrSuspiciousMetadata(tags.artist) ? tags.artist.trim() : undefined;
-      const validTagAlbum = tags.album && !isCorruptedOrSuspiciousMetadata(tags.album) ? tags.album.trim() : undefined;
-
-      const validFallbackTitle = fallback.title && !isCorruptedOrSuspiciousMetadata(fallback.title) ? fallback.title.trim() : undefined;
-      const validFallbackArtist = fallback.artist && !isCorruptedOrSuspiciousMetadata(fallback.artist) ? fallback.artist.trim() : undefined;
-
-      // Reliable title & artist fallback hierarchy:
-      // 1. Valid embedded metadata
-      // 2. Valid filename-derived title/artist
-      // 3. "Unknown Track" / "Unknown Artist" only as final fallback
-      const initialTitle = validTagTitle ?? validFallbackTitle ?? "Unknown Track";
-      const initialArtist = validTagArtist ?? validFallbackArtist ?? "Unknown Artist";
-      const initialAlbum = validTagAlbum ?? "";
+      const rawTitle = validTagTitle ?? (fallback.title && !isCorruptedOrSuspiciousMetadata(fallback.title)
+        ? fallback.title : "Unknown Track");
+      const rawArtist = validTagArtist ?? (fallback.artist || "Unknown Artist");
       const effectiveDurationMs = probe.durationMs ?? tags.durationMs ?? null;
-
-      const normalized = normalizeTrackMetadata(
-        {
-          title: initialTitle,
-          artist: initialArtist,
-          album: initialAlbum,
-          durationMs: effectiveDurationMs,
-          fileName: file.name,
-        },
-        { libraryTracks },
-      );
-
-      const rawTitle = (normalized.title && !isCorruptedOrSuspiciousMetadata(normalized.title))
-        ? normalized.title
-        : initialTitle;
-      const rawArtist = (normalized.artist && !isCorruptedOrSuspiciousMetadata(normalized.artist))
-        ? normalized.artist
-        : initialArtist;
+      if (validTagArtist) knownArtists.add(normalizeForSearch(validTagArtist));
 
       const normalizedTitle = normalizeForSearch(rawTitle);
       const normalizedArtist = normalizeForSearch(rawArtist);
@@ -593,7 +565,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           (isDesktop && matchedTrack.desktopPath !== item.path);
 
         if (comparison.hasImprovement || needsRelink) {
-          const updatedTrack: Track = {
+          const proposedTrack: Track = {
             ...matchedTrack,
             id: matchedTrack.id,
             addedAt: matchedTrack.addedAt,
@@ -613,7 +585,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
             trackNumber: comparison.improvedTrackNumber !== undefined ? comparison.improvedTrackNumber : matchedTrack.trackNumber,
             albumTrackCount: comparison.improvedAlbumTrackCount !== undefined ? comparison.improvedAlbumTrackCount : matchedTrack.albumTrackCount,
             durationMs: matchedTrack.durationMs ?? effectiveDurationMs,
-            metadataFromFilename: comparison.hasNewTags ? false : matchedTrack.metadataFromFilename,
+            metadataFromFilename: comparison.hasEmbeddedIdentity ? false : matchedTrack.metadataFromFilename,
             fileName: file.name,
             fileSize: file.size,
             mimeType: file.type || matchedTrack.mimeType,
@@ -624,12 +596,23 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
 
           // Audio source, artwork and metadata are replaced together or not at all:
           // a failed write leaves the original track and audio exactly as they were.
+          let updatedTrack: Track;
           try {
-            await repository.putTrackWithFiles(updatedTrack, {
+            updatedTrack = await repository.putTrackWithFiles(proposedTrack, {
               artwork: comparison.improvedArtwork,
               handle: isHandle ? (item as FileSystemFileHandle) : undefined,
               audio: !isDesktop && !isHandle && options.storeCopies ? file : undefined,
-            });
+            }, (current) => ({
+              ...proposedTrack,
+              description: current.description,
+              metadataEdited: current.metadataEdited,
+              updatedAt: current.updatedAt,
+              ...(hasTrackMetadataEdits(current) ? {
+                title: current.title,
+                artist: current.artist,
+                metadataFromFilename: current.metadataFromFilename,
+              } : {}),
+            }));
           } catch (error) {
             outcome.failed.push({
               fileName: file.name,
@@ -682,7 +665,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           id: newTrackId,
           title: rawTitle,
           artist: rawArtist,
-          album: (normalized.album && !isCorruptedOrSuspiciousMetadata(normalized.album)) ? normalized.album : initialAlbum,
+          album: tags.album && !isCorruptedOrSuspiciousMetadata(tags.album) ? tags.album.trim() : "",
           trackNumber: tags.trackNumber ?? fallback.trackNumber ?? null,
           albumTrackCount: tags.albumTrackCount ?? null,
           durationMs: effectiveDurationMs,
@@ -699,7 +682,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           accessMode,
           desktopPath: isDesktop ? item.path : undefined,
           fingerprint,
-          metadataFromFilename: !validTagTitle,
+          metadataFromFilename: !validTagTitle || !validTagArtist,
         };
 
         // One transaction: no orphan artwork/audio/handle if the track write fails.
