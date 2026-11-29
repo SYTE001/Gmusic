@@ -1,4 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { PageCoverBackdrop, FullscreenAmbient } from "./ambient-visual";
+import { useArtworkUrl } from "../../components/Artwork";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { useVisualModeStore } from "./visualMode";
+import "./visual-system.css";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { matchPath, useLocation } from "react-router-dom";
 import { usePlaybackStore } from "../../stores/playbackStore";
@@ -26,6 +31,19 @@ export default function AmbientBackdrop() {
     return playlist.trackIds.find((id) => members.has(id));
   });
 
+  const entityCover = useArtworkUrl(entityId);
+  const playingCover = useArtworkUrl(entityCover ? undefined : playingId);
+  const cover = entityCover ?? playingCover;
+  const dark = useSettingsStore(s => s.resolvedTheme === "dark");
+  const tint = useSettingsStore(s => s.prefs.artworkTint);
+  const mode = useVisualModeStore(s => s.mode);
+  const [paused, setPaused] = useState(true);
+  const playing = usePlaybackStore(s => s.isPlaying);
+  useLayoutEffect(() => {
+    document.body.dataset.visualMode = mode;
+    return () => { delete document.body.dataset.visualMode; };
+  }, [mode]);
+
   useLayoutEffect(() => {
     // The body also owns the existing menu, search and command-palette portals.
     document.body.dataset.gmAppearance = "soft-ambient";
@@ -42,6 +60,7 @@ export default function AmbientBackdrop() {
     const update = (value: boolean) => {
       if (disposed || minimized.current === value) return;
       minimized.current = value;
+      setPaused(value);
       reconcileArtwork.current?.();
     };
 
@@ -113,5 +132,10 @@ export default function AmbientBackdrop() {
     };
   }, [playingId, entityId]);
 
-  return <div className="gm-ambient-backdrop" aria-hidden="true" />;
+  return <div className="gm-ambient-backdrop" aria-hidden="true">
+    {pathname === "/now-playing"
+      ? <FullscreenAmbient coverSrc={tint ? cover : undefined} trackId={playingId ?? undefined}
+          playing={playing} warp={mode !== "lite" && !paused} />
+      : <PageCoverBackdrop coverSrc={cover ?? null} isDark={dark} />}
+  </div>;
 }

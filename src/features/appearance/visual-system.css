@@ -1,0 +1,649 @@
+@property --lyrics-fog-top {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+@property --lyrics-fog-bottom {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+@scope (html:has(body[data-gm-appearance="soft-ambient"])) {
+/* ==========================================================================
+   visual-system.css — Appearance, Transparansi UI, Transisi Artwork,
+   Dynamic Animation, Ambient Background
+   --------------------------------------------------------------------------
+   Satu file CSS portabel untuk web (React + Vite + Tailwind v4).
+   Cara pakai: taruh di src/ lalu @import di CSS utama, atau gabungkan
+   isinya ke globals.css yang sudah ada.
+   Bagian @theme butuh Tailwind v4 — kalau pakai Tailwind v3 / CSS polos,
+   pakai saja variabel --*-nya dan abaikan blok @theme.
+   Font: stack sistem (tanpa file font eksternal).
+   Nilai di file ini: token warna light/dark, fill scale, radius,
+   skala tipe, easing, dan keyframes — semuanya dari file sumber yang
+   sudah diekstrak sebelumnya.
+   ========================================================================== */
+
+/* --- Font --------------------------------------------------------------- */
+/* Font sistem — tanpa file font eksternal. */
+:scope {
+  --font-system:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", system-ui, sans-serif;
+  --font-sans: var(--font-system);
+}
+
+/* --- Token warna: LIGHT -------------------------------------------------- */
+:scope,
+:scope[data-theme="light"],
+:scope.light {
+  --bg-canvas: #e4e4e7;
+  --bg-surface: #ffffff;
+  --bg-primary: #f5f5f7;
+  --bg-elevated: #e6e6eb;
+  --bg-panel: #dedee3;
+  --bg-overlay: rgba(245, 245, 247, 0.96);
+  --bg-toolbox: rgba(0, 0, 0, 0.04);
+  --bg-toolbox-active: rgba(0, 0, 0, 0.08);
+  --bg-glass: rgba(255, 255, 255, 0.55);
+  --border-toolbox-divider: rgba(0, 0, 0, 0.1);
+
+  --border-primary: #e4e4e7;
+  --border-secondary: #d4d4d8;
+  --border-tertiary: #a1a1aa;
+  --border-white-alpha-14: rgba(0, 0, 0, 0.06);
+  --border-white-alpha-33: rgba(0, 0, 0, 0.14);
+
+  --text-primary: #18181b;
+  --text-secondary: rgba(0, 0, 0, 0.65);
+  --text-tertiary: rgba(0, 0, 0, 0.45);
+
+  --accent-primary: #ff3b3b;
+  --accent-secondary: #ff5c5c;
+  --accent-tertiary: #ff7d7d;
+  --accent-warning: #d97706;
+
+  --btn-primary-bg: #18181b;
+  --btn-primary-text: #ffffff;
+
+  /* Fill scale — satu class, dua tema (lihat DESIGN.md §2) */
+  --fill-subtle: rgba(0, 0, 0, 0.03);
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-hover: rgba(0, 0, 0, 0.08);
+  --fill-strong: rgba(0, 0, 0, 0.1);
+  --surface-glass: rgba(245, 245, 247, 0.92);
+
+  --login-backdrop: #141417;
+  --login-glow: #4b5272;
+  --login-glow-secondary: #3f4560;
+
+  --radius-xs: 4px;
+  --radius-lg: 10px;
+  --radius-2xl: 14px;
+  --radius-3xl: 16px;
+}
+
+/* --- Token warna: DARK --------------------------------------------------- */
+/* visual-system memakai :scope[data-theme="dark"]; blok media di bawah meniru
+   perilaku asli: system dark ikut gelap kalau data-theme bukan light. */
+@media (prefers-color-scheme: dark) {
+  :scope:not([data-theme="light"]):not(.light) {
+    --bg-canvas: #000000;
+    --bg-surface: #0a0a0a;
+    --bg-primary: #0a0a0a;
+    --bg-elevated: #141414;
+    --bg-panel: #1a1a1a;
+    --bg-overlay: rgba(10, 10, 10, 0.96);
+    --bg-toolbox: rgba(255, 255, 255, 0.04);
+    --bg-toolbox-active: rgba(255, 255, 255, 0.09);
+    --bg-glass: rgba(70, 70, 70, 0.2);
+    --border-toolbox-divider: rgba(255, 255, 255, 0.1);
+
+    --border-primary: #1a1a1a;
+    --border-secondary: #1d1f23;
+    --border-tertiary: #1e2024;
+    --border-white-alpha-14: rgba(255, 255, 255, 0.08);
+    --border-white-alpha-33: rgba(255, 255, 255, 0.2);
+
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255, 255, 255, 0.7);
+    --text-tertiary: rgba(255, 255, 255, 0.45);
+
+    --accent-primary: #ff4d4d;
+    --accent-secondary: #ff8a8a;
+    --accent-tertiary: #ff9b9b;
+    --accent-warning: #ffde9e;
+
+    --btn-primary-bg: #d9d9dd;
+    --btn-primary-text: #000000;
+
+    --fill-subtle: rgba(255, 255, 255, 0.04);
+    --fill: rgba(255, 255, 255, 0.07);
+    --fill-hover: rgba(255, 255, 255, 0.1);
+    --fill-strong: rgba(255, 255, 255, 0.14);
+    --surface-glass: rgba(22, 22, 24, 0.9);
+  }
+}
+
+:scope[data-theme="dark"],
+:scope.dark,
+[data-theme="dark"],
+.dark {
+  --bg-canvas: #000000;
+  --bg-surface: #0a0a0a;
+  --bg-primary: #0a0a0a;
+  --bg-elevated: #141414;
+  --bg-panel: #1a1a1a;
+  --bg-overlay: rgba(10, 10, 10, 0.96);
+  --bg-toolbox: rgba(255, 255, 255, 0.04);
+  --bg-toolbox-active: rgba(255, 255, 255, 0.09);
+  --bg-glass: rgba(70, 70, 70, 0.2);
+  --border-toolbox-divider: rgba(255, 255, 255, 0.1);
+
+  --border-primary: #1a1a1a;
+  --border-secondary: #1d1f23;
+  --border-tertiary: #1e2024;
+  --border-white-alpha-14: rgba(255, 255, 255, 0.08);
+  --border-white-alpha-33: rgba(255, 255, 255, 0.2);
+
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.7);
+  --text-tertiary: rgba(255, 255, 255, 0.45);
+
+  --accent-primary: #ff4d4d;
+  --accent-secondary: #ff8a8a;
+  --accent-tertiary: #ff9b9b;
+  --accent-warning: #ffde9e;
+
+  --btn-primary-bg: #d9d9dd;
+  --btn-primary-text: #000000;
+
+  --fill-subtle: rgba(255, 255, 255, 0.04);
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-hover: rgba(255, 255, 255, 0.1);
+  --fill-strong: rgba(255, 255, 255, 0.14);
+  --surface-glass: rgba(22, 22, 24, 0.9);
+}
+
+/* --- Tailwind v4 theme (abaikan kalau bukan Tailwind v4) ----------------- */
+:scope {
+  --color-bg-canvas: var(--bg-canvas);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-primary: var(--bg-primary);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-bg-panel: var(--bg-panel);
+  --color-bg-overlay: var(--bg-overlay);
+  --color-bg-toolbox: var(--bg-toolbox);
+  --color-bg-toolbox-active: var(--bg-toolbox-active);
+  --color-bg-glass: var(--bg-glass);
+  --color-border-toolbox-divider: var(--border-toolbox-divider);
+
+  --color-border-primary: var(--border-primary);
+  --color-border-secondary: var(--border-secondary);
+  --color-border-tertiary: var(--border-tertiary);
+  --color-border-alpha-14: var(--border-white-alpha-14);
+  --color-border-alpha-33: var(--border-white-alpha-33);
+
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+
+  --color-accent-primary: var(--accent-primary);
+  --color-accent-secondary: var(--accent-secondary);
+  --color-accent-tertiary: var(--accent-tertiary);
+  --color-accent-warning: var(--accent-warning);
+
+  --color-btn-primary-bg: var(--btn-primary-bg);
+  --color-btn-primary-text: var(--btn-primary-text);
+
+  --color-fill-subtle: var(--fill-subtle);
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
+  --color-fill-strong: var(--fill-strong);
+  --color-surface-glass: var(--surface-glass);
+
+  --color-login-backdrop: var(--login-backdrop);
+  --color-login-glow: var(--login-glow);
+  --color-login-glow-secondary: var(--login-glow-secondary);
+
+  --radius-control: 8px;
+  --radius-item: 12px;
+  --radius-panel: 20px;
+
+  --text-caption: 12px;
+  --text-body: 13px;
+  --text-label: 14px;
+  --text-title: 15px;
+  --text-heading: 18px;
+
+  --font-sans: var(--font-system);
+}
+
+/* --- Motion: satu easing, durasi pendek --------------------------------- */
+/* Easing default: cubic-bezier(0.22, 1, 0.36, 1) */
+:scope {
+  --ease-visual-system: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Page transition: 200ms, naik 6px + fade. TANPA blur — filter di halaman
+   akan mematikan glass di dalamnya selama animasi (catatan globals.css). */
+.page-transition {
+  animation: page-enter 200ms var(--ease-visual-system);
+  transform-origin: top center;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  height: 100%;
+  width: 100%;
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translateZ(0);
+  }
+}
+
+/* Lyric line: tidak aktif 0.96 / 0.35 / blur 0.4px → aktif 1.03 / 1 / 0 */
+.gm-amll .gm-lyric-line {
+  --line-scale: 0.96;
+  --line-opacity: 0.35;
+  --line-filter: blur(0.4px);
+  transform: scale(var(--line-scale));
+  opacity: var(--line-opacity);
+  filter: var(--line-filter);
+  transition:
+    transform 0.32s var(--ease-visual-system),
+    opacity 0.32s var(--ease-visual-system),
+    filter 0.32s ease,
+    color 0.32s ease;
+  will-change: transform, opacity, filter;
+  cursor: pointer;
+}
+
+.gm-lyric-line:not(.gm-lyric-line--active):hover {
+  --line-scale: 0.98;
+  --line-opacity: 0.75;
+  --line-filter: blur(0px);
+}
+
+.gm-amll .gm-lyric-line--active {
+  --line-scale: 1.03;
+  --line-opacity: 1;
+  --line-filter: blur(0px);
+  cursor: default;
+}
+
+/* Skeleton: breathe 2.4s + sweep 2.2s */
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--border-white-alpha-14);
+  animation: skeleton-breathe 2.4s ease-in-out infinite;
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--border-white-alpha-14) 35%,
+    var(--border-white-alpha-33) 50%,
+    var(--border-white-alpha-14) 65%,
+    transparent 100%
+  );
+  animation: skeleton-sweep 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes skeleton-breathe {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@keyframes skeleton-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Lyrics edge fog: kabut atas 22% / bawah 26%, transisi 450ms */
+.gm-amll, [aria-label="Lyrics"]:has(.gm-lyrics-old-fade) {
+  --lyrics-fog-top: 22%;
+  --lyrics-fog-bottom: 26%;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black var(--lyrics-fog-top),
+    black calc(100% - var(--lyrics-fog-bottom)),
+    transparent 100%
+  );
+  transition:
+    --lyrics-fog-top 450ms var(--ease-visual-system),
+    --lyrics-fog-bottom 450ms var(--ease-visual-system);
+}
+
+.gm-amll:has(.gm-lyric-line:first-child[data-active]) {
+  --lyrics-fog-top: 0%;
+}
+
+.gm-amll:has(.gm-lyric-line:last-child[data-active]) {
+  --lyrics-fog-bottom: 0%;
+}
+
+/* --- Glass di atas cover backdrop ---------------------------------------- */
+/* Glass fill: bg-black/[0.05] dark:bg-white/[0.09]; glass button hover ke
+   0.09 / 0.16. Class .glass-pill di bawah verbatim dari globals.css. */
+.glass-pill,
+.glass-action,
+.glass-static,
+.glass-pill-dark,
+[data-mini-player-mode] .icon-btn,
+[aria-label="Now playing"] .icon-btn {
+  background: var(
+    --glass-pill-bg,
+    linear-gradient(135deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.35) 100%)
+  ) !important;
+  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(160%) !important;
+  border: none !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  transition:
+    background 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease !important;
+}
+
+button.glass-pill:hover,
+button.glass-action:hover,
+.glass-action:hover,
+.glass-pill-dark button:hover,
+[data-mini-player-mode] .icon-btn:hover,
+[aria-label="Now playing"] .icon-btn:hover {
+  background: var(
+    --glass-pill-bg-hover,
+    linear-gradient(135deg, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.5) 100%)
+  ) !important;
+  color: #ffffff !important;
+}
+
+.glass-prominent {
+  background: var(--glass-prominent-bg, #ffffff) !important;
+  border: none !important;
+  color: #000000 !important;
+  box-shadow: none !important;
+  transition:
+    background 150ms ease,
+    opacity 150ms ease !important;
+}
+
+.glass-prominent:hover {
+  background: #f0f0f2 !important;
+  color: #000000 !important;
+}
+
+/* --- Reduced motion: matikan yang kontinu -------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .page-transition {
+    animation-duration: 1ms;
+  }
+  .gm-amll .gm-lyric-line {
+    transition: none;
+  }
+  .skeleton-shimmer {
+    animation: none;
+    opacity: 0.6;
+  }
+  .skeleton-shimmer::after {
+    animation: none;
+    display: none;
+  }
+}
+
+/* --- Transisi Artwork: backdrop cover (blur + crossfade) ----------------- */
+/* Lapisan cover di-blur 56px + saturate 130%, diperbesar 1.1x, hanya di
+   50% atas halaman, dengan mask fade vertikal. Ganti cover = crossfade
+   380ms: layer baru fade-in sementara layer lama fade-out. Dipakai
+   bersama komponen PageCoverBackdrop di ambient-visual.tsx. */
+.cover-backdrop {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  user-select: none;
+  transition: background-color 380ms ease-out;
+}
+.cover-backdrop-top {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 50%;
+  overflow: hidden;
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.9) 45%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.9) 45%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+.cover-layer {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  user-select: none;
+  filter: blur(56px) saturate(130%);
+  transform: scale(1.1);
+  transition: opacity 380ms ease-out;
+}
+.cover-dim {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.22);
+}
+.cover-light-veil {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(255, 255, 255, 0.75);
+}
+
+/* --- Ambient Background -------------------------------------------------- */
+/* Lapisan ambient: opacity 0.8 saat lagu playing, transisi 700ms.
+   Mask default meredupkan ambient ke kanan (tempat lirik). */
+.ambient-layer {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 700ms ease-out;
+  mask-image: linear-gradient(to right, black 30%, rgba(0, 0, 0, 0.12) 62%);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    black 30%,
+    rgba(0, 0, 0, 0.12) 62%
+  );
+}
+.ambient-layer--visible {
+  opacity: 0.8;
+}
+.ambient-canvas {
+  display: block;
+  height: 100%;
+  width: 100%;
+}
+
+/* --- Fullscreen Ambient: fallback + bingkai kaca ------------------------- */
+/* Fallback sebelum warp siap: cover blur 64px, saturate 1.3, scale 1.3. */
+.fullscreen-fallback {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  filter: blur(64px) saturate(1.3);
+  transform: scale(1.3);
+}
+.fullscreen-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-color: rgba(0, 0, 0, 0.4);
+}
+/* Bingkai kaca 1.5px di tepi layar fullscreen + sudut membulat 18px. */
+.frame-glass-edge {
+  pointer-events: none;
+  position: absolute;
+  background-color: rgba(0, 0, 0, 0.35);
+}
+
+/* --- Dynamic Animation: blob warna cover (32px) -------------------------- */
+/* Dua warna hasil ekstraksi cover; blob blur 4-5px, animasi pause sampai
+   hover — jalan hanya saat .group di-hover (hemat CPU saat idle). */
+.fluid-square {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  user-select: none;
+}
+.fluid-base {
+  position: absolute;
+  inset: 0;
+  transition: background-color 0.8s ease;
+}
+.fluid-blob-br {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  filter: blur(5px);
+  opacity: 0.95;
+  animation: fluidSwirl 4.5s ease-in-out infinite alternate;
+  animation-play-state: paused;
+  transition: background-color 0.8s ease;
+}
+.fluid-blob-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 38% 62% 65% 35% / 45% 55% 45% 55%;
+  filter: blur(4px);
+  opacity: 0.8;
+  animation: fluidCenterSpin 6.5s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+  animation-play-state: paused;
+  transition: background-color 0.8s ease;
+}
+.fluid-blob-tl {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  filter: blur(4px);
+  opacity: 0.85;
+  animation: fluidDrift 5.5s ease-in-out infinite alternate;
+  animation-play-state: paused;
+  transition: background-color 0.8s ease;
+}
+.group:hover > .fluid-square > .fluid-blob-br,
+.group:hover > .fluid-square > .fluid-blob-center,
+.group:hover > .fluid-square > .fluid-blob-tl {
+  animation-play-state: running;
+}
+@keyframes fluidSwirl {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-6px, -6px) scale(1.22); }
+  100% { transform: translate(-3px, -8px) scale(0.95); }
+}
+@keyframes fluidCenterSpin {
+  0% { transform: translate(-50%, -50%) rotate(0deg) scale(0.85, 1.2); }
+  50% { transform: translate(-50%, -50%) rotate(180deg) scale(1.25, 0.8); }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scale(0.85, 1.2); }
+}
+@keyframes fluidDrift {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(4px, 4px) scale(1.18); }
+  100% { transform: translate(1px, 6px) scale(0.92); }
+}
+
+/* --- Appearance: backdrop login (3 glow blur 140px) ---------------------- */
+.login-backdrop {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background-color: #141417;
+  user-select: none;
+}
+.login-glow {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(140px);
+}
+.login-glow-a {
+  left: -15%;
+  top: -25%;
+  height: 70%;
+  width: 50%;
+  background-color: #4b5272;
+  opacity: 0.22;
+}
+.login-glow-b {
+  right: -15%;
+  top: 10%;
+  height: 80%;
+  width: 40%;
+  background-color: #3f4560;
+  opacity: 0.18;
+}
+.login-glow-c {
+  bottom: -35%;
+  left: 25%;
+  height: 60%;
+  width: 55%;
+  background-color: #4b5272;
+  opacity: 0.2;
+}
+
+/* --- Transisi tema: reveal lingkaran dari titik klik --------------------- */
+:scope::view-transition-old(root),
+:scope::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+}

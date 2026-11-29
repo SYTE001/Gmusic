@@ -13,11 +13,13 @@ import { useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 export function SegmentedControl<T extends string>({
   value,
   onChange,
+  onClickOption,
   options,
   label,
 }: {
   value: T;
   onChange: (value: T) => void;
+  onClickOption?: (value: T, origin: { x: number; y: number }) => void;
   options: readonly { value: T; label: string }[];
   label: string;
 }) {
@@ -68,7 +70,7 @@ export function SegmentedControl<T extends string>({
                 ? "bg-surface-raised text-text-primary shadow-sm"
                 : "text-text-secondary hover:text-text-primary"
             }`}
-            onClick={() => onChange(option.value)}
+            onClick={event => onClickOption ? onClickOption(option.value, { x: event.clientX, y: event.clientY }) : onChange(option.value)}
           >
             {option.label}
           </button>

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
+import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDynamicIslandStore, type IslandAnimationStage } from "../stores/dynamicIslandStore";
 import { useLibraryStore, useTrackById } from "../stores/libraryStore";
@@ -17,35 +18,6 @@ import {
   WarningIcon,
 } from "./Icons";
 import "./DynamicIslandMediaCard.css";
-
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() => {
-    if (typeof window === "undefined") return false;
-    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    const attr = typeof document !== "undefined" ? document.documentElement.dataset.motion : undefined;
-    return attr === "on" || (attr !== "off" && Boolean(media?.matches));
-  });
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    const update = () => {
-      const attr = document.documentElement.dataset.motion;
-      setReduced(attr === "on" || (attr !== "off" && Boolean(media?.matches)));
-    };
-
-    media?.addEventListener?.("change", update);
-    const observer = new MutationObserver(update);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
-
-    return () => {
-      media?.removeEventListener?.("change", update);
-      observer.disconnect();
-    };
-  }, []);
-
-  return reduced;
-}
 
 /** Vertical (swipe-up) intent threshold before pointer capture is taken. */
 const SWIPE_INTENT_PX = 8;
