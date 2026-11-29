@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { LocalLibraryCard, SidebarContent, focusVisibleSearch } from "./Sidebar";
 import { CloudBadge, MobileTopBar, OfflineBadge } from "./TopBar";
@@ -156,11 +156,11 @@ export function AppShell() {
             onOpenCommandPalette={() => setPaletteOpen(true)}
           />
           <main id="main-content" className="min-h-0 flex-1 overflow-y-auto" tabIndex={-1}>
-            <div className="mx-auto w-full max-w-[1400px] px-4 pb-8 pt-5 md:px-8 md:pt-7 lg:pb-10">
+            <PageEntrance>
               <TrackActionsProvider>
                 <Outlet context={commandControls} />
               </TrackActionsProvider>
-            </div>
+            </PageEntrance>
           </main>
         </div>
 
@@ -236,6 +236,16 @@ export function AppShell() {
       <DynamicIslandNotification onOpenQueue={() => setQueueOpen(true)} />
       <Toasts />
       <AriaLiveAnnouncer />
+    </div>
+  );
+}
+
+function PageEntrance({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const softAmbient = useDesktopAppearanceStore(s => s.supported && s.preset === "soft-ambient");
+  return (
+    <div key={softAmbient ? pathname : undefined} className="page-transition mx-auto w-full max-w-[1400px] px-4 pb-8 pt-5 md:px-8 md:pt-7 lg:pb-10">
+      {children}
     </div>
   );
 }

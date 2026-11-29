@@ -10,13 +10,13 @@ export function PageSkeleton({ rows = 5, tiles = 0 }: { rows?: number; tiles?: n
       {tiles > 0 && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {Array.from({ length: tiles }).map((_, index) => (
-            <div key={index} className="aspect-square animate-pulse rounded-tile bg-surface-hover" />
+            <div key={index} className="aspect-square animate-pulse skeleton-shimmer rounded-tile bg-surface-hover" />
           ))}
         </div>
       )}
       <div className="space-y-2">
         {Array.from({ length: rows }).map((_, index) => (
-          <div key={index} className="h-14 animate-pulse rounded-lg bg-surface-hover" />
+          <div key={index} className="h-14 animate-pulse skeleton-shimmer rounded-lg bg-surface-hover" />
         ))}
       </div>
     </div>

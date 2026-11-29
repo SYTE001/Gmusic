@@ -1,3 +1,6 @@
+import { FluidSquare } from "../appearance/FluidSquare";
+import { revealThemeChange } from "../appearance/themeReveal";
+import { useVisualModeStore, VISUAL_MODES } from "../appearance/visualMode";
 import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { useSettingsStore } from "../../stores/settingsStore";
@@ -110,6 +113,7 @@ type RestoreState =
 export function SettingsPage() {
   const prefs = useSettingsStore((state) => state.prefs);
   const update = useSettingsStore((state) => state.update);
+  const mode = useVisualModeStore(s => s.mode);
   const appearance = useDesktopAppearanceStore();
   const commandControls = useOutletContext<CommandControls | null>();
   const sections = commandControls
@@ -291,7 +295,12 @@ export function SettingsPage() {
               <Row label="Theme" hint="Light, Dark, or follow your device's appearance.">
                 <SegmentedControl
                   value={prefs.theme}
-                  onChange={(value) => update({ theme: value })}
+                  onChange={value => update({ theme: value })}
+                  onClickOption={(value, origin) => {
+                    const apply = () => update({ theme: value });
+                    if (origin && appearance.preset === "soft-ambient" && prefs.reducedMotion !== "on") revealThemeChange(apply, origin);
+                    else apply();
+                  }}
                   options={[
                     { value: "light", label: "Light" },
                     { value: "dark", label: "Dark" },
@@ -310,6 +319,25 @@ export function SettingsPage() {
                     options={[{ value: "classic", label: "Classic" }, { value: "soft-ambient", label: "Soft Ambient" }]}
                     label="Desktop appearance"
                   />
+                </Row>
+              )}
+              {appearance.supported && appearance.preset === "soft-ambient" && (
+                <Row label="Visual quality">
+                  <div className="group flex items-center gap-2">
+                    <FluidSquare
+                      color1="var(--gm-ambient-color)"
+                      color2="var(--gm-cover-strip, var(--gm-ambient-color))"
+                    />
+                    <SegmentedControl
+                      value={mode}
+                      onChange={useVisualModeStore.getState().setMode}
+                      options={VISUAL_MODES.map(value => ({
+                        value,
+                        label: value[0].toUpperCase() + value.slice(1),
+                      }))}
+                      label="Visual quality"
+                    />
+                  </div>
                 </Row>
               )}
               <Row label="Artwork background tint" hint="Tint Now Playing with a soft color from the current cover.">
