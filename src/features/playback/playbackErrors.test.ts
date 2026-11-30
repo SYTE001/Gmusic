@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlaybackStore, bindPlaybackHelpers } from "../../stores/playbackStore";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { useDynamicIslandStore } from "../../stores/dynamicIslandStore";
-import { revalidateAccess } from "../../services/file-access/FileAccessService";
+import { revalidateAccess, resolveTrackSource } from "../../services/file-access/FileAccessService";
 import { repository } from "../../services/indexeddb/LibraryRepository";
 import type { Track } from "../../types";
 
@@ -427,30 +427,27 @@ describe("Playback error classification, Broken track detection & Dynamic Island
     expect(notif?.category).toBe("permission");
   });
 
-  it("requests handle permission within the Play gesture for handle-backed tracks and plays when granted", async () => {
+  it("keeps ordinary playback, retry and queue advance prompt-free until file access is explicitly restored", async () => {
     const track = createMockTrack("handle-recover", { accessMode: "handle", availability: "permission-required" });
+    const first = createMockTrack("first");
     let permissionState: "prompt" | "granted" = "prompt";
     const requestPermission = vi.fn(async () => {
       permissionState = "granted";
       return "granted" as const;
     });
-    vi.spyOn(repository, "getHandle").mockResolvedValue({
+    vi.spyOn(repository, "getHandle").mockImplementation(async (id) => id === track.id ? ({
       queryPermission: async () => permissionState,
       requestPermission,
       getFile: async () => new File([new Uint8Array(8)], "song.mp3", { type: "audio/mpeg" }),
-    } as unknown as FileSystemFileHandle);
+    } as unknown as FileSystemFileHandle) : undefined);
+    await repository.putTrackWithFiles(first, { audio: new Blob(["audio"]) });
+    await repository.putTracks([track]);
+    useLibraryStore.setState({ tracks: [first, track] });
 
-    let availabilityMarked: string | null = null;
     bindPlaybackHelpers({
-      getTrackForPlayback: async () => track,
-      resolveSource: async () => ({
-        ok: permissionState === "granted",
-        url: "blob:recovered",
-        release: () => {},
-      } as never),
-      markTrackAvailability: async (_id, avail) => {
-        availabilityMarked = avail;
-      },
+      getTrackForPlayback: async (id) => id === first.id ? first : track,
+      resolveSource: resolveTrackSource,
+      markTrackAvailability: async () => {},
       notifyTrackStarted: async () => {},
     });
 
@@ -467,10 +464,21 @@ describe("Playback error classification, Broken track detection & Dynamic Island
       dispose: () => {},
     });
 
-    await usePlaybackStore.getState().startTrack(track.id, { autoplay: true });
+    const playback = usePlaybackStore.getState();
+    await playback.startTrack(track.id, { autoplay: true });
+    expect(usePlaybackStore.getState().error?.action).toBe("grant-permission");
+    playback.togglePlay();
+    await vi.waitFor(() => expect(usePlaybackStore.getState().status).toBe("error"));
 
+    usePlaybackStore.setState({ queueTrackIds: [first.id, track.id], queueIndex: 0, repeatMode: "off" });
+    await playback.startTrack(first.id);
+    playback.handleEngineEnded();
+    await vi.waitFor(() => expect(usePlaybackStore.getState()).toMatchObject({ currentTrackId: track.id, status: "error" }));
+    expect(requestPermission).not.toHaveBeenCalled();
+
+    expect(await useLibraryStore.getState().grantFileAccess(track.id)).toBe(true);
+    await playback.startTrack(track.id);
     expect(requestPermission).toHaveBeenCalledTimes(1);
-    expect(availabilityMarked).toBe("available");
     expect(usePlaybackStore.getState().isPlaying).toBe(true);
     vi.restoreAllMocks();
   });

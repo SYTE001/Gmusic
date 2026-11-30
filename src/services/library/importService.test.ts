@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import type { Track } from "../../types";
 import {
@@ -66,10 +66,12 @@ vi.mock("../indexeddb/LibraryRepository", () => ({
     putArtwork: (...args: unknown[]) => putArtwork(...(args as [string, Blob])),
     putHandle: (...args: unknown[]) => putHandle(...(args as [string, FileSystemFileHandle])),
     putAudioBlob: (...args: unknown[]) => putAudioBlob(...(args as [string, Blob])),
+    hasAudioBlob: async (id: string) => audioMap.has(id),
   },
 }));
 
-vi.mock("../file-access/FileAccessService", () => ({
+vi.mock("../file-access/FileAccessService", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../file-access/FileAccessService")>(),
   rememberSessionFile: vi.fn(),
 }));
 
@@ -107,6 +109,46 @@ function librarySoFar(): Track[] {
 async function run(files: File[]) {
   return importAudioItems(files, { existingTracks: librarySoFar(), storeCopies: true });
 }
+
+describe("mobile local audio imports", () => {
+  beforeEach(() => {
+    libraryMap.clear();
+    audioMap.clear();
+    putHandle.mockClear();
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Chrome Android");
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("stores a copy instead of a handle, even with an older opt-out preference", async () => {
+    const file = audioFile("Mobile Song.mp3", "mobile audio");
+    const handle = { kind: "file", name: file.name, getFile: async () => file } as FileSystemFileHandle;
+    const options = { existingTracks: [] as Track[], storeCopies: false };
+    const imported = await importAudioItems([handle], options);
+    const [track] = imported.newTracks!;
+
+    expect(track.accessMode).toBe("stored-copy");
+    expect(audioMap.get(track.id)).toBe(file);
+    expect(putHandle).not.toHaveBeenCalled();
+    expect((await importAudioItems([file], { ...options, existingTracks: [track] })).duplicatesSkipped).toBe(1);
+  });
+
+  it("reimports an existing cloud track in place when its local audio was evicted", async () => {
+    const file = audioFile("Mobile Recovery.mp3", "recoverable audio");
+    const [track] = (await run([file])).newTracks!;
+    audioMap.delete(track.id);
+    const existing = { ...track, accessMode: "cloud", objectKey: "cloud-audio", isLiked: true, playCount: 3 } as const;
+    libraryMap.set(existing.id, existing);
+
+    const result = await importAudioItems([file], { existingTracks: [existing], storeCopies: false });
+
+    expect(result.added).toBe(0);
+    expect(result.updatedTracks).toEqual([expect.objectContaining({
+      id: existing.id, accessMode: "stored-copy", objectKey: "cloud-audio", isLiked: true, playCount: 3,
+    })]);
+    expect(audioMap.get(existing.id)).toBe(file);
+  });
+});
 
 describe("Windows import metadata", () => {
   it.each([

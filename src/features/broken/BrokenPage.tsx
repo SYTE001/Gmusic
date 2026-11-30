@@ -88,22 +88,9 @@ export function BrokenPage() {
   const handleGrantAccess = async (track: Track) => {
     const ok = await grantFileAccess(track.id);
     if (ok) {
-      toast("success", `Granted file access for “${track.title}”.`);
+      toast("success", `“${track.title}” is available.`);
     } else {
-      toast("error", "Grant access to this audio file.");
-    }
-  };
-
-  const handleGrantAllAccess = async () => {
-    let grantedCount = 0;
-    for (const track of permissionTracks) {
-      const ok = await grantFileAccess(track.id);
-      if (ok) grantedCount += 1;
-    }
-    if (grantedCount > 0) {
-      toast("success", `Granted access to ${grantedCount} track${grantedCount === 1 ? "" : "s"}.`);
-    } else {
-      toast("error", "Grant access to this audio file.");
+      toast("error", "Use “Locate file” in the library track menu to reconnect this song.");
     }
   };
 
@@ -354,18 +341,9 @@ export function BrokenPage() {
                 Permission required ({permissionTracks.length})
               </h2>
               <p className="text-xs text-text-secondary">
-                These tracks use retained local file handles and are not corrupted. Grant access or press Play to recover them.
+                Grant access, or use “Locate file” in the library track menu to reconnect a song.
               </p>
             </div>
-            {permissionTracks.length > 1 && (
-              <button
-                type="button"
-                className="shrink-0 rounded-lg bg-accent-strong px-3 py-1.5 text-xs font-medium text-accent-contrast"
-                onClick={() => void handleGrantAllAccess()}
-              >
-                Grant access to all
-              </button>
-            )}
           </div>
           <div className="divide-y rounded-xl border bg-surface border-line">
             {permissionTracks.map((track) => renderTrackRow(track, "permission"))}

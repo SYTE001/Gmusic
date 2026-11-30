@@ -108,10 +108,19 @@ export function fileSystemAccessSupported(): boolean {
   return typeof window !== "undefined" && "showOpenFilePicker" in window;
 }
 
+export function isMobileWeb(): boolean {
+  if (isTauriRuntime() || typeof navigator === "undefined") return false;
+  const { userAgent, userAgentData } = navigator as Navigator & { userAgentData?: { platform: string } };
+  if (userAgentData?.platform === "Android") return true;
+  return /Android|iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1);
+}
+
 /** Non-throwing permission probe; returns "denied" only when explicitly denied. */
 export async function queryHandlePermission(handle: FileSystemFileHandle): Promise<PermissionState> {
   const queryable = handle as PermissionsQueryableHandle;
-  if (typeof queryable.queryPermission !== "function") return "granted";
+  if (typeof queryable.queryPermission !== "function") {
+    return typeof queryable.requestPermission === "function" ? "prompt" : "granted";
+  }
   try {
     return await queryable.queryPermission({ mode: "read" });
   } catch {
@@ -120,13 +129,22 @@ export async function queryHandlePermission(handle: FileSystemFileHandle): Promi
 }
 
 /** Must be called from a user gesture handler. */
-export async function requestHandlePermission(handle: FileSystemFileHandle): Promise<PermissionState> {
+async function requestHandlePermission(handle: FileSystemFileHandle): Promise<PermissionState> {
   const requestable = handle as PermissionsQueryableHandle;
-  if (typeof requestable.requestPermission !== "function") return "granted";
+  if (typeof requestable.requestPermission !== "function" || navigator.userActivation?.isActive === false) return "denied";
   try {
     return await requestable.requestPermission({ mode: "read" });
   } catch {
     return "denied";
+  }
+}
+
+async function copyMobileHandleAudio(track: Track, file: File): Promise<void> {
+  if (track.accessMode !== "handle" || !isMobileWeb()) return;
+  try {
+    await repository.copyHandleAudio(track.id, file);
+  } catch (error) {
+    console.warn("Could not store a local audio copy:", error);
   }
 }
 
@@ -203,7 +221,7 @@ export async function preloadTrackSource(track: Track): Promise<void> {
     return;
   }
 
-  if (track.accessMode === "stored-copy") {
+  if (track.accessMode === "stored-copy" || isMobileWeb()) {
     const storedBlob = await repository.getAudioBlob(track.id);
     if (storedBlob && activeUrl?.trackId !== track.id) {
       clearPreloadedTrackSource();
@@ -213,7 +231,8 @@ export async function preloadTrackSource(track: Track): Promise<void> {
     }
   }
 
-  if (track.accessMode === "handle") {
+  // Resolve legacy mobile handles on demand so playback also saves the copy.
+  if (track.accessMode === "handle" && !isMobileWeb()) {
     const handle = await repository.getHandle(track.id);
     if (handle && (await queryHandlePermission(handle)) === "granted") {
       try {
@@ -273,9 +292,11 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
     }
   }
 
-  // Fast-path for stored-copy tracks: read audio blob directly without a
-  // redundant handles store round-trip first.
-  if (track.accessMode === "stored-copy") {
+  // Mobile handles are not reliably persistent across visits; prefer their
+  // stored copy before asking the browser to re-open the selected file.
+  const mobileWeb = isMobileWeb();
+  const storedCopyChecked = track.accessMode === "stored-copy" || mobileWeb;
+  if (storedCopyChecked) {
     const storedBlob = await repository.getAudioBlob(track.id);
     if (storedBlob) {
       return activateBlobSource(track.id, storedBlob);
@@ -287,7 +308,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
   //    remaining sources instead of declaring the track missing; an
   //    *ungranted* handle is remembered for the permission-required step
   //    below, after the permission-free sources had their chance.
-  const handle = await repository.getHandle(track.id);
+  const handle = !mobileWeb || track.accessMode === "handle" ? await repository.getHandle(track.id) : undefined;
   let ungrantedPermission: "prompt" | "denied" | null = null;
   let handleReadError: string | null = null;
   if (handle) {
@@ -295,6 +316,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
     if (permission === "granted") {
       try {
         const file = await handle.getFile();
+        void copyMobileHandleAudio(track, file);
         return activateBlobSource(track.id, file);
       } catch (error) {
         handleReadError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
@@ -307,7 +329,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
   }
 
   // 2. Audio bytes stored in IndexedDB (if not already checked above).
-  if (track.accessMode !== "stored-copy") {
+  if (!storedCopyChecked) {
     const storedBlob = await repository.getAudioBlob(track.id);
     if (storedBlob) {
       return activateBlobSource(track.id, storedBlob);
@@ -322,28 +344,19 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
     }
   }
 
-  // 4. No local bytes anywhere. A pending or denied handle permission is the
-  //    local-first recovery path — one click re-grants the real file — and
-  //    stays preferable to silently streaming the cloud copy.
-  if (handle && ungrantedPermission) {
-    const detail =
-      ungrantedPermission === "denied"
-        ? "Grant access to this audio file. File access was denied — grant access again or re-link the file."
-        : "Grant access to this audio file.";
-    const originalError = `PermissionState: ${ungrantedPermission}`;
-    void diagnoseTrackSource(track, `permission-required: ${originalError}`);
-    return {
-      ok: false,
-      reason: "permission-required",
-      detail,
-      originalError,
-    };
-  }
-
-  // 5. Cloud copy: a signed URL the Worker mints per object — never a
-  //    persisted Track field.
+  // 4. Cloud copy: prefer streaming over a browser permission prompt. The
+  //    signed URL is minted per object and is never persisted on the Track.
   if (track.objectKey) {
     if (deviceIsOffline()) {
+      if (handle && ungrantedPermission) {
+        const detail = "You are offline. Grant file access or re-link the file to play it locally.";
+        return {
+          ok: false,
+          reason: "permission-required",
+          detail,
+          originalError: `PermissionState: ${ungrantedPermission}; Navigator offline`,
+        };
+      }
       const detail =
         "This song is stored in the cloud and is not cached on this device. Reconnect to the internet to play it.";
       const originalError = "Navigator offline (no cached local copy)";
@@ -364,8 +377,18 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
       const url = await getPlayUrl(track.objectKey);
       return { ok: true, url, release: () => undefined };
     } catch (error) {
-      const detail = "Could not retrieve the cloud audio.";
       const originalError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      if (handle && ungrantedPermission) {
+        const detail = "Cloud playback is unavailable. Grant file access or locate/re-import the file.";
+        void diagnoseTrackSource(track, `permission-required: ${originalError}`);
+        return {
+          ok: false,
+          reason: "permission-required",
+          detail,
+          originalError,
+        };
+      }
+      const detail = "Could not retrieve the cloud audio.";
       void diagnoseTrackSource(track, `cloud-unavailable: ${originalError}`);
       return {
         ok: false,
@@ -374,6 +397,20 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
         originalError,
       };
     }
+  }
+
+  // 5. No permission-free source remains; permission recovery must be an
+  //    explicit user action in playback or the track menu.
+  if (handle && ungrantedPermission) {
+    const detail = "Use “Grant file access” or “Locate file” in the track menu.";
+    const originalError = `PermissionState: ${ungrantedPermission}`;
+    void diagnoseTrackSource(track, `permission-required: ${originalError}`);
+    return {
+      ok: false,
+      reason: "permission-required",
+      detail,
+      originalError,
+    };
   }
 
   const detail = "Audio file not found. Locate or re-import it.";
@@ -398,6 +435,7 @@ export async function revalidateAccess(
   options?: { changedOnly?: boolean },
 ): Promise<Map<string, Track["availability"]>> {
   const updates = new Map<string, Track["availability"]>();
+  const mobileWeb = isMobileWeb();
   const record = (track: Track, availability: Track["availability"]) => {
     if (!options?.changedOnly || track.availability !== availability) {
       updates.set(track.id, availability);
@@ -446,9 +484,13 @@ export async function revalidateAccess(
       record(track, track.objectKey ? (deviceIsOffline() ? "offline" : "available") : "missing");
       continue;
     }
-    if (track.accessMode === "handle") {
-      const playableWithoutHandle = (await repository.hasAudioBlob(track.id)) || sessionFiles.has(track.id);
-      const handle = await repository.getHandle(track.id);
+    if (track.accessMode === "handle" || track.accessMode === "stored-copy") {
+      if (sessionFiles.has(track.id) || await repository.hasAudioBlob(track.id)) {
+        record(track, "available");
+        continue;
+      }
+      const cloudFallback = track.objectKey ? (deviceIsOffline() ? "offline" : "available") : "missing";
+      const handle = !mobileWeb || track.accessMode === "handle" ? await repository.getHandle(track.id) : undefined;
       if (handle) {
         const permission = await queryHandlePermission(handle);
         if (permission === "granted") {
@@ -458,19 +500,13 @@ export async function revalidateAccess(
             await handle.getFile();
             record(track, "available");
           } catch {
-            record(track, playableWithoutHandle ? "available" : "missing");
+            record(track, cloudFallback);
           }
         }
-        // Not granted — but a stored copy plays without any permission.
-        else record(track, playableWithoutHandle ? "available" : "permission-required");
+        else record(track, cloudFallback === "available" ? "available" : "permission-required");
         continue;
       }
-      // Handle record gone: the stored copy or session file still plays.
-      record(track, playableWithoutHandle ? "available" : "missing");
-      continue;
-    }
-    if (track.accessMode === "stored-copy") {
-      record(track, (await repository.hasAudioBlob(track.id)) ? "available" : "missing");
+      record(track, cloudFallback);
       continue;
     }
     // session-only tracks cannot survive a reload; the cloud copy decides
@@ -496,14 +532,38 @@ export async function hasLocalCopy(trackId: string): Promise<boolean> {
   return (await repository.hasAudioBlob(trackId)) || sessionFiles.has(trackId);
 }
 
+type AccessRecovery = "granted" | "available" | "denied" | "no-handle";
+let pendingPermission: { trackId: string; request: Promise<AccessRecovery> } | undefined;
+
 /** User-gesture handler: re-requests permission for a handle-backed track. */
-export async function regainHandleAccess(track: Track): Promise<"granted" | "denied" | "no-handle"> {
-  const handle = await repository.getHandle(track.id);
-  if (!handle) return "no-handle";
-  const current = await queryHandlePermission(handle);
-  if (current === "granted") return "granted";
-  const permission = await requestHandlePermission(handle);
-  return permission === "granted" ? "granted" : "denied";
+export async function regainHandleAccess(track: Track): Promise<AccessRecovery> {
+  if (pendingPermission) {
+    return pendingPermission.trackId === track.id ? pendingPermission.request : "denied";
+  }
+
+  const request = (async (): Promise<AccessRecovery> => {
+    if (sessionFiles.has(track.id) || await repository.hasAudioBlob(track.id)) return "available";
+    const handle = await repository.getHandle(track.id);
+    if (!handle) return "no-handle";
+    const current = await queryHandlePermission(handle);
+    if (current !== "granted" && track.objectKey && !deviceIsOffline()) {
+      if (await getPlayUrl(track.objectKey).catch(() => null)) return "available";
+    }
+    if (current === "denied") return "denied";
+    if (current !== "granted" && await requestHandlePermission(handle) !== "granted") return "denied";
+    try {
+      await copyMobileHandleAudio(track, await handle.getFile());
+      return "granted";
+    } catch {
+      return "no-handle";
+    }
+  })();
+  pendingPermission = { trackId: track.id, request };
+  try {
+    return await request;
+  } finally {
+    pendingPermission = undefined;
+  }
 }
 
 /**
@@ -543,7 +603,7 @@ export async function relinkTrackWithFile(
   }
 
   const updated: Track = { ...track, availability: "available", broken: null };
-  if ("getFile" in file && fileSystemAccessSupported()) {
+  if ("getFile" in file && !isMobileWeb() && fileSystemAccessSupported()) {
     await repository.putHandle(track.id, file);
     await repository.deleteAudioBlob(track.id);
     updated.accessMode = "handle";

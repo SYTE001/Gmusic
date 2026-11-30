@@ -92,8 +92,8 @@ export function CloudMigrationSection() {
         <div className="space-y-1.5">
           {needsAccess.length > 0 && (
             <p className="text-xs text-text-secondary">
-              {needsAccess.length} track{needsAccess.length === 1 ? "" : "s"} need file access again — play them once to
-              re-grant permission, or use “Locate file” in the track menu.
+              {needsAccess.length} track{needsAccess.length === 1 ? "" : "s"} need file access again. Use “Grant file access”
+              or “Locate file” in the track menu, then retry.
             </p>
           )}
           {missing.length > 0 && (

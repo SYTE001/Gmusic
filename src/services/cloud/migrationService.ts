@@ -1,6 +1,6 @@
 import type { Track } from "../../types";
 import { repository } from "../indexeddb/LibraryRepository";
-import { getSessionFile, queryHandlePermission, requestHandlePermission } from "../file-access/FileAccessService";
+import { getSessionFile, isMobileWeb, queryHandlePermission } from "../file-access/FileAccessService";
 import { authorizeDesktopPaths, isTauriRuntime, toDesktopAudioUrl } from "../platform/desktop";
 import { completeUpload, deleteCloudObject, getPlayUrl, requestUploadUrl, CloudStorageError } from "./r2StorageService";
 import { upsertCloudTracks } from "./cloudLibraryService";
@@ -144,13 +144,14 @@ export function resolveAudioMimeType(fileName: string, detectedMimeType?: string
  */
 export async function resolveLocalAudioForTrack(
   track: Track,
-  options: { promptForPermission?: boolean } = {},
 ): Promise<File | null> {
-  const handle = await repository.getHandle(track.id);
+  const mobileWeb = isMobileWeb();
+  const mobileCopy = mobileWeb ? await repository.getAudioBlob(track.id) : undefined;
+  const handle = !mobileWeb || (!mobileCopy && track.accessMode === "handle")
+    ? await repository.getHandle(track.id)
+    : undefined;
   if (handle) {
-    let permission = await queryHandlePermission(handle);
-    // Only valid inside a user gesture (the migration is started by a click).
-    if (permission !== "granted" && options.promptForPermission) permission = await requestHandlePermission(handle);
+    const permission = await queryHandlePermission(handle);
     if (permission === "granted") {
       try {
         const file = await handle.getFile();
@@ -163,7 +164,7 @@ export async function resolveLocalAudioForTrack(
       }
     }
   }
-  const blob = await repository.getAudioBlob(track.id);
+  const blob = mobileWeb ? mobileCopy : await repository.getAudioBlob(track.id);
   if (blob) {
     return blob instanceof File
       ? blob
@@ -464,31 +465,6 @@ export async function runMigration(
   );
   const remaining = [...queue];
 
-  // Pre-request handle permissions upfront while the user gesture is active,
-  // before any slow network upload can consume transient activation.
-  for (const item of remaining) {
-    if (cancelRequested) break;
-    const track = allTracks.find((candidate) => candidate.id === item.trackId);
-    if (!track) continue;
-    const handle = await repository.getHandle(track.id);
-    if (handle) {
-      const current = await queryHandlePermission(handle);
-      if (current !== "granted") {
-        const granted = await requestHandlePermission(handle);
-        if (granted === "granted") {
-          item.status = "pending";
-          item.error = null;
-          if (track.availability !== "available") {
-            await repository.updateTrack(track.id, { availability: "available" }).catch(() => undefined);
-          }
-        }
-      } else if (item.status === "needs-access") {
-        item.status = "pending";
-        item.error = null;
-      }
-    }
-  }
-
   const emit = () => {
     recompute(progress);
     options.onProgress?.({ ...progress, items: progress.items.map((item) => ({ ...item })) });
@@ -509,12 +485,12 @@ export async function runMigration(
     progress.currentTitle = track.title;
     emit();
 
-    const file = await resolveLocalAudioForTrack(track, { promptForPermission: true });
+    const file = await resolveLocalAudioForTrack(track);
     if (!file) {
       const handle = await repository.getHandle(track.id);
       item.status = handle ? "needs-access" : "failed";
       item.error = handle
-        ? "File access was not granted. Allow access to the file, then retry."
+        ? "Use “Grant file access” or “Locate file” in the track menu, then retry."
         : "The audio file could not be opened. Use “Locate file” to re-link it, then retry.";
       return;
     }

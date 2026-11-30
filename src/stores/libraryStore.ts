@@ -592,8 +592,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   grantFileAccess: async (trackId) => {
     const track = get().tracks.find((item) => item.id === trackId);
     if (!track) return false;
-    const result = await regainHandleAccess(track);
-    if (result === "granted") {
+    const result = await regainHandleAccess(track).catch(() => "denied");
+    if (result === "granted" || result === "available") {
       await repository.updateTrack(trackId, { availability: "available" });
       set({ tracks: get().tracks.map((item) => (item.id === trackId ? { ...item, availability: "available" } : item)) });
       return true;
@@ -604,10 +604,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   relinkTrack: async (trackId, file) => {
     const track = get().tracks.find((item) => item.id === trackId);
     if (!track) return;
-    const { updated, warning } = await relinkTrackWithFile(track, file);
-    set({ tracks: get().tracks.map((item) => (item.id === trackId ? updated : item)) });
-    if (warning) toast("info", warning);
-    else toast("success", `Linked "${updated.title}" to the selected file.`);
+    try {
+      const { updated, warning } = await relinkTrackWithFile(track, file);
+      set({ tracks: get().tracks.map((item) => (item.id === trackId ? updated : item)) });
+      if (warning) toast("info", warning);
+      else toast("success", `Linked "${updated.title}" to the selected file.`);
+    } catch (error) {
+      toast("error", error instanceof Error ? error.message : "The selected file could not be linked.");
+    }
   },
 
   markTrackPlayed: async (trackId) => {

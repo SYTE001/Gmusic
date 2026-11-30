@@ -17,7 +17,7 @@ import {
 } from "../../services/backup/backupService";
 import { repository } from "../../services/indexeddb/LibraryRepository";
 import { resetPlaybackState } from "../../stores/libraryStore";
-import { fileSystemAccessSupported } from "../../services/file-access/FileAccessService";
+import { fileSystemAccessSupported, isMobileWeb } from "../../services/file-access/FileAccessService";
 import { isTauriRuntime } from "../../services/platform/desktop";
 import { humanBytes } from "../../utils/misc";
 import { APP_VERSION, type Track } from "../../types";
@@ -502,14 +502,21 @@ export function SettingsPage() {
               <Row
                 label="Keep copies of audio in this app"
                 hint={
-                  isTauriRuntime()
-                    ? "Desktop keeps direct access to your local music files without copying them into app storage."
-                    : fileSystemAccessSupported()
-                      ? "Files imported through the folder/file fallback can't be re-opened after a reload; a stored copy keeps them playable. Uses device storage."
-                      : "This browser can't retain file access between visits, so copies keep your library playable after a reload. Uses device storage."
+                  isMobileWeb()
+                    ? "Mobile web stores a local audio copy so playback does not depend on repeated file permissions. Uses device storage."
+                    : isTauriRuntime()
+                      ? "Desktop keeps direct access to your local music files without copying them into app storage."
+                      : fileSystemAccessSupported()
+                        ? "Files imported through the folder/file fallback can't be re-opened after a reload; a stored copy keeps them playable. Uses device storage."
+                        : "This browser can't retain file access between visits, so copies keep your library playable after a reload. Uses device storage."
                 }
               >
-                <Toggle checked={prefs.storeAudioCopies} onChange={(value) => update({ storeAudioCopies: value })} label="Store audio copies" />
+                <Toggle
+                  checked={prefs.storeAudioCopies || isMobileWeb()}
+                  disabled={isMobileWeb()}
+                  onChange={(value) => update({ storeAudioCopies: value })}
+                  label="Store audio copies"
+                />
               </Row>
               {storage.persisted === false && navigator.storage?.persist && (
                 <div className="px-4 py-3">
@@ -954,7 +961,7 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
+function Toggle({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
@@ -962,11 +969,12 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (val
       aria-checked={checked}
       aria-label={label}
       title={label}
+      disabled={disabled}
       className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 border transition-colors ${
         checked
           ? "border-accent-strong bg-accent-strong"
           : "border-line-strong bg-surface-hover"
-      }`}
+      } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
       onClick={() => onChange(!checked)}
     >
       {/* In-flow flex knob: pinned 2px from the edges in both states, so the

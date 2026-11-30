@@ -75,14 +75,14 @@ export function useTrackActions() {
   const buildMenuItems = (track: Track, options?: { playlistId?: string }): MenuItemSpec[] => {
     const items: MenuItemSpec[] = [];
     if (track.availability !== "available") {
-      if (track.accessMode === "handle") {
+      if (track.availability === "permission-required") {
         items.push({
           kind: "action",
           label: "Grant file access",
           icon: <LinkIcon size={16} />,
           onSelect: () => {
             void grantFileAccess(track.id).then((granted) => {
-              if (granted) toast("success", "File access restored.");
+              if (granted) toast("success", "Track is available.");
               else toast("error", "Access was not granted. Use “Locate file” to re-link it.");
             });
           },

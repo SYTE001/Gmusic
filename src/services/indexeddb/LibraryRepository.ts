@@ -893,6 +893,18 @@ export class LibraryRepository {
     });
   }
 
+  /** Keep the legacy handle so it can still recover the source if the copy is evicted. */
+  async copyHandleAudio(trackId: string, blob: Blob): Promise<void> {
+    await withTransaction([STORES.tracks, STORES.audio], "readwrite", async (tx) => {
+      const track = await requestToPromise(tx.objectStore(STORES.tracks).get(trackId) as IDBRequest<Track | undefined>);
+      if (track?.accessMode !== "handle") return;
+      const audio = tx.objectStore(STORES.audio);
+      if ((await requestToPromise(audio.getKey(trackId))) === undefined) {
+        audio.put({ trackId, blob } satisfies AudioRecord);
+      }
+    });
+  }
+
   async deleteAudioBlob(trackId: string): Promise<void> {
     if (await this.useSqlite()) {
       await sqliteDeleteAudioBlob(trackId);

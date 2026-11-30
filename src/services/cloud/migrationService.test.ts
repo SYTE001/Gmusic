@@ -771,7 +771,7 @@ describe("partial upload recovery and permissions", () => {
     forgetSessionFile(track.id);
   });
 
-  it("asks for file permission when needed and reports needs-access when denied", async () => {
+  it("reports needs-access without requesting permission during migration", async () => {
     const track = makeTrack({ id: "perm-1", accessMode: "handle" });
     const requestPermission = vi.fn(async () => "denied");
     const handle = {
@@ -785,15 +785,16 @@ describe("partial upload recovery and permissions", () => {
     const progress = { ...initialMigrationProgress(), items: (await planMigration([track])).items };
     expect(progress.items[0]!.status).toBe("needs-access");
     await runMigration([track], progress);
-    expect(requestPermission).toHaveBeenCalled();
+    expect(requestPermission).not.toHaveBeenCalled();
     expect(progress.items[0]!.status).toBe("needs-access");
     expect(storage.uploads).toBe(0);
     vi.restoreAllMocks();
   });
 
-  it("recovers and uploads all 8 handle-backed tracks when permission is granted during migration", async () => {
+  it("uploads all 8 handle-backed tracks after the user restores access", async () => {
     const tracks: Track[] = [];
     const handles = new Map<string, FileSystemFileHandle>();
+    let permission: "prompt" | "granted" = "prompt";
     for (let i = 1; i <= 8; i += 1) {
       const id = `handle-track-${i}`;
       const track = makeTrack({
@@ -803,15 +804,10 @@ describe("partial upload recovery and permissions", () => {
         availability: "permission-required",
       });
       tracks.push(track);
-      let perm: "prompt" | "granted" = "prompt";
       handles.set(id, {
         kind: "file",
         name: `song-${i}.mp3`,
-        queryPermission: async () => perm,
-        requestPermission: async () => {
-          perm = "granted";
-          return "granted";
-        },
+        queryPermission: async () => permission,
         getFile: async () => new File([new Uint8Array(64)], `song-${i}.mp3`, { type: "audio/mpeg" }),
       } as unknown as FileSystemFileHandle);
     }
@@ -819,9 +815,9 @@ describe("partial upload recovery and permissions", () => {
     vi.spyOn(repository, "getHandle").mockImplementation(async (id: string) => handles.get(id));
 
     const plan = await planMigration(tracks);
-    // Before user gesture, all 8 handle-backed tracks need permission.
     expect(plan.needsAccess).toHaveLength(8);
 
+    permission = "granted";
     const progress = { ...initialMigrationProgress(), items: plan.items };
     await runMigration(tracks, progress);
 

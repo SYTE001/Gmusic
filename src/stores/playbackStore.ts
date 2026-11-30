@@ -26,7 +26,6 @@ import {
   clearPreloadedTrackSource,
   diagnoseTrackSource,
   preloadTrackSource,
-  regainHandleAccess,
   releaseActiveTrackSource,
   resolveTrackSource,
 } from "../services/file-access/FileAccessService";
@@ -81,7 +80,7 @@ type PlaybackActions = {
   playTrackFromContext(trackId: string, contextTrackIds: string[], context: PlaybackContext): void;
   startTrack(
     trackId: string,
-    options?: { startPositionMs?: number; autoplay?: boolean; requestPermission?: boolean; queueIndex?: number; coalesce?: boolean },
+    options?: { startPositionMs?: number; autoplay?: boolean; queueIndex?: number; coalesce?: boolean },
   ): Promise<void>;
   togglePlay(): void;
   play(): void;
@@ -487,7 +486,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     clearMediaArtwork();
     mediaSession?.clear();
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-    const isRapidSkip = options?.coalesce !== false && !options?.requestPermission && lastStartTrackAt > 0 && now - lastStartTrackAt < RAPID_SKIP_COALESCE_WINDOW_MS;
+    const isRapidSkip = options?.coalesce !== false && lastStartTrackAt > 0 && now - lastStartTrackAt < RAPID_SKIP_COALESCE_WINDOW_MS;
     lastStartTrackAt = now;
     preloadedForTrackId = null;
     autoSourceRetryUsed = false;
@@ -497,7 +496,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     // From this moment, any media event from the still-loaded previous
     // source is stale: this attempt owns the engine's next generation.
     acceptedSourceGeneration = expectNextSourceGeneration();
-    const { autoplay = true, startPositionMs, requestPermission, queueIndex, coalesce = true } = options ?? {};
+    const { autoplay = true, startPositionMs, queueIndex } = options ?? {};
     pendingSeekMs = startPositionMs ?? null;
     // Any explicit start consumes a pending session-resume so a later Play
     // cannot resurrect a stale position for a different attempt.
@@ -532,40 +531,6 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
         description: "This track is no longer in your library.",
       });
       return;
-    }
-
-    // A permission re-request must happen inside the user gesture that
-    // triggered this start (Chromium requires activation for the prompt).
-    const shouldRequestPermission =
-      requestPermission ??
-      (coalesce && autoplay && !isRapidSkip && (track.accessMode === "handle" || track.availability === "permission-required"));
-    if (shouldRequestPermission) {
-      const regained = await regainHandleAccess(track);
-      if (token !== loadToken) return;
-      if (regained === "granted") {
-        void playbackHelpers.markTrackAvailability(track.id, "available");
-      } else if (regained === "denied" && requestPermission) {
-        set({
-          status: "error",
-          isPlaying: false,
-          error: {
-            title: "Grant access to this audio file.",
-            detail: "The browser did not grant file access. Press play to try again, or re-link the file from its ⋯ menu.",
-            action: "grant-permission",
-          },
-        });
-        useDynamicIslandStore.getState().showNotification({
-          title: "Grant access to this audio file.",
-          description: "The browser did not grant file access. Tap to grant access.",
-          song: `${track.title} — ${track.artist || "Unknown Artist"}`,
-          trackId: track.id,
-          category: "permission",
-          errorCode: "NotAllowedError",
-        });
-        void playbackHelpers.markTrackAvailability(track.id, "permission-required");
-        void diagnoseTrackSource(track, "permission-required: File access was denied during permission request");
-        return;
-      }
     }
 
     perfMark(`skip:file-resolution:start:${token}`);
@@ -757,10 +722,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     // fixed since (file re-linked, access granted, copy stored). A repeat
     // failure simply refreshes the error state.
     if (state.status === "error") {
-      void get().startTrack(state.currentTrackId, {
-        autoplay: true,
-        requestPermission: state.error?.action === "grant-permission",
-      });
+      void get().startTrack(state.currentTrackId, { autoplay: true });
       return;
     }
     // A restored session has queue state but no loaded source yet; the first
