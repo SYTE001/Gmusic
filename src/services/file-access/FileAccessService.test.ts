@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { File as NodeFile } from "node:buffer";
 import type { Track } from "../../types";
 import { repository } from "../indexeddb/LibraryRepository";
 import {
@@ -7,6 +8,7 @@ import {
   regainHandleAccess,
   revalidateAccess,
   rememberSessionFile,
+  releaseActiveTrackSource,
   relinkTrackWithFile,
   resolveTrackSource,
 } from "./FileAccessService";
@@ -167,6 +169,89 @@ describe("resolution order (local first, cloud as fallback)", () => {
     const resolved = await resolveTrackSource(track);
     expect(resolved.ok).toBe(false);
     if (!resolved.ok) expect(resolved.reason).toBe("missing");
+  });
+});
+
+describe("mobile playback and recovery", () => {
+  beforeEach(async () => {
+    await repository.clearAllData();
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Chrome Android");
+    playUrls.keyToUrl.clear();
+    playUrls.failFor = null;
+    playUrls.refreshCount = 0;
+    setOnline(true);
+  });
+
+  afterEach(() => {
+    releaseActiveTrackSource();
+    setOnline(true);
+    vi.restoreAllMocks();
+  });
+
+  it("copies a granted legacy handle on playback and reopens offline without reading the handle", async () => {
+    const track = makeTrack({ accessMode: "handle", isLiked: true, playCount: 5 });
+    const file = new NodeFile(["audio"], track.fileName) as unknown as File;
+    await repository.putTracks([track]);
+    const getHandle = vi.spyOn(repository, "getHandle").mockResolvedValue(stubHandle("granted", async () => file));
+
+    expect((await resolveTrackSource(track)).ok).toBe(true);
+    await vi.waitFor(async () => expect((await repository.getAudioBlob(track.id))?.size).toBe(file.size));
+    expect(await (await repository.getAudioBlob(track.id))?.text()).toBe("audio");
+    expect(await repository.getTrack(track.id)).toEqual(track);
+
+    releaseActiveTrackSource();
+    setOnline(false);
+    getHandle.mockClear();
+    expect((await revalidateAccess([track])).get(track.id)).toBe("available");
+    expect((await resolveTrackSource(track)).ok).toBe(true);
+    expect(getHandle).not.toHaveBeenCalled();
+  });
+
+  it("keeps playback and metadata intact if the legacy copy write exceeds quota", async () => {
+    const track = makeTrack({ accessMode: "handle" });
+    await repository.putTracks([track]);
+    vi.spyOn(repository, "getHandle").mockResolvedValue(stubHandle("granted", async () => new File(["audio"], track.fileName)));
+    vi.spyOn(repository, "copyHandleAudio").mockRejectedValueOnce(new DOMException("Storage full", "QuotaExceededError"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect((await resolveTrackSource(track)).ok).toBe(true);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    expect(await repository.getTrack(track.id)).toEqual(track);
+    expect(await repository.hasAudioBlob(track.id)).toBe(false);
+  });
+
+  it("streams a synced track when its handle needs permission and its copy has been evicted", async () => {
+    const track = makeTrack({ accessMode: "handle", objectKey: "mobile-cloud", cloudStatus: "ready" });
+    await repository.putTracks([track]);
+    const requestPermission = vi.fn();
+    vi.spyOn(repository, "getHandle").mockResolvedValue({
+      ...brokenHandle("prompt"), requestPermission,
+    } as FileSystemFileHandle);
+    playUrls.keyToUrl.set("mobile-cloud", "https://r2.test/signed");
+
+    expect((await revalidateAccess([track])).get(track.id)).toBe("available");
+    expect(playUrls.refreshCount).toBe(0);
+    expect(await resolveTrackSource(track)).toMatchObject({ ok: true, url: "https://r2.test/signed" });
+    expect(await regainHandleAccess(track)).toBe("available");
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(await repository.hasAudioBlob(track.id)).toBe(false);
+  });
+
+  it("shares a single permission request and respects a denial on subsequent recovery", async () => {
+    const track = makeTrack({ accessMode: "handle" });
+    let permission: "prompt" | "denied" = "prompt";
+    const requestPermission = vi.fn(async () => {
+      permission = "denied";
+      return permission;
+    });
+    vi.spyOn(repository, "getHandle").mockResolvedValue({
+      ...brokenHandle("prompt"), queryPermission: async () => permission, requestPermission,
+    } as FileSystemFileHandle);
+
+    expect(await Promise.all([regainHandleAccess(track), regainHandleAccess(track)])).toEqual(["denied", "denied"]);
+    expect(await regainHandleAccess(track)).toBe("denied");
+    expect(requestPermission).toHaveBeenCalledOnce();
+    expect(await resolveTrackSource(track)).toMatchObject({ reason: "permission-required", detail: expect.stringContaining("Locate file") });
   });
 });
 

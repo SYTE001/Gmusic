@@ -8,7 +8,7 @@ import {
   pickAudioFolderWithPicker,
   type ImportItem,
 } from "../../services/library/importService";
-import { fileSystemAccessSupported } from "../../services/file-access/FileAccessService";
+import { fileSystemAccessSupported, isMobileWeb } from "../../services/file-access/FileAccessService";
 import { isTauriRuntime, pickDesktopAudioFiles, pickDesktopAudioFolder } from "../../services/platform/desktop";
 import { Modal } from "../../components/Modal";
 import { FolderIcon, ImportIcon } from "../../components/Icons";
@@ -153,7 +153,7 @@ export function ImportMusicButtons({ variant = "buttons" }: { variant?: "buttons
   const { run, busy } = useImportFlow();
   const inputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
-  const supportsPicker = fileSystemAccessSupported();
+  const supportsPicker = !isMobileWeb() && fileSystemAccessSupported();
   const desktopRuntime = isTauriRuntime();
 
   const onPickFiles = async () => {

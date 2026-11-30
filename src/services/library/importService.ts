@@ -4,7 +4,7 @@ import { parseAudioTags, probeAudioFile, probeAudioUrl } from "../metadata";
 import { hasTrackMetadataEdits, isCorruptedOrSuspiciousMetadata, type ParsedTags } from "../metadata/types";
 import { inferFilenameMetadata } from "../metadata/filename";
 import { repository } from "../indexeddb/LibraryRepository";
-import { rememberSessionFile } from "../file-access/FileAccessService";
+import { isMobileWeb, rememberSessionFile } from "../file-access/FileAccessService";
 import { extractDesktopEmbeddedArtwork } from "../platform/artwork";
 import {
   createDesktopSliceFile,
@@ -23,7 +23,7 @@ export type ImportProgress = {
 
 export type ImportOptions = {
   existingTracks: Track[];
-  /** Copy audio bytes into IndexedDB (used when handles are unavailable). */
+  /** Copy audio bytes into IndexedDB when the platform requires or the user requests it. */
   storeCopies: boolean;
   onProgress?: (progress: ImportProgress) => void;
 };
@@ -482,6 +482,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
   };
 
   const libraryTracks: Track[] = [...options.existingTracks];
+  const mobileWeb = isMobileWeb();
   const matchIndex = createImportMatchIndex(libraryTracks);
   const knownArtists = new Set(libraryTracks
     .filter((track) => !track.metadataFromFilename || hasTrackMetadataEdits(track))
@@ -546,7 +547,9 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
         index: matchIndex,
       });
 
-      const isHandle = await itemIsHandle(item);
+      const isHandle = !mobileWeb && await itemIsHandle(item);
+      const storeCopy = !isDesktop && !isHandle && (mobileWeb || options.storeCopies);
+      const accessMode = isDesktop ? "desktop-path" : isHandle ? "handle" : storeCopy ? "stored-copy" : "session-only";
 
       if (matchedCandidate) {
         const matchedTrack = matchedCandidate.match;
@@ -564,7 +567,8 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           matchedTrack.availability === "missing" ||
           matchedTrack.availability === "permission-required" ||
           matchedTrack.availability === "offline" ||
-          (isDesktop && matchedTrack.desktopPath !== item.path);
+          (isDesktop && matchedTrack.desktopPath !== item.path) ||
+          (mobileWeb && !(await repository.hasAudioBlob(matchedTrack.id)));
 
         if (comparison.hasImprovement || needsRelink) {
           const proposedTrack: Track = {
@@ -592,7 +596,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
             fileSize: file.size,
             mimeType: file.type || matchedTrack.mimeType,
             fingerprint: fingerprint || matchedTrack.fingerprint,
-            accessMode: isDesktop ? "desktop-path" : isHandle ? "handle" : options.storeCopies ? "stored-copy" : "session-only",
+            accessMode,
             desktopPath: isDesktop ? item.path : matchedTrack.desktopPath,
           };
 
@@ -603,7 +607,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
             updatedTrack = await repository.putTrackWithFiles(proposedTrack, {
               artwork: comparison.improvedArtwork,
               handle: isHandle ? (item as FileSystemFileHandle) : undefined,
-              audio: !isDesktop && !isHandle && options.storeCopies ? file : undefined,
+              audio: storeCopy ? file : undefined,
             }, (current) => ({
               ...proposedTrack,
               description: current.description,
@@ -623,7 +627,7 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
             done += 1;
             continue;
           }
-          if (!isDesktop && !isHandle && !options.storeCopies) rememberSessionFile(matchedTrack.id, file);
+          if (accessMode === "session-only") rememberSessionFile(matchedTrack.id, file);
           outcome.updated = (outcome.updated ?? 0) + 1;
           outcome.updatedTracks!.push(updatedTrack);
 
@@ -655,7 +659,6 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
           }
         }
 
-        const accessMode: Track["accessMode"] = isDesktop ? "desktop-path" : isHandle ? "handle" : options.storeCopies ? "stored-copy" : "session-only";
         const newTrackId = createId();
 
         if (isDesktop && !tags.artwork) {
@@ -692,9 +695,9 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
         await repository.putTrackWithFiles(track, {
           artwork: tags.artwork,
           handle: isHandle ? (item as FileSystemFileHandle) : undefined,
-          audio: !isDesktop && !isHandle && options.storeCopies ? file : undefined,
+          audio: storeCopy ? file : undefined,
         });
-        if (!isDesktop && !isHandle && !options.storeCopies) rememberSessionFile(track.id, file);
+        if (accessMode === "session-only") rememberSessionFile(track.id, file);
         outcome.newTracks!.push(track);
         if (accessMode === "session-only") outcome.sessionOnlyAdded += 1;
         outcome.added += 1;
