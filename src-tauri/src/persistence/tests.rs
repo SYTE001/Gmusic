@@ -17,6 +17,60 @@ fn sample_png_bytes(color: u8) -> Vec<u8> {
     buf
 }
 
+#[test]
+fn artwork_replacement_checks_current_track_and_artwork_in_the_transaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = open_and_initialize_db(&dir.path().join("library.sqlite3")).unwrap();
+    let art_dir = dir.path().join("artwork-v1");
+    let track = make_track("guarded-artwork", "Saved recording");
+    put_tracks(&mut conn, std::slice::from_ref(&track)).unwrap();
+    put_artwork(&mut conn, &art_dir, &track.id, &sample_png_bytes(10), None).unwrap();
+    let before = get_artwork(&conn, &art_dir, &track.id).unwrap().unwrap();
+    let mut condition = ArtworkWriteCondition {
+        expected_track: Some(track.clone()),
+        expected_version: Some(before.version),
+        only_if_missing: false,
+    };
+    put_artwork(&mut conn, &art_dir, &track.id, &sample_png_bytes(20), None).unwrap();
+    let current = get_artwork(&conn, &art_dir, &track.id).unwrap().unwrap();
+    assert!(!put_artwork(
+        &mut conn,
+        &art_dir,
+        &track.id,
+        &sample_png_bytes(30),
+        Some(&condition)
+    )
+    .unwrap());
+    assert_eq!(
+        get_artwork(&conn, &art_dir, &track.id)
+            .unwrap()
+            .unwrap()
+            .version,
+        current.version
+    );
+
+    condition.expected_version = Some(current.version);
+    assert!(put_artwork(
+        &mut conn,
+        &art_dir,
+        &track.id,
+        &sample_png_bytes(30),
+        Some(&condition)
+    )
+    .unwrap());
+    delete_tracks(&mut conn, &art_dir, std::slice::from_ref(&track.id)).unwrap();
+    condition.expected_version = None;
+    assert!(!put_artwork(
+        &mut conn,
+        &art_dir,
+        &track.id,
+        &sample_png_bytes(40),
+        Some(&condition)
+    )
+    .unwrap());
+    assert!(get_artwork(&conn, &art_dir, &track.id).unwrap().is_none());
+}
+
 fn make_track(id: &str, title: &str) -> TrackDto {
     TrackDto {
         id: id.into(),
@@ -38,6 +92,7 @@ fn make_track(id: &str, title: &str) -> TrackDto {
         fingerprint: Some(format!("fp-{id}")),
         metadata_from_filename: false,
         metadata_edited: None,
+        custom_artwork: None,
         broken: None,
         description: Some("Classic track".into()),
         updated_at: Some(2500),
@@ -85,10 +140,12 @@ fn edited_identity_survives_v1_upgrade_and_database_reopen() {
     let mut conn = open_and_initialize_db(&db_path).unwrap();
     let mut track = get_track(&conn, "stable").unwrap().unwrap();
     assert_eq!(track.metadata_edited, None);
+    assert_eq!(track.custom_artwork, None);
     assert_eq!(track.description.as_deref(), Some(""));
     track.title = "Édition spéciale".into();
     track.artist = "Beyoncé".into();
     track.metadata_edited = Some(true);
+    track.custom_artwork = Some(true);
     put_tracks(&mut conn, std::slice::from_ref(&track)).unwrap();
     drop(conn);
 
@@ -241,13 +298,17 @@ fn track_playlist_lyrics_prefs_and_artwork_crud_preserves_ordering_and_relations
 
     // Artwork deduplicated via native artwork cache
     let png = sample_png_bytes(180);
-    put_artwork(&mut conn, &art_dir, "t1", &png).unwrap();
-    put_artwork(&mut conn, &art_dir, "t2", &png).unwrap();
+    put_artwork(&mut conn, &art_dir, "t1", &png, None).unwrap();
+    put_artwork(&mut conn, &art_dir, "t2", &png, None).unwrap();
     assert_eq!(
         list_artwork_track_ids(&conn).unwrap(),
         vec!["t1".to_string(), "t2".to_string()]
     );
-    let (mime, loaded_art) = get_artwork(&conn, &art_dir, "t1").unwrap().unwrap();
+    let ArtworkSnapshot {
+        mime_type: mime,
+        bytes: loaded_art,
+        ..
+    } = get_artwork(&conn, &art_dir, "t1").unwrap().unwrap();
     assert_eq!(mime, "image/png");
     assert!(!loaded_art.is_empty());
 
@@ -629,7 +690,7 @@ fn failed_standalone_artwork_write_removes_disk_artifacts() {
     )
     .unwrap();
 
-    assert!(put_artwork(&mut conn, &art_dir, "art-fail", &sample_png_bytes(77)).is_err());
+    assert!(put_artwork(&mut conn, &art_dir, "art-fail", &sample_png_bytes(77), None).is_err());
     assert!(list_artwork_track_ids(&conn).unwrap().is_empty());
     assert_eq!(crate::artwork::cache::measure_cache_bytes(&art_dir), 0);
     let persistent = dir.path().join("persistent-artwork-v1").join("blobs");
@@ -894,15 +955,19 @@ fn persistent_artwork_survives_disposable_cache_pruning_and_cleans_up_only_when_
 
     // Shared content-addressed artwork across t1 and t2
     let png = sample_png_bytes(99);
-    put_artwork(&mut conn, &art_dir, "t1", &png).unwrap();
-    put_artwork(&mut conn, &art_dir, "t2", &png).unwrap();
+    put_artwork(&mut conn, &art_dir, "t1", &png, None).unwrap();
+    put_artwork(&mut conn, &art_dir, "t2", &png, None).unwrap();
 
     // Aggressively prune disposable artwork-v1 cache to 0 bytes AND clear all disposable cache
     crate::artwork::cache::prune_cache(&art_dir, 0).unwrap();
     crate::artwork::cache::clear_all_cache(&art_dir).unwrap();
 
     // SQLite-owned artwork must STILL be available from persistent-artwork-v1/blobs!
-    let (mime1, bytes1) = get_artwork(&conn, &art_dir, "t1").unwrap().unwrap();
+    let ArtworkSnapshot {
+        mime_type: mime1,
+        bytes: bytes1,
+        ..
+    } = get_artwork(&conn, &art_dir, "t1").unwrap().unwrap();
     assert_eq!(mime1, "image/png");
     assert_eq!(bytes1, png);
 
@@ -914,7 +979,7 @@ fn persistent_artwork_survives_disposable_cache_pruning_and_cleans_up_only_when_
     // Delete t1 -> shared persistent blob must remain intact for t2
     delete_tracks(&mut conn, &art_dir, &["t1".into()]).unwrap();
     assert!(get_artwork(&conn, &art_dir, "t1").unwrap().is_none());
-    let (_, bytes2) = get_artwork(&conn, &art_dir, "t2").unwrap().unwrap();
+    let bytes2 = get_artwork(&conn, &art_dir, "t2").unwrap().unwrap().bytes;
     assert_eq!(bytes2, png);
 
     // Delete t2 -> now unreferenced persistent blob is cleaned up from disk

@@ -38,6 +38,7 @@ import { perfMark, perfMeasure } from "../../utils/perf";
  */
 const urlCache = new Map<string, string>();
 const inFlightLoads = new Map<string, Promise<string | undefined>>();
+const revalidationWrites = new Set<string>();
 const revokedBlobUrls = new Set<string>();
 const MAX_CACHE = 500;
 /** Delay before an evicted blob URL is revoked so in-flight paints finish. */
@@ -481,7 +482,9 @@ async function persistRemoteArtworkBlob(trackId: string, remoteUrl: string): Pro
     const blob = await fetchArtworkBlobDeduped(remoteUrl);
     if (!blob) return undefined;
     try {
-      await repository.putArtwork(trackId, blob);
+      if (await repository.putArtwork(trackId, blob, { onlyIfMissing: true }) === false) {
+        return repository.getArtwork(trackId);
+      }
       return blob;
     } catch {
       return undefined; // Quota/IDB failure: honest fallback to the remote URL
@@ -544,7 +547,9 @@ export async function loadArtworkUrl(
       try {
         const blob = await repository.getArtwork(trackId);
         if (blob) {
-          if (await validateArtworkBlob(blob)) {
+          const valid = await validateArtworkBlob(blob);
+          if (!isCurrent() || revalidationWrites.has(trackId)) return getArtworkUrl(trackId);
+          if (valid) {
             const url = URL.createObjectURL(blob);
             insertUrlCache(trackId, url);
             notifyArtworkLoaded(trackId, url);
@@ -552,7 +557,7 @@ export async function loadArtworkUrl(
             return url;
           }
           // Confirmed corrupt IndexedDB record: delete so fresh recovery can succeed.
-          await repository.deleteArtwork(trackId).catch(() => undefined);
+          await repository.deleteArtwork(trackId, () => isCurrent() && !revalidationWrites.has(trackId)).catch(() => undefined);
         }
       } catch {
         // IndexedDB error, fall through to track lookup
@@ -572,6 +577,7 @@ export async function loadArtworkUrl(
           const signedUrl = await getPlayUrl(trackObj.artworkObjectKey);
           if (signedUrl) {
             const cloudBlob = await persistRemoteArtworkBlob(trackId, signedUrl);
+            if (!isCurrent()) return getArtworkUrl(trackId);
             if (cloudBlob) {
               const blobUrl = URL.createObjectURL(cloudBlob);
               insertUrlCache(trackId, blobUrl);
@@ -589,6 +595,7 @@ export async function loadArtworkUrl(
       if (trackObj && trackObj.title) {
         try {
           const res = await resolveArtworkForTrack(trackObj);
+          if (!isCurrent()) return getArtworkUrl(trackId);
           if (res.url) {
             insertUrlCache(trackId, res.url);
             notifyArtworkLoaded(trackId, res.url);
@@ -601,13 +608,17 @@ export async function loadArtworkUrl(
         }
       }
 
+      if (!isCurrent()) return getArtworkUrl(trackId);
       notifyArtworkLoaded(trackId, undefined);
       return undefined;
     } finally {
-      inFlightLoads.delete(trackId);
+      if (isCurrent()) inFlightLoads.delete(trackId);
     }
   })();
 
+  function isCurrent(): boolean {
+    return inFlightLoads.get(trackId) === loadPromise;
+  }
   inFlightLoads.set(trackId, loadPromise);
   return loadPromise;
 }
@@ -635,7 +646,7 @@ export async function handleArtworkImageError(trackId: string | null | undefined
   }
 
   const current = urlCache.get(trackId);
-  if (current && current !== failedUrl) {
+  if (revalidationWrites.has(trackId) || (current && current !== failedUrl)) {
     return;
   }
 
@@ -644,6 +655,7 @@ export async function handleArtworkImageError(trackId: string | null | undefined
     try {
       const existingBlob = await repository.getArtwork(trackId);
       if (existingBlob && (await validateArtworkBlob(existingBlob))) {
+        if (urlCache.get(trackId) !== current || revalidationWrites.has(trackId)) return;
         const freshUrl = URL.createObjectURL(existingBlob);
         insertUrlCache(trackId, freshUrl);
         notifyArtworkLoaded(trackId, freshUrl);
@@ -652,6 +664,7 @@ export async function handleArtworkImageError(trackId: string | null | undefined
     } catch {
       // Fall through if IndexedDB read failed
     }
+    if (urlCache.get(trackId) !== current || revalidationWrites.has(trackId)) return;
     if (wasRevokedOrEvicted) {
       void loadArtworkUrl(trackId);
       return;
@@ -685,9 +698,10 @@ export async function invalidateArtworkForTrackId(
     scheduleRevokeObjectUrl(evicted, trackId);
   }
   if (options?.deletePersistedBlob) {
-    await repository.deleteArtwork(trackId).catch(() => undefined);
+    await repository.deleteArtwork(trackId, () => !urlCache.has(trackId) && !revalidationWrites.has(trackId)).catch(() => undefined);
   }
   const trackObj = await repository.getTrack(trackId).catch(() => undefined);
+  if (urlCache.has(trackId) || revalidationWrites.has(trackId)) return;
   if (trackObj) {
     invalidateArtworkCacheForTrack(trackObj);
   }
@@ -938,6 +952,46 @@ let activeMissingReload: {
   promise: Promise<ArtworkHealthSummary>;
   listeners: Set<(progress: ReloadMissingArtworkProgress) => void>;
 } | null = null;
+let activeRevalidation = false;
+const MAINTENANCE_BUSY = "Artwork maintenance is already running.";
+
+export function runArtworkMaintenance<T>(run: () => Promise<T>): Promise<T> {
+  if (typeof navigator === "undefined" || !navigator.locks) return run();
+  return navigator.locks.request("gmusic-artwork-maintenance", { ifAvailable: true }, (lock) => {
+    if (!lock) return Promise.reject(new Error(MAINTENANCE_BUSY));
+    return run();
+  });
+}
+
+export function beginArtworkRevalidation(): () => void {
+  if (activeMissingReload || activeRevalidation) throw new Error(MAINTENANCE_BUSY);
+  activeRevalidation = true;
+  return () => { activeRevalidation = false; };
+}
+
+export async function saveRevalidatedArtwork(
+  track: Track,
+  blob: Blob,
+  expectedVersion: string | null,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const url = URL.createObjectURL(blob);
+  revalidationWrites.add(track.id);
+  try {
+    if (await repository.putArtwork(track.id, blob, { expectedTrack: track, expectedVersion, signal }) === false) {
+      URL.revokeObjectURL(url);
+      return false;
+    }
+    inFlightLoads.delete(track.id);
+    setCachedArtworkForTrack(track.id, url);
+    return true;
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  } finally {
+    revalidationWrites.delete(track.id);
+  }
+}
 
 function emitReloadProgress(progress: ReloadMissingArtworkProgress): void {
   if (!activeMissingReload) return;
@@ -1691,6 +1745,7 @@ export function reloadMissingArtwork(
   tracks: Track[],
   options?: { onProgress?: (progress: ReloadMissingArtworkProgress) => void },
 ): Promise<ArtworkHealthSummary> {
+  if (activeRevalidation) return Promise.reject(new Error(MAINTENANCE_BUSY));
   if (activeMissingReload) {
     if (options?.onProgress) {
       activeMissingReload.listeners.add(options.onProgress);
@@ -1703,7 +1758,7 @@ export function reloadMissingArtwork(
     listeners.add(options.onProgress);
   }
 
-  const promise = executeArtworkRecovery(tracks).finally(() => {
+  const promise = runArtworkMaintenance(() => executeArtworkRecovery(tracks)).finally(() => {
     activeMissingReload = null;
   });
 
@@ -1725,4 +1780,5 @@ export function __resetArtworkCacheForTests(): void {
   globalArtworkListeners.clear();
   trackArtworkListeners.clear();
   activeMissingReload = null;
+  activeRevalidation = false;
 }

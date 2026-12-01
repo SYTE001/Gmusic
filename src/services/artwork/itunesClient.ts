@@ -15,6 +15,7 @@ export type ItunesTrackResult = {
   trackName: string;
   artistName: string;
   collectionName?: string;
+  collectionArtistName?: string;
   artworkUrl100?: string;
   artworkUrl60?: string;
   trackTimeMillis?: number;
@@ -35,10 +36,12 @@ export type ItunesSearchResponse = {
 };
 
 const DEFAULT_ITUNES_RATE_LIMIT_MS = import.meta.env.MODE === "test" ? 0 : 350;
+const REVALIDATION_RATE_LIMIT_MS = import.meta.env.MODE === "test" ? 0 : 3_100;
 const DEFAULT_ITUNES_RETRY_DELAY_MS = import.meta.env.MODE === "test" ? 0 : 1000;
 let itunesMinIntervalMs = DEFAULT_ITUNES_RATE_LIMIT_MS;
 let itunesRetryDelayMs = DEFAULT_ITUNES_RETRY_DELAY_MS;
 let itunesNextAllowedAtMs = 0;
+let strictRateLimitedUntil = 0;
 
 export function __configureItunesForTests(options?: {
   rateLimitMs?: number;
@@ -47,31 +50,31 @@ export function __configureItunesForTests(options?: {
   itunesMinIntervalMs = options?.rateLimitMs ?? DEFAULT_ITUNES_RATE_LIMIT_MS;
   itunesRetryDelayMs = options?.retryDelayMs ?? DEFAULT_ITUNES_RETRY_DELAY_MS;
   itunesNextAllowedAtMs = 0;
+  strictRateLimitedUntil = 0;
 }
 
-async function waitForItunesRateLimitSlot(signal?: AbortSignal): Promise<void> {
-  if (itunesMinIntervalMs <= 0) return;
+async function waitForItunesRateLimitSlot(signal?: AbortSignal, minimumInterval = itunesMinIntervalMs): Promise<void> {
+  if (minimumInterval <= 0) return;
   const now = Date.now();
   const scheduled = Math.max(now, itunesNextAllowedAtMs);
   const waitMs = scheduled - now;
-  itunesNextAllowedAtMs = scheduled + itunesMinIntervalMs;
-  if (waitMs > 0) {
-    await new Promise<void>((resolve, reject) => {
-      if (signal?.aborted) {
-        reject(new DOMException("Aborted", "AbortError"));
-        return;
-      }
-      const timer = setTimeout(() => {
-        signal?.removeEventListener("abort", onAbort);
-        resolve();
-      }, waitMs);
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(new DOMException("Aborted", "AbortError"));
-      };
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
-  }
+  itunesNextAllowedAtMs = scheduled + minimumInterval;
+  if (waitMs > 0) await delayItunesRequest(waitMs, signal);
+}
+
+function delayItunesRequest(waitMs: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, waitMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export type RankedItunesCandidate = {
@@ -184,6 +187,8 @@ export interface ItunesArtworkDetails {
   collectionName?: string;
   artistName?: string;
   score: number;
+  alternateUrls?: string[];
+  matchesSavedRelease?: boolean;
 }
 
 export interface ItunesSearchOutcomeDiagnostic {
@@ -205,6 +210,60 @@ export interface ItunesSearchOptions {
   searchType?: "song" | "album";
   maxRetries?: number;
   retryDelayMs?: number;
+  strictRecording?: boolean;
+}
+
+function strictRecordingArtwork(
+  track: { title: string; artist?: string; album?: string; durationMs?: number | null },
+  results: ItunesTrackResult[],
+): ItunesArtworkDetails | null {
+  const artistKey = (value: string) => normalizeForMatching(value.replace(/\$/g, "s"));
+  const albumKey = (value: string) => normalizeForMatching(stripTrailingBracketsAndSuffixes(value));
+  const artist = artistKey(track.artist ?? "");
+  const title = normalizeForMatching(track.title);
+  const album = albumKey(track.album ?? "");
+  if (!artist || !title) return null;
+
+  const matches = results.flatMap((item) => {
+    if (typeof item?.trackName !== "string" || normalizeForMatching(item.trackName) !== title ||
+        typeof item.artistName !== "string" || artistKey(item.artistName) !== artist ||
+        typeof item.artworkUrl100 !== "string" ||
+        !/^https:\/\/is\d+(?:-ssl)?\.mzstatic\.com\//i.test(item.artworkUrl100)) {
+      return [];
+    }
+    const duration = typeof item.trackTimeMillis === "number" && item.trackTimeMillis > 0
+      ? item.trackTimeMillis : null;
+    const durationDelta = track.durationMs && duration ? Math.abs(track.durationMs - duration) : null;
+    if (durationDelta !== null && durationDelta > 15_000) return [];
+    const collectionName = typeof item.collectionName === "string" ? item.collectionName : "";
+    const matchingAlbum = Boolean(album && albumKey(collectionName) === album);
+    const compilation = item.collectionArtistName === "Various Artists";
+    const score = (matchingAlbum ? 100 : 0) + (compilation ? 0 : 20) +
+      (durationDelta === null ? 0 : Math.max(0, 10 - durationDelta / 1000));
+    return [{
+      artworkUrl: item.artworkUrl100.replace(/\/\d+x\d+bb\./, "/600x600bb."),
+      collectionName,
+      artistName: item.artistName,
+      score,
+      duration,
+      matchingAlbum,
+      compilation,
+    }];
+  });
+  matches.sort((a, b) => b.score - a.score);
+  const best = matches[0];
+  if (!best || (best.compilation && !best.matchingAlbum)) return null;
+  const durations = matches.flatMap(({ duration }) => duration === null ? [] : [duration]);
+  if (!best.matchingAlbum && !track.durationMs && matches.length > 1 &&
+      (durations.length !== matches.length || Math.max(...durations) - Math.min(...durations) > 15_000)) return null;
+  return {
+    artworkUrl: best.artworkUrl,
+    collectionName: best.collectionName,
+    artistName: best.artistName,
+    score: best.score,
+    alternateUrls: [...new Set(matches.map(({ artworkUrl }) => artworkUrl))].filter((url) => url !== best.artworkUrl),
+    matchesSavedRelease: !album || best.matchingAlbum,
+  };
 }
 
 function inspectAndRankItunesResults(
@@ -452,7 +511,7 @@ export async function searchItunesArtworkDetails(
 ): Promise<ItunesArtworkDetails | null> {
   const options: ItunesSearchOptions =
     signalOrOptions instanceof AbortSignal ? { signal: signalOrOptions } : (signalOrOptions ?? {});
-  const { signal, excludeUrl, onTransientError, onSearchOutcome } = options;
+  const { signal, excludeUrl, onTransientError, onSearchOutcome, strictRecording } = options;
   const searchType = options.searchType ?? "song";
 
   const targetText =
@@ -483,10 +542,11 @@ export async function searchItunesArtworkDetails(
   const maxRetries = Math.max(0, options.maxRetries ?? 0);
   const retryDelayBase = options.retryDelayMs ?? itunesRetryDelayMs;
   let failedRequests = 0;
+  let retryDelay = retryDelayBase;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    if (attempt > 0 && retryDelayBase > 0) {
-      await new Promise((r) => setTimeout(r, retryDelayBase * attempt));
+    if (attempt > 0 && retryDelay > 0) {
+      await delayItunesRequest(retryDelay * attempt, signal).catch(() => undefined);
     }
 
     if (signal?.aborted) {
@@ -503,8 +563,25 @@ export async function searchItunesArtworkDetails(
       return null;
     }
 
+    if (strictRecording && Date.now() < strictRateLimitedUntil) {
+      onSearchOutcome?.({
+        httpStatus: 429,
+        classification: "rate-limited",
+        resultCount: 0,
+        acceptedCount: 0,
+        rejectedCount: 0,
+        candidateScores: [],
+        searchType,
+        failedRequests,
+      });
+      return null;
+    }
+
     try {
-      await waitForItunesRateLimitSlot(signal);
+      await waitForItunesRateLimitSlot(signal, strictRecording
+        ? Math.max(itunesMinIntervalMs, REVALIDATION_RATE_LIMIT_MS)
+        : undefined);
+      if (signal?.aborted) return null;
     } catch {
       onSearchOutcome?.({
         httpStatus: null,
@@ -532,11 +609,21 @@ export async function searchItunesArtworkDetails(
       const response = await fetch(url, {
         signal: timeoutController.signal,
         headers: { Accept: "application/json" },
+        ...(strictRecording ? { cache: "no-store" as const } : {}),
       });
 
       if (response.status === 429) {
         failedRequests += 1;
-        if (attempt < maxRetries) continue;
+        if (strictRecording) {
+          const retryAfter = response.headers.get("Retry-After");
+          if (retryAfter) {
+            const seconds = Number(retryAfter);
+            const wait = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
+            if (Number.isFinite(wait)) retryDelay = Math.max(retryDelay, wait);
+          }
+          strictRateLimitedUntil = Date.now() + retryDelay;
+        }
+        if (attempt < maxRetries && (!strictRecording || retryDelay <= 5_000)) continue;
         onTransientError?.();
         onSearchOutcome?.({
           httpStatus: 429,
@@ -596,6 +683,21 @@ export async function searchItunesArtworkDetails(
           failedRequests,
         });
         return null;
+      }
+
+      if (strictRecording) {
+        const match = strictRecordingArtwork(track, data.results);
+        onSearchOutcome?.({
+          httpStatus: response.status,
+          classification: match ? "ok" : "candidates-rejected",
+          resultCount: data.results.length,
+          acceptedCount: match ? 1 : 0,
+          rejectedCount: match ? 0 : data.results.length,
+          candidateScores: [],
+          searchType,
+          failedRequests,
+        });
+        return match;
       }
 
       if (searchType === "album") {

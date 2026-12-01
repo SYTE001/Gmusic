@@ -205,6 +205,7 @@ function normalizeTrack(
     fingerprint: typeof track.fingerprint === "string" ? track.fingerprint : null,
     metadataFromFilename: track.metadataFromFilename === true,
     metadataEdited: typeof track.metadataEdited === "boolean" ? track.metadataEdited : undefined,
+    ...(track.customArtwork === true ? { customArtwork: true } : {}),
     availability: hasDesktopPath || hasHandle || hasStoredCopy ? "available" : cloud ? "offline" : "missing",
     accessMode,
   };

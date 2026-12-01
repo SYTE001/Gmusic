@@ -12,9 +12,9 @@ pub mod schema;
 mod tests;
 
 use models::{
-    ArtworkMigrationEntryDto, AudioMigrationEntryDto, LyricsCacheMetaDto, MigrationBatchRequest,
-    MigrationBeginRequest, PersistenceStatusDto, PlaylistDto, ReplaceLibraryRequest, TrackDto,
-    TrackLyricsDto,
+    ArtworkMigrationEntryDto, ArtworkSnapshot, ArtworkWriteCondition, AudioMigrationEntryDto,
+    LyricsCacheMetaDto, MigrationBatchRequest, MigrationBeginRequest, PersistenceStatusDto,
+    PlaylistDto, ReplaceLibraryRequest, TrackDto, TrackLyricsDto,
 };
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -223,15 +223,14 @@ pub async fn sqlite_get_artwork(
     app: AppHandle,
     engine: tauri::State<'_, PersistenceEngine>,
     track_id: String,
-) -> Result<Option<BinaryBlobDto>, String> {
+) -> Result<Option<ArtworkSnapshot>, String> {
     let db_path = sqlite_db_path(&app)?;
     let art_dir = artwork_cache_dir(&app)?;
-    let res = engine
+    engine
         .with_conn(db_path, move |conn| {
             repository::get_artwork(conn, &art_dir, &track_id)
         })
-        .await?;
-    Ok(res.map(|(mime_type, bytes)| BinaryBlobDto { mime_type, bytes }))
+        .await
 }
 
 #[tauri::command]
@@ -240,12 +239,13 @@ pub async fn sqlite_put_artwork(
     engine: tauri::State<'_, PersistenceEngine>,
     track_id: String,
     bytes: Vec<u8>,
-) -> Result<(), String> {
+    condition: Option<ArtworkWriteCondition>,
+) -> Result<bool, String> {
     let db_path = sqlite_db_path(&app)?;
     let art_dir = artwork_cache_dir(&app)?;
     engine
         .with_conn(db_path, move |conn| {
-            repository::put_artwork(conn, &art_dir, &track_id, &bytes)
+            repository::put_artwork(conn, &art_dir, &track_id, &bytes, condition.as_ref())
         })
         .await
 }
