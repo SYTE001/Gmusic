@@ -88,6 +88,7 @@ pub struct NativeArtworkInvalidateRequest {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
+    pub duration_ms: Option<i64>,
     pub include_album: Option<bool>,
     #[serde(default)]
     pub clear_all: bool,
@@ -180,7 +181,7 @@ pub fn invalidate_cache_entries(
         title: request.title.clone().unwrap_or_default(),
         artist: request.artist.clone().unwrap_or_default(),
         album: request.album.clone().unwrap_or_default(),
-        duration_ms: None,
+        duration_ms: request.duration_ms,
     };
     let ak = get_album_artwork_cache_key(&query);
     let tk = get_artwork_cache_key(&query);
@@ -386,7 +387,10 @@ impl ArtworkEngine {
                         // evict the stale track::<id> mapping so the updated metadata is resolved accurately.
                         if !ik.is_empty() && k == ik && rec.source != "embedded" {
                             if let Some(ref saved_fp) = rec.query_fingerprint {
-                                if saved_fp != &qfp {
+                                // Preserve track-local legacy artwork offline. Shared aliases use versioned keys.
+                                if saved_fp != &qfp
+                                    && (!allow_stale || saved_fp.contains("recording-v2::"))
+                                {
                                     let _ = cache::invalidate_keys(&cdir, std::slice::from_ref(&k));
                                     continue;
                                 }
@@ -1024,6 +1028,7 @@ mod tests {
                 title: Some("Initial Song".into()),
                 artist: Some("Artist A".into()),
                 album: Some("Album A".into()),
+                duration_ms: req1.track.duration_ms,
                 include_album: Some(false),
                 clear_all: false,
             },

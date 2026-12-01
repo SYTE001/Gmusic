@@ -1,4 +1,5 @@
 import {
+  artworkSearchIdentity,
   cleanNoiseFromText,
   extractVersionQualifiers,
   isYearOnly,
@@ -6,15 +7,18 @@ import {
 } from "../metadata/normalization";
 import {
   isAbortError,
+  waitForProviderDelay,
   type CandidateScoreDiagnostic,
   type ProviderStageClassification,
 } from "./artworkDiagnostics";
+import { levenshteinDistance, rankRecordingReleases } from "./recordingMatching";
 
 export type ItunesTrackResult = {
   trackId: number;
   trackName: string;
   artistName: string;
   collectionName?: string;
+  collectionId?: number;
   collectionArtistName?: string;
   artworkUrl100?: string;
   artworkUrl60?: string;
@@ -59,22 +63,7 @@ async function waitForItunesRateLimitSlot(signal?: AbortSignal, minimumInterval 
   const scheduled = Math.max(now, itunesNextAllowedAtMs);
   const waitMs = scheduled - now;
   itunesNextAllowedAtMs = scheduled + minimumInterval;
-  if (waitMs > 0) await delayItunesRequest(waitMs, signal);
-}
-
-function delayItunesRequest(waitMs: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted();
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, waitMs);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  if (waitMs > 0) await waitForProviderDelay(waitMs, signal);
 }
 
 export type RankedItunesCandidate = {
@@ -85,21 +74,7 @@ export type RankedItunesCandidate = {
   artworkUrl: string;
 };
 
-export function levenshteinDistance(a: string, b: string): number {
-  if (a === b) return 0;
-  if (a.length === 0) return b.length;
-  if (b.length === 0) return a.length;
-  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i += 1) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j += 1) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + cost);
-    }
-    previous = current;
-  }
-  return previous[b.length];
-}
+export { levenshteinDistance } from "./recordingMatching";
 
 function stripTrailingBracketsAndSuffixes(raw: string): string {
   return cleanNoiseFromText(raw)
@@ -189,6 +164,7 @@ export interface ItunesArtworkDetails {
   score: number;
   alternateUrls?: string[];
   matchesSavedRelease?: boolean;
+  ambiguousRelease?: boolean;
 }
 
 export interface ItunesSearchOutcomeDiagnostic {
@@ -211,58 +187,36 @@ export interface ItunesSearchOptions {
   maxRetries?: number;
   retryDelayMs?: number;
   strictRecording?: boolean;
+  recordingQuery?: { title: string; artist: string };
 }
 
-function strictRecordingArtwork(
+function verifiedItunesArtwork(
   track: { title: string; artist?: string; album?: string; durationMs?: number | null },
   results: ItunesTrackResult[],
+  excludeUrl?: (url: string) => boolean,
 ): ItunesArtworkDetails | null {
-  const artistKey = (value: string) => normalizeForMatching(value.replace(/\$/g, "s"));
-  const albumKey = (value: string) => normalizeForMatching(stripTrailingBracketsAndSuffixes(value));
-  const artist = artistKey(track.artist ?? "");
-  const title = normalizeForMatching(track.title);
-  const album = albumKey(track.album ?? "");
-  if (!artist || !title) return null;
-
-  const matches = results.flatMap((item) => {
-    if (typeof item?.trackName !== "string" || normalizeForMatching(item.trackName) !== title ||
-        typeof item.artistName !== "string" || artistKey(item.artistName) !== artist ||
+  const identity = artworkSearchIdentity(track.title, track.artist ?? "", track.album, track.durationMs);
+  const ranked = rankRecordingReleases(identity, results.slice(0, 10).flatMap((item) => {
+    if (typeof item?.trackName !== "string" || typeof item.artistName !== "string" ||
         typeof item.artworkUrl100 !== "string" ||
-        !/^https:\/\/is\d+(?:-ssl)?\.mzstatic\.com\//i.test(item.artworkUrl100)) {
-      return [];
-    }
-    const duration = typeof item.trackTimeMillis === "number" && item.trackTimeMillis > 0
-      ? item.trackTimeMillis : null;
-    const durationDelta = track.durationMs && duration ? Math.abs(track.durationMs - duration) : null;
-    if (durationDelta !== null && durationDelta > 15_000) return [];
-    const collectionName = typeof item.collectionName === "string" ? item.collectionName : "";
-    const matchingAlbum = Boolean(album && albumKey(collectionName) === album);
-    const compilation = item.collectionArtistName === "Various Artists";
-    const score = (matchingAlbum ? 100 : 0) + (compilation ? 0 : 20) +
-      (durationDelta === null ? 0 : Math.max(0, 10 - durationDelta / 1000));
+        !/^https:\/\/is\d+(?:-ssl)?\.mzstatic\.com\//i.test(item.artworkUrl100)) return [];
+    const url = item.artworkUrl100.replace(/\/\d+x\d+bb\./, "/600x600bb.");
+    const album = typeof item.collectionName === "string" ? item.collectionName : undefined;
     return [{
-      artworkUrl: item.artworkUrl100.replace(/\/\d+x\d+bb\./, "/600x600bb."),
-      collectionName,
-      artistName: item.artistName,
-      score,
-      duration,
-      matchingAlbum,
-      compilation,
+      title: item.trackName, artist: item.artistName, album, url,
+      durationMs: Number.isFinite(item.trackTimeMillis) && item.trackTimeMillis! > 0 ? item.trackTimeMillis : undefined,
+      releaseId: typeof item.collectionId === "number" ? String(item.collectionId) : url,
+      recordingId: typeof item.trackId === "number" ? String(item.trackId) : undefined,
+      compilation: item.collectionArtistName === "Various Artists",
     }];
-  });
-  matches.sort((a, b) => b.score - a.score);
-  const best = matches[0];
-  if (!best || (best.compilation && !best.matchingAlbum)) return null;
-  const durations = matches.flatMap(({ duration }) => duration === null ? [] : [duration]);
-  if (!best.matchingAlbum && !track.durationMs && matches.length > 1 &&
-      (durations.length !== matches.length || Math.max(...durations) - Math.min(...durations) > 15_000)) return null;
+  }));
+  if (!ranked) return null;
+  const { best, score, releases, matchesSavedRelease, ambiguousRelease } = ranked;
+  const selected = releases.find(({ releaseId, url }) => releaseId === best.releaseId && !excludeUrl?.(url));
+  if (!selected) return null;
   return {
-    artworkUrl: best.artworkUrl,
-    collectionName: best.collectionName,
-    artistName: best.artistName,
-    score: best.score,
-    alternateUrls: [...new Set(matches.map(({ artworkUrl }) => artworkUrl))].filter((url) => url !== best.artworkUrl),
-    matchesSavedRelease: !album || best.matchingAlbum,
+    artworkUrl: selected.url, collectionName: selected.album, artistName: selected.artist, score, matchesSavedRelease, ambiguousRelease,
+    alternateUrls: [...new Set(releases.map(({ url }) => url))].filter((url) => url !== selected.url && !excludeUrl?.(url)),
   };
 }
 
@@ -519,7 +473,7 @@ export async function searchItunesArtworkDetails(
       ? track.album && !isYearOnly(track.album)
         ? track.album.trim()
         : ""
-      : track.title?.trim() ?? "";
+      : (options.recordingQuery?.title ?? track.title)?.trim() ?? "";
 
   if (!targetText) {
     onSearchOutcome?.({
@@ -535,7 +489,7 @@ export async function searchItunesArtworkDetails(
     return null;
   }
 
-  const cleanArtist = track.artist?.trim();
+  const cleanArtist = (options.recordingQuery?.artist ?? track.artist)?.trim();
   const queryParts = [cleanArtist, targetText].filter(Boolean);
   const term = queryParts.join(" ");
 
@@ -546,7 +500,7 @@ export async function searchItunesArtworkDetails(
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (attempt > 0 && retryDelay > 0) {
-      await delayItunesRequest(retryDelay * attempt, signal).catch(() => undefined);
+      await waitForProviderDelay(retryDelay * attempt, signal).catch(() => undefined);
     }
 
     if (signal?.aborted) {
@@ -615,7 +569,7 @@ export async function searchItunesArtworkDetails(
       if (response.status === 429) {
         failedRequests += 1;
         if (strictRecording) {
-          const retryAfter = response.headers.get("Retry-After");
+          const retryAfter = response.headers?.get("Retry-After");
           if (retryAfter) {
             const seconds = Number(retryAfter);
             const wait = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
@@ -686,7 +640,7 @@ export async function searchItunesArtworkDetails(
       }
 
       if (strictRecording) {
-        const match = strictRecordingArtwork(track, data.results);
+        const match = verifiedItunesArtwork(track, data.results, excludeUrl);
         onSearchOutcome?.({
           httpStatus: response.status,
           classification: match ? "ok" : "candidates-rejected",

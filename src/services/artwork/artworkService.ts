@@ -1,8 +1,12 @@
 import { repository } from "../indexeddb/LibraryRepository";
 import {
+  artworkArtistCredits,
+  artworkArtistKey,
+  artworkSearchIdentity,
   cleanNoiseFromText,
   extractPrimaryArtist,
   isPlaceholderArtist,
+  isSuspectChannelOrNoise,
   isYearOnly,
   normalizeForMatching,
   normalizeTrackMetadata,
@@ -23,6 +27,7 @@ import {
   searchMusicBrainzReleaseGroups,
   searchMusicBrainzReleases,
   type MusicBrainzDiscoveryResult,
+  type MusicBrainzArtistCreditEntry,
   type MusicBrainzTrackQuery,
   type ScoredReleaseGroupCandidate,
 } from "./musicbrainzClient";
@@ -36,6 +41,8 @@ import {
   type MusicBrainzStageDiagnostic,
   type TrackDiscoveryDiagnostic,
 } from "./artworkDiagnostics";
+import { discoverRecordingArtwork } from "./recordingArtwork";
+import { rankRecordingReleases, recordingAlbumEvidence, recordingArtistMatches } from "./recordingMatching";
 import { isTauriRuntime } from "../platform/desktop";
 import {
   invalidateDesktopArtworkCache,
@@ -198,55 +205,28 @@ function isInsufficientMetadataForDiscovery(track: {
   return false;
 }
 
-/**
- * Generates a normalized track-level cache key (`artist::title`).
- */
-export function getArtworkCacheKey(track: { title: string; artist: string }): string {
-  const norm = normalizeTrackMetadata({
-    title: track.title,
-    artist: track.artist,
-    album: "",
-    durationMs: null,
-    fileName: "",
-  });
-  const primaryArtist = extractPrimaryArtist(norm.artist);
-  const cleanTitle = cleanNoiseFromText(norm.title).cleaned;
-
-  const artistKey = normalizeForSearch(primaryArtist);
-  const titleKey = normalizeForSearch(cleanTitle);
-
-  if (!artistKey && !titleKey) return "";
-  return `${artistKey}::${titleKey}`;
-}
-
-/**
- * Generates a normalized album-level cache key (`album::artist::album`) when album metadata
- * is present, or falls back to the track-level key (`artist::title`) when album is missing.
- */
-export function getAlbumArtworkCacheKey(track: {
+type ArtworkCacheIdentity = {
   title: string;
   artist: string;
   album?: string;
-}): string {
-  if (!hasMeaningfulAlbum(track.album)) {
-    return getArtworkCacheKey(track);
-  }
-  const norm = normalizeTrackMetadata({
-    title: track.title,
-    artist: track.artist,
-    album: track.album ?? "",
-    durationMs: null,
-    fileName: "",
-  });
-  const primaryArtist = extractPrimaryArtist(norm.artist || track.artist);
-  const cleanAlbum = cleanNoiseFromText(norm.album || track.album || "").cleaned;
+  durationMs?: number | null;
+};
 
-  const artistKey = normalizeForSearch(primaryArtist);
-  const albumKey = normalizeForSearch(cleanAlbum);
-  if (!artistKey || !albumKey) {
-    return getArtworkCacheKey(track);
-  }
-  return `album::${artistKey}::${albumKey}`;
+export function getArtworkCacheKey(track: ArtworkCacheIdentity): string {
+  const identity = artworkSearchIdentity(track.title, track.artist);
+  const artist = artworkArtistCredits(track.artist).map(artworkArtistKey).sort();
+  const title = normalizeForMatching(identity.title);
+  if (!artist.length && !title) return "";
+  const album = hasMeaningfulAlbum(track.album) ? normalizeForMatching(track.album!) : "";
+  return `recording-v2::${JSON.stringify([artist, title, identity.featuredArtists.map(artworkArtistKey),
+    identity.versions, album, track.durationMs || null])}`;
+}
+
+export function getAlbumArtworkCacheKey(track: ArtworkCacheIdentity): string {
+  const identity = artworkSearchIdentity(track.title, track.artist);
+  const artist = artworkArtistCredits(track.artist).map(artworkArtistKey).sort();
+  if (!artist.length || identity.versions.length || !hasMeaningfulAlbum(track.album)) return getArtworkCacheKey(track);
+  return `album::v2::${JSON.stringify([artist, normalizeForMatching(track.album!)])}`;
 }
 
 function isEntryExpired(entry: UnifiedArtworkCacheEntry, nowMs = Date.now()): boolean {
@@ -338,20 +318,12 @@ function readSingleKeyFromCache(key: string): UnifiedArtworkCacheEntry | undefin
   return undefined;
 }
 
-export function getCachedArtworkEntry(track: {
-  title: string;
-  artist: string;
-  album?: string;
-}): UnifiedArtworkCacheEntry | undefined {
+export function getCachedArtworkEntry(track: ArtworkCacheIdentity): UnifiedArtworkCacheEntry | undefined {
   const albumKey = getAlbumArtworkCacheKey(track);
   const trackKey = getArtworkCacheKey(track);
 
-  const byAlbum = readSingleKeyFromCache(albumKey);
-  if (byAlbum) return byAlbum;
-  if (trackKey && trackKey !== albumKey) {
-    return readSingleKeyFromCache(trackKey);
-  }
-  return undefined;
+  return readSingleKeyFromCache(trackKey) ??
+    (trackKey !== albumKey ? readSingleKeyFromCache(albumKey) : undefined);
 }
 
 function pruneOldestArtworkLocalStorage(): void {
@@ -422,12 +394,7 @@ function writeToUnifiedCache(
  * Evicts a broken or invalidated artwork cache entry for a track.
  */
 export function invalidateArtworkCacheForTrack(
-  track: {
-    id?: string;
-    title: string;
-    artist: string;
-    album?: string;
-  },
+  track: ArtworkCacheIdentity & { id?: string },
   options?: { includeAlbum?: boolean; markUrlFailed?: boolean; preserveDesktopTrack?: boolean },
 ): void {
   const includeAlbum = options?.includeAlbum ?? true;
@@ -438,6 +405,7 @@ export function invalidateArtworkCacheForTrack(
       title: track.title,
       artist: track.artist,
       album: track.album,
+      durationMs: track.durationMs,
       includeAlbum,
     });
   }
@@ -493,11 +461,7 @@ export function invalidateArtworkCacheForTrack(
  * "Reload missing artwork" action can re-query providers without disturbing any
  * track that already has positive artwork cached.
  */
-export function clearNegativeArtworkCacheForTrack(track: {
-  title: string;
-  artist: string;
-  album?: string;
-}): void {
+export function clearNegativeArtworkCacheForTrack(track: ArtworkCacheIdentity, includeAlbum = true): void {
   const norm = normalizeTrackMetadata({
     title: track.title,
     artist: track.artist,
@@ -507,11 +471,13 @@ export function clearNegativeArtworkCacheForTrack(track: {
   });
 
   const keys = new Set<string>([
-    getAlbumArtworkCacheKey(track),
     getArtworkCacheKey(track),
-    getAlbumArtworkCacheKey({ title: norm.title, artist: norm.artist, album: norm.album }),
     getArtworkCacheKey({ title: norm.title, artist: norm.artist }),
   ]);
+  if (includeAlbum) {
+    keys.add(getAlbumArtworkCacheKey(track));
+    keys.add(getAlbumArtworkCacheKey({ title: norm.title, artist: norm.artist, album: norm.album }));
+  }
 
   for (const key of keys) {
     if (!key) continue;
@@ -749,6 +715,7 @@ async function discoverOnlineArtwork(
     maxRetries?: number;
     originalTrack?: ArtworkTrackInput;
     forceRefresh?: boolean;
+    verifiedRecovery?: boolean;
   },
 ): Promise<ProviderDiscoveryOutcome> {
   const original = options?.originalTrack ?? track;
@@ -796,10 +763,75 @@ async function discoverOnlineArtwork(
   };
 
   let sawTransientError = false;
+  const recoveryInput = isSuspectChannelOrNoise(original.artist) ? track : original;
+  const recoveryIdentity = options?.verifiedRecovery
+    ? artworkSearchIdentity(recoveryInput.title, recoveryInput.artist,
+      hasMeaningfulAlbum(recoveryInput.album) ? recoveryInput.album : undefined, recoveryInput.durationMs)
+    : undefined;
+  const unavailable = (classification: TrackDiscoveryDiagnostic["itunes"]["classification"]) =>
+    ["rate-limited", "timeout", "network-error", "http-error"].includes(classification);
+  if (recoveryIdentity) {
+    const recordFailure = (classification: TrackDiscoveryDiagnostic["itunes"]["classification"]) => {
+      if (!unavailable(classification)) return;
+      sawTransientError = true;
+      observedFailures.push(classification === "rate-limited" ? "PROVIDER_RATE_LIMITED" :
+        classification === "timeout" ? "PROVIDER_TIMEOUT" : "NETWORK_ERROR");
+    };
+    const match = await discoverRecordingArtwork({ ...recoveryInput, album: recoveryIdentity.album }, {
+      excludeUrl: isExcludedUrl,
+      onItunesOutcome: (outcome) => {
+        itunesDiag.queried = true;
+        itunesDiag.queriesAttempted++;
+        itunesDiag.httpStatus = outcome.httpStatus;
+        itunesDiag.classification = outcome.classification;
+        itunesDiag.failedRequests += outcome.failedRequests;
+        itunesDiag.resultCount += outcome.resultCount;
+        itunesDiag.acceptedCount += outcome.acceptedCount;
+        itunesDiag.rejectedCount += outcome.rejectedCount;
+        recordFailure(outcome.classification);
+      },
+      onRecordingOutcome: (outcome) => {
+        mbDiag.httpStatus = outcome.httpStatus;
+        mbDiag.classification = outcome.classification;
+        mbDiag.failedRequests += outcome.failedRequests;
+        recordFailure(outcome.classification);
+      },
+      onCaaOutcome: (outcome) => {
+        recordCaaOutcome(caaDiag, "release", outcome.status, outcome.httpStatus, outcome.classification, outcome.failedRequests);
+        if (outcome.classification) recordFailure(outcome.classification);
+      },
+    });
+    if (match?.matchesSavedRelease) {
+      return {
+        resolution: {
+          source: match.source, url: match.artworkUrl, album: match.collectionName, artist: match.artistName,
+          confidence: match.score, releaseMbid: match.releaseMbid,
+        },
+        transientFailure: false,
+        diagnostic: buildDiagnostic(match.source, match.artworkUrl),
+      };
+    }
+    if (match || mbDiag.classification === "candidates-rejected") {
+      observedFailures.push("CANDIDATE_REJECTED");
+      return { resolution: { source: "none" }, transientFailure: false, diagnostic: buildDiagnostic("none", undefined) };
+    }
+    if (unavailable(itunesDiag.classification) && unavailable(mbDiag.classification)) {
+      return { resolution: { source: "none" }, transientFailure: true, diagnostic: buildDiagnostic("none", undefined) };
+    }
+  }
+
+  const creditText = (credits?: MusicBrainzArtistCreditEntry[]) =>
+    credits?.map((credit) => credit.name ?? credit.artist?.name ?? "").filter(Boolean).join(", ") ?? "";
+  const albumEvidence = (title: string | undefined, artist: string) =>
+    recoveryIdentity && recoveryIdentity.versions.length === 0 && recordingArtistMatches(recoveryInput.artist, artist)
+      ? recordingAlbumEvidence(recoveryIdentity.album, title) : 0;
 
   // Step 3: MusicBrainz Release Group discovery
-  let mbDiscovery = await searchMusicBrainzReleaseGroups(query, undefined, discoveryOpts);
-  recordMbTelemetry(mbDiag, mbDiscovery);
+  const recordingUnavailable = Boolean(recoveryIdentity && unavailable(mbDiag.classification));
+  let mbDiscovery: MusicBrainzDiscoveryResult = recordingUnavailable
+    ? { status: "transient-error", candidates: [], bestCandidate: null, secondaryCandidates: [] }
+    : await searchMusicBrainzReleaseGroups(query, undefined, discoveryOpts);
+  if (!recordingUnavailable) recordMbTelemetry(mbDiag, mbDiscovery);
 
   if (mbDiscovery.status === "skipped" && alternateQueries && alternateQueries.length > 0) {
     for (const alt of alternateQueries.slice(0, 2)) {
@@ -827,6 +859,7 @@ async function discoverOnlineArtwork(
   // Wrong/custom album ID3 fallback during recovery: if artist + album had 0 release groups
   // and track has a distinct meaningful title, try artist + track title without the album tag.
   if (
+    !recoveryIdentity &&
     options?.forceRefresh &&
     mbDiscovery.status === "not-found" &&
     mbDiag.releaseGroupCount === 0 &&
@@ -867,9 +900,20 @@ async function discoverOnlineArtwork(
     observedFailures.push("MUSICBRAINZ_NOT_FOUND");
   }
 
-  if (mbDiscovery.bestCandidate) {
+  const groupCandidates = [mbDiscovery.bestCandidate, ...mbDiscovery.secondaryCandidates].filter(
+    (candidate): candidate is ScoredReleaseGroupCandidate => Boolean(candidate),
+  );
+  const albumGroups = recoveryIdentity ? groupCandidates.flatMap((candidate) => {
+    const evidence = albumEvidence(candidate.releaseGroup.title, creditText(candidate.releaseGroup["artist-credit"]));
+    return evidence ? [{ candidate, evidence }] : [];
+  }).sort((a, b) => b.evidence - a.evidence) : [];
+  const firstAlbumGroup = albumGroups[0];
+  const verifiedGroups = firstAlbumGroup && albumGroups.filter(({ evidence }) => evidence === firstAlbumGroup.evidence).length === 1
+    ? [firstAlbumGroup.candidate] : [];
+  const [primaryGroup, ...secondaryGroups] = recoveryIdentity ? verifiedGroups : groupCandidates;
+  if (primaryGroup) {
     const primaryAttempt = await tryResolveFromReleaseGroupCandidate(
-      mbDiscovery.bestCandidate,
+      primaryGroup,
       query,
       size,
       caaDiag,
@@ -884,7 +928,7 @@ async function discoverOnlineArtwork(
           releaseGroupMbid: primaryAttempt.releaseGroupMbid,
           releaseMbid: primaryAttempt.releaseMbid,
           confidence: primaryAttempt.confidence,
-          album: mbDiscovery.bestCandidate.releaseGroup.title,
+          album: primaryGroup.releaseGroup.title,
         },
         transientFailure: false,
         diagnostic: buildDiagnostic("musicbrainz-caa", primaryAttempt.url),
@@ -895,7 +939,7 @@ async function discoverOnlineArtwork(
     }
 
     // If primary candidate had no CAA artwork (or was medium confidence), try up to 2 secondary candidates
-    for (const secondary of mbDiscovery.secondaryCandidates.slice(0, 2)) {
+    for (const secondary of secondaryGroups.slice(0, 2)) {
       const secondaryAttempt = await tryResolveFromReleaseGroupCandidate(
         secondary,
         query,
@@ -969,7 +1013,25 @@ async function discoverOnlineArtwork(
       observedFailures.push("CANDIDATE_REJECTED");
     }
 
-    for (const candidateRel of directReleases.releases.slice(0, 2)) {
+    let releaseCandidates = directReleases.releases.slice(0, 2);
+    if (recoveryIdentity) {
+      const verified = rankRecordingReleases(recoveryIdentity, directReleases.releases.flatMap((candidate) => {
+        const artist = creditText(candidate.release["artist-credit"]);
+        return (candidate.release.media ?? []).flatMap((medium) => (medium.tracks ?? []).flatMap((member) =>
+          typeof member.title === "string" ? [{
+            title: member.title, artist, album: candidate.release.title,
+            durationMs: member.length, releaseId: candidate.mbid,
+            candidate,
+          }] : [],
+        ));
+      }));
+      const exactAlbums = directReleases.releases.filter((candidate) =>
+        albumEvidence(candidate.release.title, creditText(candidate.release["artist-credit"])) === 2,
+      );
+      releaseCandidates = verified?.matchesSavedRelease ? [verified.best.candidate] :
+        exactAlbums.length === 1 ? exactAlbums : [];
+    }
+    for (const candidateRel of releaseCandidates) {
       const relArt = await fetchReleaseCoverArt(candidateRel.mbid, {
         size,
         excludeUrl: isExcludedUrl,
@@ -1017,7 +1079,7 @@ async function discoverOnlineArtwork(
       observedFailures.push("METADATA_INSUFFICIENT");
     }
   } else {
-    let itunesAbortRestOfQueries = false;
+    let itunesAbortRestOfQueries = Boolean(recoveryIdentity && unavailable(itunesDiag.classification));
     const applyItunesOutcome = (outcome: ItunesSearchOutcomeDiagnostic) => {
       itunesDiag.queried = true;
       itunesDiag.queriesAttempted += 1;
@@ -1107,7 +1169,7 @@ async function discoverOnlineArtwork(
     };
 
     try {
-      const itunesMatch = await runItunesQuery(
+      const itunesMatch = recoveryIdentity ? null : await runItunesQuery(
         {
           title: track.title,
           artist: track.artist,
@@ -1151,7 +1213,7 @@ async function discoverOnlineArtwork(
           },
           "album",
         );
-        if (albumMatch) {
+        if (albumMatch && (!recoveryIdentity || albumEvidence(albumMatch.collectionName, albumMatch.artistName ?? ""))) {
           const validated = sanitizeArtworkUrl(albumMatch.artworkUrl) ?? albumMatch.artworkUrl;
           if (!isExcludedUrl(validated)) {
             return {
@@ -1171,7 +1233,7 @@ async function discoverOnlineArtwork(
         }
       }
 
-      if (!itunesAbortRestOfQueries && alternateQueries && alternateQueries.length > 0) {
+      if (!recoveryIdentity && !itunesAbortRestOfQueries && alternateQueries && alternateQueries.length > 0) {
         const primaryTrackNorm = normalizeForMatching(track.title);
         const primaryArtistNorm = normalizeForMatching(track.artist);
         const dedupedAlts = alternateQueries.filter(
@@ -1256,6 +1318,7 @@ export async function resolveArtworkForTrack(
     includeDiagnostics?: boolean;
     excludeUrls?: string[];
     maxRetries?: number;
+    verifiedRecovery?: boolean;
   },
 ): Promise<ArtworkResolution> {
   const forceRefresh = Boolean(options?.forceRefresh);
@@ -1500,6 +1563,7 @@ export async function resolveArtworkForTrack(
           excludeUrls: options?.excludeUrls,
           maxRetries: options?.maxRetries ?? (forceRefresh ? 1 : 0),
           originalTrack: track,
+          verifiedRecovery: options?.verifiedRecovery,
           forceRefresh,
         },
       );
@@ -1509,8 +1573,8 @@ export async function resolveArtworkForTrack(
 
       const allKeysToCache = new Set<string>();
       if (trackKey) allKeysToCache.add(trackKey);
-      if (albumKey) allKeysToCache.add(albumKey);
-      if (hasMeaningfulAlbum(verifiedAlbum)) {
+      if (!options?.verifiedRecovery && albumKey) allKeysToCache.add(albumKey);
+      if (!options?.verifiedRecovery && hasMeaningfulAlbum(verifiedAlbum)) {
         allKeysToCache.add(
           getAlbumArtworkCacheKey({
             title: norm.title,

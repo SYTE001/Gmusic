@@ -117,6 +117,7 @@ describe("desktop artwork platform adapter", () => {
       title: "One More Time",
       artist: "Daft Punk",
       album: "Discovery",
+      durationMs: 325000,
     });
     expect(invoke).toHaveBeenCalledWith("invalidate_desktop_artwork_cache", {
       request: {
@@ -124,6 +125,7 @@ describe("desktop artwork platform adapter", () => {
         title: "One More Time",
         artist: "Daft Punk",
         album: "Discovery",
+        durationMs: 325000,
         includeAlbum: true,
         clearAll: false,
       },

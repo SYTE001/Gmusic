@@ -1,4 +1,4 @@
-import { isAbortError, type ProviderStageClassification } from "./artworkDiagnostics";
+import { isAbortError, waitForProviderDelay, type ProviderStageClassification } from "./artworkDiagnostics";
 import { isValidMbid } from "./musicbrainzClient";
 
 /**
@@ -167,6 +167,7 @@ function selectPreferredFrontImageUrl(
 }
 
 interface FetchCaaOptions {
+  signal?: AbortSignal;
   size?: ArtworkThumbnailSize;
   excludeUrl?: (url: string) => boolean;
   maxRetries?: number;
@@ -258,10 +259,13 @@ async function fetchCaaEndpoint(
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (attempt > 0 && retryBaseMs > 0) {
-      await new Promise((r) => setTimeout(r, retryBaseMs * attempt));
+      await waitForProviderDelay(retryBaseMs * attempt, options?.signal);
     }
 
     const controller = new AbortController();
+    options?.signal?.throwIfAborted();
+    const abort = () => controller.abort();
+    options?.signal?.addEventListener("abort", abort, { once: true });
     const timeoutId = setTimeout(() => controller.abort(), CAA_FETCH_TIMEOUT_MS);
 
     try {
@@ -375,6 +379,7 @@ async function fetchCaaEndpoint(
         failedRequests,
       );
     } catch (err) {
+      options?.signal?.throwIfAborted();
       failedRequests += 1;
       const isTimeout =
         controller.signal.aborted || isAbortError(err);
@@ -395,6 +400,7 @@ async function fetchCaaEndpoint(
       );
     } finally {
       clearTimeout(timeoutId);
+      options?.signal?.removeEventListener("abort", abort);
     }
   }
 

@@ -3,6 +3,7 @@ import { getPlayUrl } from "../cloud/r2StorageService";
 import {
   clearNegativeArtworkCacheForTrack,
   getAlbumArtworkCacheKey,
+  getArtworkCacheKey,
   hasMeaningfulAlbum,
   invalidateArtworkCacheForTrack,
   isArtworkUrlFailed,
@@ -797,7 +798,7 @@ function getRecoveryAlbumGroupKey(track: Track): string {
   if (!meaningful) return "";
   if (typeof getAlbumArtworkCacheKey === "function") {
     const key = getAlbumArtworkCacheKey(track);
-    if (key.startsWith("album::")) return key;
+    return key.startsWith("album::") ? key : "";
   }
   return `album::${(track.artist ?? "").trim().toLowerCase()}::${(track.album ?? "").trim().toLowerCase()}`;
 }
@@ -906,7 +907,10 @@ async function applyVerifiedBlobToTracks(
   for (const track of tracks) {
     let persisted = false;
     try {
-      await repository.putArtwork(track.id, blob);
+      if (await repository.putArtwork(track.id, blob, { expectedTrack: track, expectedVersion: null }) === false) {
+        failedTrackIds.add(track.id);
+        continue;
+      }
       persisted = true;
       durableCount++;
     } catch {
@@ -1048,7 +1052,8 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
       const track = tracks[idx];
       if (!track) continue;
 
-      const report = await inspectTrackArtworkHealth(track, { sessionProbeCache }).catch(
+      const report = track.customArtwork ? { trackId: track.id, state: "VALID" as const } :
+        await inspectTrackArtworkHealth(track, { sessionProbeCache }).catch(
         (): ArtworkHealthReport => ({ trackId: track.id, state: "MISSING" }),
       );
       reports[idx] = { track, report };
@@ -1193,18 +1198,18 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
     }
 
     if (typeof invalidateArtworkCacheForTrack === "function") {
-      invalidateArtworkCacheForTrack(track);
+      invalidateArtworkCacheForTrack(track, { includeAlbum: false });
     }
     if (typeof clearNegativeArtworkCacheForTrack === "function") {
-      clearNegativeArtworkCacheForTrack(track);
+      clearNegativeArtworkCacheForTrack(track, false);
     }
   }
 
-  // Phase 3: Group affected tracks by normalized artist + album identity
+  // Shared provider results require the same recording query.
   const groups = new Map<string, Track[]>();
   for (const { track } of needsRecovery) {
     const albumKey = getRecoveryAlbumGroupKey(track);
-    const groupKey = albumKey ? `album:${albumKey}` : `track:${track.id}`;
+    const groupKey = albumKey && validAlbumBlobs.has(albumKey) ? albumKey : getArtworkCacheKey(track) || track.id;
     const bucket = groups.get(groupKey);
     if (bucket) {
       bucket.push(track);
@@ -1338,12 +1343,10 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
 
     // 2. Try cloud artwork references (`artworkObjectKey`) before public providers
     const remainingTracks: Track[] = [];
-    let cloudAlbumBlob: Blob | null = null;
     for (const track of groupTracks) {
       if (track.artworkObjectKey) {
         const cloudBlob = await tryRecoverTrackFromCloud(track, sessionProbeCache);
         if (cloudBlob) {
-          cloudAlbumBlob = cloudAlbumBlob ?? cloudBlob;
           const applyRes = await applyVerifiedBlobToTracks([track], cloudBlob);
           recordBlobApplyDiagnostics(
             [track],
@@ -1364,24 +1367,7 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
 
     if (remainingTracks.length === 0) return;
 
-    if (cloudAlbumBlob && firstAlbumKey) {
-      validAlbumBlobs.set(firstAlbumKey, cloudAlbumBlob);
-      const applyRes = await applyVerifiedBlobToTracks(remainingTracks, cloudAlbumBlob);
-      recordBlobApplyDiagnostics(
-        remainingTracks,
-        "cloud",
-        makeBaselineDiscovery(remainingTracks[0]),
-        { attempted: true, httpStatus: 200, classification: "ok", failedRequests: 0 },
-        { attempted: true, valid: true, reason: "ok" },
-        applyRes.failedTrackIds,
-        null,
-        0,
-      );
-      markGroupProgress(remainingTracks.length, applyRes.durableCount);
-      return;
-    }
-
-    // 3. Shared album-level provider discovery with explicit force-refresh, failed-URL exclusion & diagnostics
+    // 3. Shared provider discovery for identical recording metadata.
     const representative = remainingTracks[0];
     let groupRestored = 0;
     const groupExcludedUrls: string[] = [];
@@ -1411,6 +1397,7 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
           includeDiagnostics: true,
           excludeUrls: groupExcludedUrls,
           maxRetries: 1,
+          verifiedRecovery: true,
         });
       } catch {
         groupFailedHttpRequests += 1;
@@ -1454,7 +1441,6 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
             const dec = await validateArtworkBlobWithReason(idbBlob);
             lastDecodeDiag = { attempted: true, valid: dec.valid, reason: dec.reason };
             if (dec.valid) {
-              if (firstAlbumKey) validAlbumBlobs.set(firstAlbumKey, idbBlob);
               const applyRes = await applyVerifiedBlobToTracks(remainingTracks, idbBlob);
               groupRestored = applyRes.durableCount;
               recordBlobApplyDiagnostics(
@@ -1477,7 +1463,6 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
 
       const validation = await validateRemoteArtworkUrl(resolution.url, sessionProbeCache);
       if (validation.status === "valid-blob") {
-        if (firstAlbumKey) validAlbumBlobs.set(firstAlbumKey, validation.blob);
         const applyRes = await applyVerifiedBlobToTracks(
           remainingTracks,
           validation.blob,

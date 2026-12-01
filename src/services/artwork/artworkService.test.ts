@@ -60,7 +60,7 @@ describe("artworkService", () => {
   });
 
   describe("getArtworkCacheKey & getAlbumArtworkCacheKey", () => {
-    it("normalizes artist, album, and title to build consistent keys", () => {
+    it("normalizes search artifacts while keeping full credits, releases and versions in cache identities", () => {
       const k1 = getArtworkCacheKey({
         title: "Blinding Lights (Official Video)",
         artist: "The Weeknd feat. Rosalia",
@@ -69,8 +69,8 @@ describe("artworkService", () => {
         title: "blinding lights",
         artist: "the weeknd",
       });
-      expect(k1).toBe(k2);
-      expect(k1).toBe("the weeknd::blinding lights");
+      expect(k1).not.toBe(k2);
+      expect(k1).toBe(getArtworkCacheKey({ title: "blinding lights", artist: "The Weeknd feat. Rosalia" }));
 
       const a1 = getAlbumArtworkCacheKey({
         title: "Get Lucky",
@@ -82,8 +82,13 @@ describe("artworkService", () => {
         artist: "Daft Punk",
         album: "random access memories",
       });
-      expect(a1).toBe(a2);
-      expect(a1).toBe("album::daft punk::random access memories");
+      expect(a1).not.toBe(a2);
+      expect(a1).toMatch(/^album::v2::/);
+      expect(getArtworkCacheKey({ title: "Song", artist: "Alpha, Beta" }))
+        .not.toBe(getArtworkCacheKey({ title: "Song", artist: "Alpha Beta" }));
+      expect(getAlbumArtworkCacheKey({
+        title: "Get Lucky (Remix)", artist: "Daft Punk feat. Pharrell", album: "Random Access Memories",
+      })).not.toBe(a1);
     });
 
     it("treats generic placeholder album names ('Single', 'Downloads', 'EP') as track-scoped to prevent cross-song collisions", () => {
@@ -97,8 +102,8 @@ describe("artworkService", () => {
         artist: "Indie Artist",
         album: "Single",
       });
-      expect(kSingle1).toBe("indie artist::song one");
-      expect(kSingle2).toBe("indie artist::song two");
+      expect(kSingle1).toBe(getArtworkCacheKey({ title: "Song One", artist: "Indie Artist" }));
+      expect(kSingle2).toBe(getArtworkCacheKey({ title: "Song Two", artist: "Indie Artist" }));
       expect(kSingle1).not.toBe(kSingle2);
     });
   });
@@ -435,8 +440,8 @@ describe("artworkService", () => {
 
       // Verify cached entry has verified album
       const cached = getCachedArtworkEntry({
-        title: "Smooth Operator",
-        artist: "Sade",
+        title: "Sade - Smooth Operator (Lyrics)",
+        artist: "7clouds",
       });
       expect(cached?.album).toBe("Diamond Life");
       expect(cached?.url).toBe("https://is1-ssl.mzstatic.com/diamond-life.jpg");

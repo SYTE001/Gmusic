@@ -197,6 +197,7 @@ export async function invalidateDesktopArtworkCache(params: {
   title?: string;
   artist?: string;
   album?: string;
+  durationMs?: number | null;
   includeAlbum?: boolean;
   clearAll?: boolean;
 }): Promise<void> {
@@ -208,6 +209,7 @@ export async function invalidateDesktopArtworkCache(params: {
         title: params.title ?? null,
         artist: params.artist ?? null,
         album: params.album ?? null,
+        durationMs: params.durationMs ?? null,
         includeAlbum: params.includeAlbum ?? true,
         clearAll: params.clearAll ?? false,
       },
