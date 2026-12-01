@@ -428,13 +428,13 @@ export function invalidateArtworkCacheForTrack(
     artist: string;
     album?: string;
   },
-  options?: { includeAlbum?: boolean; markUrlFailed?: boolean },
+  options?: { includeAlbum?: boolean; markUrlFailed?: boolean; preserveDesktopTrack?: boolean },
 ): void {
   const includeAlbum = options?.includeAlbum ?? true;
   const shouldMarkFailed = options?.markUrlFailed ?? true;
   if (isTauriRuntime()) {
     void invalidateDesktopArtworkCache({
-      trackId: track.id,
+      trackId: options?.preserveDesktopTrack ? undefined : track.id,
       title: track.title,
       artist: track.artist,
       album: track.album,
@@ -460,6 +460,7 @@ export function invalidateArtworkCacheForTrack(
 
   for (const key of keys) {
     if (!key) continue;
+    if (options?.preserveDesktopTrack) inFlightRequests.delete(key);
     const mem = memoryCache.get(key);
     if (shouldMarkFailed && mem?.url) {
       markArtworkUrlFailed(mem.url);
@@ -1411,6 +1412,7 @@ export async function resolveArtworkForTrack(
           excludeUrls: options?.excludeUrls,
           downloadAndCache: true,
         });
+        if (!isCurrent()) return { source: "none" };
         if (nativeRes) {
           const targetPath = nativeRes.cachedPath ?? nativeRes.thumbPath500 ?? nativeRes.originalPath;
           if (targetPath) {
@@ -1420,7 +1422,10 @@ export async function resolveArtworkForTrack(
             );
             if (diskBlob) {
               try {
-                await repository.putArtwork(track.id, diskBlob);
+                if (await repository.putArtwork(track.id, diskBlob, { onlyIfMissing: true }) === false) {
+                  const current = await repository.getArtwork(track.id);
+                  return { url: current ? URL.createObjectURL(current) : undefined, source: "embedded" };
+                }
               } catch {
                 // Best-effort IndexedDB persistence
               }
@@ -1498,6 +1503,7 @@ export async function resolveArtworkForTrack(
           forceRefresh,
         },
       );
+      if (!isCurrent()) return { source: "none" };
       const verifiedAlbum = resolution.album || norm.album || track.album || "";
       const verifiedArtist = resolution.artist || extractPrimaryArtist(norm.artist || track.artist);
 
@@ -1558,10 +1564,20 @@ export async function resolveArtworkForTrack(
         : resolution;
       return includeDiagnostics ? { ...baseResolution, diagnostic } : baseResolution;
     } finally {
-      inFlightRequests.delete(inFlightPrimaryKey);
-      if (inFlightTrackKey) inFlightRequests.delete(inFlightTrackKey);
+      clearFlight(inFlightPrimaryKey);
+      if (inFlightTrackKey) clearFlight(inFlightTrackKey);
     }
   })();
+
+  function isCurrent(): boolean {
+    return includeDiagnostics ||
+      (inFlightRequests.get(inFlightPrimaryKey) === promise &&
+        (!inFlightTrackKey || inFlightRequests.get(inFlightTrackKey) === promise));
+  }
+
+  function clearFlight(key: string): void {
+    if (inFlightRequests.get(key) === promise) inFlightRequests.delete(key);
+  }
 
   if (!includeDiagnostics) {
     inFlightRequests.set(inFlightPrimaryKey, promise);

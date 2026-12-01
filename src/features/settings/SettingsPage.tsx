@@ -35,6 +35,11 @@ import {
   type ReloadMissingArtworkProgress,
 } from "../../services/artwork/artworkCache";
 import {
+  reloadMismatchedArtwork,
+  type ArtworkRevalidationProgress,
+  type ArtworkRevalidationResult,
+} from "../../services/artwork/artworkRevalidation";
+import {
   formatCaaStatusLine,
   formatItunesStatusLine,
   formatMusicBrainzStatusLine,
@@ -128,6 +133,11 @@ export function SettingsPage() {
   const [artworkReloadSummary, setArtworkReloadSummary] = useState<string | null>(null);
   const [artworkHealthResult, setArtworkHealthResult] = useState<ArtworkHealthSummary | null>(null);
   const [showArtworkDiagnostics, setShowArtworkDiagnostics] = useState(false);
+  const [revalidatingArtwork, setRevalidatingArtwork] = useState(false);
+  const [artworkRevalidationProgress, setArtworkRevalidationProgress] = useState<ArtworkRevalidationProgress | null>(null);
+  const [artworkRevalidationResult, setArtworkRevalidationResult] = useState<ArtworkRevalidationResult | null>(null);
+  const [showRevalidationDiagnostics, setShowRevalidationDiagnostics] = useState(false);
+  const revalidationController = useRef<AbortController | null>(null);
   const [restore, setRestore] = useState<RestoreState>({ phase: "idle" });
   const [storage, setStorage] = useState<{ usage: number | null; quota: number | null; persisted: boolean | null }>({
     usage: null,
@@ -135,6 +145,8 @@ export function SettingsPage() {
     persisted: null,
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => () => revalidationController.current?.abort(), []);
 
   useEffect(() => {
     void (async () => {
@@ -149,7 +161,7 @@ export function SettingsPage() {
   }, [tracks.length]);
 
   const handleReloadMissingArtwork = async () => {
-    if (reloadingArtwork || tracks.length === 0) return;
+    if (reloadingArtwork || revalidationController.current || tracks.length === 0) return;
     setReloadingArtwork(true);
     setArtworkProgress(null);
     try {
@@ -201,6 +213,28 @@ export function SettingsPage() {
     } finally {
       setReloadingArtwork(false);
       setArtworkProgress(null);
+    }
+  };
+
+  const handleReloadMismatchedArtwork = async () => {
+    if (reloadingArtwork || revalidationController.current || tracks.length === 0) return;
+    const controller = new AbortController();
+    revalidationController.current = controller;
+    setRevalidatingArtwork(true);
+    setArtworkRevalidationProgress(null);
+    setArtworkRevalidationResult(null);
+    setShowRevalidationDiagnostics(false);
+    try {
+      const result = await reloadMismatchedArtwork(tracks, {
+        signal: controller.signal,
+        onProgress: setArtworkRevalidationProgress,
+      });
+      setArtworkRevalidationResult(result);
+    } catch {
+      toast("error", "Could not reload mismatched artwork.");
+    } finally {
+      revalidationController.current = null;
+      setRevalidatingArtwork(false);
     }
   };
 
@@ -621,7 +655,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  disabled={reloadingArtwork || tracks.length === 0}
+                  disabled={reloadingArtwork || revalidatingArtwork || tracks.length === 0}
                   onClick={() => void handleReloadMissingArtwork()}
                 >
                   <RefreshIcon size={15} className={reloadingArtwork ? "animate-spin" : undefined} />
@@ -735,6 +769,64 @@ export function SettingsPage() {
                         })
                       )}
                     </div>
+                  )}
+                </div>
+              )}
+              <Row
+                label="Reload mismatched artwork"
+                hint="Revalidates existing cover art against current track metadata and replaces incorrect artwork."
+              >
+                {revalidatingArtwork ? (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => revalidationController.current?.abort()}>
+                    Cancel
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={reloadingArtwork || tracks.length === 0}
+                    onClick={() => void handleReloadMismatchedArtwork()}
+                  >
+                    <RefreshIcon size={15} />
+                    Reload mismatched artwork
+                  </button>
+                )}
+              </Row>
+              <div role="status" className={artworkRevalidationProgress || revalidatingArtwork ? "px-4 py-3" : "hidden"}>
+                {artworkRevalidationProgress ? (
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
+                    {artworkRevalidationResult?.cancelled && <span>Cancelled</span>}
+                    <span>Scanned {artworkRevalidationProgress.scanned}/{artworkRevalidationProgress.total}</span>
+                    <span>Preserved {artworkRevalidationProgress.preserved}</span>
+                    <span>Corrected {artworkRevalidationProgress.corrected}</span>
+                    <span>Inconclusive {artworkRevalidationProgress.inconclusive}</span>
+                    <span>Provider/network failures {artworkRevalidationProgress.providerFailures}</span>
+                  </div>
+                ) : revalidatingArtwork ? <p className="text-xs text-text-muted">Checking artwork…</p> : null}
+              </div>
+              {artworkRevalidationResult && artworkRevalidationResult.diagnostics.length > 0 && (
+                <div className="px-4 py-3">
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-text-secondary hover:bg-surface-hover"
+                    aria-expanded={showRevalidationDiagnostics}
+                    onClick={() => setShowRevalidationDiagnostics((previous) => !previous)}
+                  >
+                    {showRevalidationDiagnostics ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
+                    {showRevalidationDiagnostics ? "Hide diagnostics" : "View diagnostics"} ({artworkRevalidationResult.diagnostics.length})
+                  </button>
+                  {showRevalidationDiagnostics && (
+                    <ul className="mt-2.5 space-y-2 border-t border-line pt-2.5">
+                      {artworkRevalidationResult.diagnostics.slice(0, 50).map((item) => (
+                        <li key={item.trackId} className="rounded-lg bg-surface-raised p-2.5 text-xs break-words">
+                          <div className="font-medium text-text-primary">{item.title} · {item.artist}</div>
+                          <p className="text-text-muted">{item.reason}</p>
+                        </li>
+                      ))}
+                      {artworkRevalidationResult.diagnostics.length > 50 && (
+                        <li className="text-xs text-text-muted">Showing the first 50 tracks with details.</li>
+                      )}
+                    </ul>
                   )}
                 </div>
               )}

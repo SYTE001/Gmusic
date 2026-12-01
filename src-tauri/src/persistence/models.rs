@@ -53,6 +53,8 @@ pub struct TrackDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata_edited: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_artwork: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub broken: Option<BrokenInfoDto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -70,6 +72,23 @@ pub struct TrackDto {
     pub cloud_status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_synced_at: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtworkWriteCondition {
+    #[serde(default)]
+    pub only_if_missing: bool,
+    pub expected_track: Option<TrackDto>,
+    pub expected_version: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtworkSnapshot {
+    pub mime_type: String,
+    pub bytes: Vec<u8>,
+    pub version: String,
 }
 
 impl TrackDto {

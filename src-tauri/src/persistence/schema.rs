@@ -1,8 +1,9 @@
 use rusqlite::Connection;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 2;
+pub const CURRENT_SCHEMA_VERSION: i32 = 3;
 
 const MIGRATION_V2_SQL: &str = "ALTER TABLE tracks ADD COLUMN metadata_edited INTEGER;";
+const MIGRATION_V3_SQL: &str = "ALTER TABLE tracks ADD COLUMN custom_artwork INTEGER;";
 
 const MIGRATION_V1_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS tracks (
@@ -132,7 +133,11 @@ pub fn read_user_version(conn: &Connection) -> Result<i32, String> {
 }
 
 pub fn apply_migrations(conn: &mut Connection) -> Result<i32, String> {
-    apply_migrations_up_to(conn, CURRENT_SCHEMA_VERSION, &[(2, MIGRATION_V2_SQL)])
+    apply_migrations_up_to(
+        conn,
+        CURRENT_SCHEMA_VERSION,
+        &[(2, MIGRATION_V2_SQL), (3, MIGRATION_V3_SQL)],
+    )
 }
 
 pub fn apply_migrations_up_to(
@@ -173,6 +178,17 @@ pub fn apply_migrations_up_to(
             })?;
             tx.execute_batch(sql)
                 .map_err(|e| format!("Migration v{step_version} failed: {e}"))?;
+            // An interrupted force-reimport restores its tracks with INSERT ... SELECT *.
+            if step_version == 3
+                && tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = '_reimport_bak_tracks')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                ).map_err(|e| e.to_string())?
+            {
+                tx.execute_batch("ALTER TABLE _reimport_bak_tracks ADD COLUMN custom_artwork INTEGER;")
+                    .map_err(|e| e.to_string())?;
+            }
             tx.pragma_update(None, "user_version", step_version)
                 .map_err(|e| format!("Failed to update user_version to {step_version}: {e}"))?;
             tx.commit()

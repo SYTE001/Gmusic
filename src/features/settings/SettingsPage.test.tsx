@@ -75,6 +75,24 @@ describe("SettingsPage — Reload missing artwork (end-to-end)", () => {
     render(<SettingsPage />);
     const button = screen.getByRole("button", { name: /reload missing artwork/i });
     expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /reload mismatched artwork/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows separate artwork revalidation progress and expandable diagnostics", async () => {
+    const track = makeTrack("mismatch", { artist: "Original artist" });
+    await repository.putTracks([track]);
+    await repository.putArtwork(track.id, makeSizedBlob(256));
+    useLibraryStore.setState({ tracks: [track] });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [] })));
+    render(<SettingsPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload mismatched artwork" }));
+    expect((screen.getByRole("button", { name: "Reload missing artwork" }) as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByText("Inconclusive 1");
+    expect(screen.getByText("Scanned 1/1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "View diagnostics (1)" }));
+    expect(screen.getByText(/catalog could not confirm/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Reload missing artwork" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("validates IndexedDB blobs, preserves valid art, replaces corrupt art, and reports accurate summary counts", async () => {

@@ -7,6 +7,7 @@ import type {
   TrackLyrics,
 } from "../../types";
 import type { PlaybackSession } from "../library/playbackSession";
+import { createId } from "../../utils/misc";
 import { requestToPromise, STORES, toDBError, withTransaction } from "./db";
 import { isTauriRuntime } from "../platform/desktop";
 import {
@@ -26,7 +27,7 @@ import {
   sqliteDeletePlaylist,
   sqliteDeletePref,
   sqliteDeleteTracks,
-  sqliteGetArtwork,
+  sqliteGetArtworkSnapshot,
   sqliteGetAudioBlob,
   sqliteGetLyrics,
   sqliteGetLyricsCacheMeta,
@@ -56,6 +57,7 @@ import {
   sqliteReplaceLibrary,
   writeDesktopIdbMigrationBatch,
   type BinaryBlobPayload,
+  type ArtworkSnapshot,
   type PersistenceAuthority,
   type PersistenceStatus,
 } from "../platform/persistence";
@@ -68,7 +70,20 @@ import {
  * completed or requires recovery.
  */
 
-export type ArtworkRecord = { trackId: string; blob: Blob };
+export type ArtworkRecord = { trackId: string; blob: Blob; version?: string };
+type ArtworkWriteCondition =
+  | { onlyIfMissing: true }
+  | { expectedTrack: Track; expectedVersion: string | null; signal?: AbortSignal };
+
+function canWriteArtwork(condition: ArtworkWriteCondition, current: Track | undefined): boolean {
+  if ("onlyIfMissing" in condition) return Boolean(current);
+  const { expectedTrack, signal } = condition;
+  return !signal?.aborted && Boolean(current && !current.customArtwork &&
+    current.addedAt === expectedTrack.addedAt && current.title === expectedTrack.title &&
+    current.artist === expectedTrack.artist && current.album === expectedTrack.album &&
+    current.durationMs === expectedTrack.durationMs && current.updatedAt === expectedTrack.updatedAt &&
+    current.artworkObjectKey === expectedTrack.artworkObjectKey);
+}
 export type AudioRecord = { trackId: string; blob: Blob };
 export type HandleRecord = { trackId: string; handle: FileSystemFileHandle };
 export type PrefsRecord = { name: "app"; prefs: AppPreferences };
@@ -721,7 +736,9 @@ export class LibraryRepository {
       const store = tx.objectStore(STORES.tracks);
       const current = reconcile && await requestToPromise(store.get(track.id) as IDBRequest<Track | undefined>);
       const next = current && reconcile ? reconcile(current) : track;
-      if (files.artwork) tx.objectStore(STORES.artwork).put({ trackId: track.id, blob: files.artwork } satisfies ArtworkRecord);
+      if (files.artwork) {
+        tx.objectStore(STORES.artwork).put({ trackId: track.id, blob: files.artwork, version: createId() } satisfies ArtworkRecord);
+      }
       if (files.handle) tx.objectStore(STORES.handles).put({ trackId: track.id, handle: files.handle } satisfies HandleRecord);
       if (files.audio) tx.objectStore(STORES.audio).put({ trackId: track.id, blob: files.audio } satisfies AudioRecord);
       store.put(next);
@@ -812,35 +829,57 @@ export class LibraryRepository {
   // ---- Artwork / audio blobs / file handles ----
 
   async getArtwork(trackId: string): Promise<Blob | undefined> {
+    return (await this.getArtworkSnapshot(trackId)).blob;
+  }
+
+  async getArtworkSnapshot(trackId: string): Promise<ArtworkSnapshot> {
     if (await this.useSqlite()) {
-      return sqliteGetArtwork(trackId);
+      return sqliteGetArtworkSnapshot(trackId);
     }
     return withTransaction([STORES.artwork], "readonly", async (tx) => {
       const record = await requestToPromise(
         tx.objectStore(STORES.artwork).get(trackId) as IDBRequest<ArtworkRecord | undefined>,
       );
-      return record?.blob;
+      return record ? { blob: record.blob, version: record.version ?? "" } : { version: null };
     });
   }
 
-  async putArtwork(trackId: string, blob: Blob): Promise<void> {
+  async putArtwork(trackId: string, blob: Blob, condition?: ArtworkWriteCondition): Promise<boolean | void> {
     if (await this.useSqlite()) {
-      await sqlitePutArtwork(trackId, blob);
-      return;
+      return this.runSerialized(`track:${trackId}`, async () => {
+        if (!condition || "onlyIfMissing" in condition) return sqlitePutArtwork(trackId, blob, condition);
+        const { signal, ...expected } = condition;
+        return sqlitePutArtwork(trackId, blob, expected, signal);
+      });
     }
-    await withTransaction([STORES.artwork], "readwrite", (tx) => {
-      tx.objectStore(STORES.artwork).put({ trackId, blob } satisfies ArtworkRecord);
+    const stores = condition ? [STORES.tracks, STORES.artwork] : [STORES.artwork];
+    return withTransaction(stores, "readwrite", async (tx) => {
+      const artwork = tx.objectStore(STORES.artwork);
+      if (condition) {
+        if ("onlyIfMissing" in condition) {
+          if (await requestToPromise(artwork.count(trackId))) return false;
+        } else {
+          const record = await requestToPromise(artwork.get(trackId) as IDBRequest<ArtworkRecord | undefined>);
+          const version = record ? record.version ?? "" : null;
+          if (version !== condition.expectedVersion) return false;
+        }
+        const track = await requestToPromise(tx.objectStore(STORES.tracks).get(trackId) as IDBRequest<Track | undefined>);
+        if (!canWriteArtwork(condition, track)) return false;
+      }
+      artwork.put({ trackId, blob, version: createId() } satisfies ArtworkRecord);
     });
   }
 
   /** Removes a persisted artwork blob (used when a cached image proves corrupt). */
-  async deleteArtwork(trackId: string): Promise<void> {
+  async deleteArtwork(trackId: string, shouldDelete: () => boolean = () => true): Promise<void> {
     if (await this.useSqlite()) {
-      await sqliteDeleteArtwork(trackId);
+      await this.runSerialized(`track:${trackId}`, async () => {
+        if (shouldDelete()) await sqliteDeleteArtwork(trackId);
+      });
       return;
     }
     await withTransaction([STORES.artwork], "readwrite", (tx) => {
-      tx.objectStore(STORES.artwork).delete(trackId);
+      if (shouldDelete()) tx.objectStore(STORES.artwork).delete(trackId);
     });
   }
 

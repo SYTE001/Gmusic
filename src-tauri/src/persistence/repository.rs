@@ -8,10 +8,10 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::models::{
-    ArtworkMigrationEntryDto, AudioMigrationEntryDto, BrokenInfoDto, LyricOriginDto,
-    LyricsCacheMetaDto, MigrationBatchRequest, MigrationBeginRequest, PersistenceStatusDto,
-    PlaylistDto, PrefEntryDto, ReplaceLibraryRequest, TrackDto, TrackLyricsDto,
-    MAX_AUDIO_BLOB_BYTES, MAX_BATCH_SIZE,
+    ArtworkMigrationEntryDto, ArtworkSnapshot, ArtworkWriteCondition, AudioMigrationEntryDto,
+    BrokenInfoDto, LyricOriginDto, LyricsCacheMetaDto, MigrationBatchRequest,
+    MigrationBeginRequest, PersistenceStatusDto, PlaylistDto, PrefEntryDto, ReplaceLibraryRequest,
+    TrackDto, TrackLyricsDto, MAX_AUDIO_BLOB_BYTES, MAX_BATCH_SIZE,
 };
 use super::schema::{
     apply_migrations, configure_connection, read_user_version, run_integrity_checks,
@@ -389,13 +389,13 @@ fn upsert_track_tx(tx: &Transaction<'_>, track: &TrackDto) -> Result<(), String>
             file_name, file_size, mime_type, added_at, last_played_at, play_count,
             is_liked, availability, access_mode, fingerprint, metadata_from_filename,
             broken_json, description, updated_at, desktop_path, object_key,
-            artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited
+            artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited, custom_artwork
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7,
             ?8, ?9, ?10, ?11, ?12, ?13,
             ?14, ?15, ?16, ?17, ?18,
             ?19, ?20, ?21, ?22, ?23,
-            ?24, ?25, ?26, ?27, ?28
+            ?24, ?25, ?26, ?27, ?28, ?29
         )
         ON CONFLICT(id) DO UPDATE SET
             title = excluded.title,
@@ -424,7 +424,8 @@ fn upsert_track_tx(tx: &Transaction<'_>, track: &TrackDto) -> Result<(), String>
             storage_provider = excluded.storage_provider,
             cloud_status = excluded.cloud_status,
             last_synced_at = excluded.last_synced_at,
-            metadata_edited = excluded.metadata_edited
+            metadata_edited = excluded.metadata_edited,
+            custom_artwork = excluded.custom_artwork
         "#,
         )
         .map_err(|e| format!("Failed to prepare track upsert: {e}"))?;
@@ -462,6 +463,7 @@ fn upsert_track_tx(tx: &Transaction<'_>, track: &TrackDto) -> Result<(), String>
             track.cloud_status,
             track.last_synced_at,
             track.metadata_edited,
+            track.custom_artwork,
         ])
         .map_err(|e| format!("Failed to upsert track {}: {e}", track.id))?;
     Ok(())
@@ -501,6 +503,7 @@ fn row_to_track(row: &rusqlite::Row<'_>) -> rusqlite::Result<TrackDto> {
         cloud_status: row.get(25)?,
         last_synced_at: row.get(26)?,
         metadata_edited: row.get(27)?,
+        custom_artwork: row.get(28)?,
     })
 }
 
@@ -513,7 +516,7 @@ pub fn list_tracks(conn: &Connection) -> Result<Vec<TrackDto>, String> {
                 file_name, file_size, mime_type, added_at, last_played_at, play_count,
                 is_liked, availability, access_mode, fingerprint, metadata_from_filename,
                 broken_json, description, updated_at, desktop_path, object_key,
-                artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited
+                artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited, custom_artwork
             FROM tracks
             ORDER BY rowid ASC
             "#,
@@ -540,7 +543,7 @@ pub fn get_track(conn: &Connection, id: &str) -> Result<Option<TrackDto>, String
             file_name, file_size, mime_type, added_at, last_played_at, play_count,
             is_liked, availability, access_mode, fingerprint, metadata_from_filename,
             broken_json, description, updated_at, desktop_path, object_key,
-            artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited
+            artwork_object_key, storage_provider, cloud_status, last_synced_at, metadata_edited, custom_artwork
         FROM tracks
         WHERE id = ?1
         "#,
@@ -835,7 +838,8 @@ pub fn put_artwork(
     artwork_cache_dir: &Path,
     track_id: &str,
     bytes: &[u8],
-) -> Result<(), String> {
+    condition: Option<&ArtworkWriteCondition>,
+) -> Result<bool, String> {
     if track_id.trim().is_empty() || track_id.len() > 256 {
         return Err("Invalid track ID.".into());
     }
@@ -844,25 +848,56 @@ pub fn put_artwork(
         key.clone(),
         art_cache::read_index_record(artwork_cache_dir, &key),
     )];
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    if let Some(condition) = condition {
+        let version: Option<String> = tx
+            .query_row(
+                "SELECT content_hash FROM artwork_refs WHERE track_id = ?1",
+                [track_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let current = get_track(&tx, track_id)?;
+        let Some(current) = current else {
+            return Ok(false);
+        };
+        if condition.only_if_missing && version.is_some() {
+            return Ok(false);
+        }
+        if let Some(expected) = &condition.expected_track {
+            if current.custom_artwork == Some(true)
+                || current.added_at != expected.added_at
+                || current.title != expected.title
+                || current.artist != expected.artist
+                || current.album != expected.album
+                || current.duration_ms != expected.duration_ms
+                || current.updated_at != expected.updated_at
+                || current.artwork_object_key != expected.artwork_object_key
+                || version != condition.expected_version
+            {
+                return Ok(false);
+            }
+        }
+    }
     let result = (|| -> Result<(), String> {
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
         store_artwork_in_cache_and_ref_tx(&tx, artwork_cache_dir, track_id, bytes)?;
         tx.commit().map_err(|e| e.to_string())
     })();
-    if result.is_err() {
+    if let Err(error) = result {
         cleanup_failed_artwork_write(conn, artwork_cache_dir, &previous_cache_records);
-        return result;
+        return Err(error);
     }
     remove_unreferenced_persistent_artwork_blobs(conn, artwork_cache_dir);
     let _ = art_cache::prune_cache(artwork_cache_dir, art_cache::DEFAULT_MAX_CACHE_BYTES);
-    Ok(())
+    Ok(true)
 }
 
 pub fn get_artwork(
     conn: &Connection,
     artwork_cache_dir: &Path,
     track_id: &str,
-) -> Result<Option<(String, Vec<u8>)>, String> {
+) -> Result<Option<ArtworkSnapshot>, String> {
     if track_id.trim().is_empty() || track_id.len() > 256 {
         return Err("Invalid track ID.".into());
     }
@@ -892,7 +927,11 @@ pub fn get_artwork(
                 let fname = entry.file_name().to_string_lossy().into_owned();
                 if fname.starts_with(&prefix_500) {
                     if let Ok(bytes) = fs::read(entry.path()) {
-                        return Ok(Some((mime_type, bytes)));
+                        return Ok(Some(ArtworkSnapshot {
+                            mime_type,
+                            bytes,
+                            version: content_hash,
+                        }));
                     }
                 } else if fname.starts_with(&prefix_orig) {
                     orig_candidate = Some(entry.path());
@@ -900,7 +939,11 @@ pub fn get_artwork(
             }
             if let Some(orig_path) = orig_candidate {
                 if let Ok(bytes) = fs::read(orig_path) {
-                    return Ok(Some((mime_type, bytes)));
+                    return Ok(Some(ArtworkSnapshot {
+                        mime_type,
+                        bytes,
+                        version: content_hash,
+                    }));
                 }
             }
         }

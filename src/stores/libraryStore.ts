@@ -202,6 +202,17 @@ function enqueueStatsWrite(trackId: string, lastPlayedAt: number, playCount: num
     });
 }
 
+function cacheImportedArtwork(trackId: string, url: string): void {
+  void repository.getArtwork(trackId).catch(() => undefined).then((stored) => {
+    if (stored || getArtworkUrl(trackId)?.startsWith("blob:")) {
+      void loadArtworkUrl(trackId);
+      return;
+    }
+    setCachedArtworkForTrack(trackId, url);
+    upgradeArtworkToPersisted(trackId, url);
+  });
+}
+
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   tracks: [],
   playlists: [],
@@ -410,11 +421,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         set({ tracks: fresh });
         if (outcome.newTracks && outcome.newTracks.length > 0) {
           void resolveArtworkForAlbumBatch(outcome.newTracks, {
-            onTrackArtworkResolved: (trackId, url) => {
-              setCachedArtworkForTrack(trackId, url);
-              // Persist a local copy so artwork survives refreshes and works offline.
-              upgradeArtworkToPersisted(trackId, url);
-            },
+            onTrackArtworkResolved: cacheImportedArtwork,
           });
         }
         if (outcome.updatedTracks && outcome.updatedTracks.length > 0) {
@@ -423,10 +430,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
             void loadArtworkUrl(updatedTrack);
           }
           void resolveArtworkForAlbumBatch(outcome.updatedTracks, {
-            onTrackArtworkResolved: (trackId, url) => {
-              setCachedArtworkForTrack(trackId, url);
-              upgradeArtworkToPersisted(trackId, url);
-            },
+            onTrackArtworkResolved: cacheImportedArtwork,
           });
         }
         if (prefs.autoFetchLyrics && outcome.newTracks) {
@@ -741,8 +745,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const updatedTrack = get().tracks.find((item) => item.id === trackId);
     if (!updatedTrack) throw new Error("Track not found.");
 
-    // If the identity changed and the artwork was online-resolved (or has no embedded blob),
-    // invalidate stale cache keys and re-trigger artwork lookup under the updated metadata identity.
+    // Invalidate discovery for the old identity while keeping the stored cover until a replacement is ready.
     if (identityChanged) {
       if (isTauriRuntime()) {
         const lyrics = useLyricsStore.getState();
@@ -760,9 +763,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           includeAlbum: !hasAlbumSibling,
           markUrlFailed: false,
         });
-        if (hadOnlineCache) {
-          await repository.deleteArtwork(trackId).catch(() => undefined);
-        }
         evictArtworkUrlCache(trackId);
         void loadArtworkUrl(updatedTrack);
       }

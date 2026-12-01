@@ -161,7 +161,7 @@ describe("artworkCache", () => {
       const url = await loadArtworkUrl("t-cloud");
       expect(url).toBe("blob:mock-1");
       expect(getPlayUrl).toHaveBeenCalledWith("users/u1/tracks/t-cloud/artwork.jpg");
-      expect(repository.putArtwork).toHaveBeenCalledWith("t-cloud", blob);
+      expect(repository.putArtwork).toHaveBeenCalledWith("t-cloud", blob, { onlyIfMissing: true });
       expect(resolveArtworkForTrack).not.toHaveBeenCalled();
     });
 
@@ -182,7 +182,7 @@ describe("artworkCache", () => {
 
       // Background persistence upgrades the cache to a local blob URL
       await flushAsync();
-      expect(repository.putArtwork).toHaveBeenCalledWith("t1", blob);
+      expect(repository.putArtwork).toHaveBeenCalledWith("t1", blob, { onlyIfMissing: true });
       expect(getArtworkUrl("t1")).toBe("blob:mock-1");
     });
 
@@ -356,7 +356,7 @@ describe("artworkCache", () => {
 
       setCachedArtworkForTrack("t1", "blob:mock-corrupt");
       await handleArtworkImageError("t1", "blob:mock-corrupt");
-      expect(repository.deleteArtwork).toHaveBeenCalledWith("t1");
+      expect(repository.deleteArtwork).toHaveBeenCalledWith("t1", expect.any(Function));
 
       vi.mocked(repository.deleteArtwork).mockClear();
       setCachedArtworkForTrack("t2", "https://cdn.example/cover.jpg");

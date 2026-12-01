@@ -76,6 +76,8 @@ export type Track = {
   metadataFromFilename: boolean;
   /** The user has corrected this track's title or artist in the library. */
   metadataEdited?: boolean;
+  /** The cover was explicitly selected by the user and is excluded from revalidation. */
+  customArtwork?: boolean;
   /** Broken status details if playback permanently failed. */
   broken?: BrokenInfo | null;
   /** Optional user-editable description or personal notes for this track. */

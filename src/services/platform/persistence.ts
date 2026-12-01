@@ -357,16 +357,28 @@ export async function sqliteDeleteTracks(ids: string[]): Promise<void> {
 }
 
 export async function sqliteGetArtwork(trackId: string): Promise<Blob | undefined> {
-  if (!isTauriRuntime()) return undefined;
-  const res = await invoke<unknown>("sqlite_get_artwork", { trackId });
-  if (res === null || res === undefined) return undefined;
-  return byteArrayToBlob(res, "image/jpeg");
+  return (await sqliteGetArtworkSnapshot(trackId)).blob;
 }
 
-export async function sqlitePutArtwork(trackId: string, blob: Blob): Promise<void> {
-  if (!isTauriRuntime()) return;
+export type ArtworkSnapshot = { blob?: Blob; version: string | null };
+
+export async function sqliteGetArtworkSnapshot(trackId: string): Promise<ArtworkSnapshot> {
+  if (!isTauriRuntime()) return { version: null };
+  const res = await invoke<{ version: string } | null>("sqlite_get_artwork", { trackId });
+  if (!res) return { version: null };
+  return { blob: byteArrayToBlob(res, "image/jpeg"), version: res.version };
+}
+
+export async function sqlitePutArtwork(
+  trackId: string,
+  blob: Blob,
+  condition?: { onlyIfMissing: true } | { expectedTrack: Track; expectedVersion: string | null },
+  signal?: AbortSignal,
+): Promise<boolean | void> {
+  if (!isTauriRuntime()) return undefined;
   const bytes = await blobToByteArray(blob);
-  await invoke("sqlite_put_artwork", { trackId, bytes });
+  if (signal?.aborted) return false;
+  return invoke<boolean>("sqlite_put_artwork", { trackId, bytes, condition });
 }
 
 export async function sqliteDeleteArtwork(trackId: string): Promise<void> {
