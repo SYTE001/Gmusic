@@ -19,6 +19,7 @@ const cloud = vi.hoisted(() => ({
 }));
 
 vi.mock("../services/cloud/r2StorageService", () => ({
+  cachedPlayUrlExpiry: () => Date.now() / 1000 + 300,
   getPlayUrl: async (objectKey: string) => {
     cloud.refreshCount += 1;
     if (cloud.deferNext) {
@@ -54,7 +55,7 @@ class FakeEngine {
 
   setSource(url: string | null) {
     this.src = url;
-    if (url !== null) this.#events.onDurationChange?.(this.duration);
+    if (url !== null) this.#events.onDurationChange?.(this.duration || null);
   }
   async play() {
     this.playing = true;
@@ -234,6 +235,36 @@ describe("playback with cloud sources", () => {
     await waitUntil(() => usePlaybackStore.getState().isPlaying);
     expect(engine.src).toBe("https://r2/get/cloud-b?sig=1");
     expect(engine.time).toBe(30);
+  });
+
+  it("prepares only a signed URL near the end and uses it synchronously on advance", async () => {
+    engine.duration = 0; // the native play event may beat loadedmetadata
+    usePlaybackStore.getState().playContext(["local-a", "cloud-a"], 0, { type: "library", label: "L" });
+    await waitUntil(() => usePlaybackStore.getState().isPlaying);
+    expect(cloud.refreshCount).toBe(0);
+    const localSource = engine.src;
+    engine.duration = 120;
+    engine.seekSec(65);
+    await waitUntil(() => cloud.refreshCount === 1);
+    expect(engine.src).toBe(localSource);
+    usePlaybackStore.getState().handleEngineEnded();
+    expect(engine.src).toBe("https://r2/get/cloud-a?sig=1");
+    expect(engine.playing).toBe(true);
+    expect(cloud.refreshCount).toBe(1);
+  });
+
+  it("can retry a cloud handoff that happened while offline", async () => {
+    usePlaybackStore.getState().playContext(["local-a", "cloud-a"], 0, { type: "library", label: "L" });
+    await waitUntil(() => usePlaybackStore.getState().isPlaying);
+    setOnline(false);
+    usePlaybackStore.getState().handleEngineEnded();
+    await waitUntil(() => usePlaybackStore.getState().status === "error");
+    expect(usePlaybackStore.getState()).toMatchObject({ currentTrackId: "cloud-a", isPlaying: false });
+    expect(cloud.refreshCount).toBe(0);
+    setOnline(true);
+    usePlaybackStore.getState().play();
+    await waitUntil(() => usePlaybackStore.getState().isPlaying);
+    expect(engine.src).toBe("https://r2/get/cloud-a?sig=1");
   });
 
   it("switches between a cloud and a local track in one queue", async () => {

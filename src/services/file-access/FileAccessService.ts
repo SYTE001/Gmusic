@@ -1,6 +1,6 @@
 import type { Track } from "../../types";
 import { repository } from "../indexeddb/LibraryRepository";
-import { getPlayUrl } from "../cloud/r2StorageService";
+import { cachedPlayUrlExpiry, getPlayUrl } from "../cloud/r2StorageService";
 import {
   authorizeDesktopPaths,
   isDesktopImportItem,
@@ -26,10 +26,10 @@ import { perfMark, perfMeasure, recordObjectUrlCreated, recordObjectUrlRevoked }
  * network round trips it does not need.
  */
 
-export type ResolveFailureReason = "permission-required" | "missing" | "unsupported" | "offline" | "cloud-unavailable";
+export type ResolveFailureReason = "permission-required" | "missing" | "unsupported" | "offline" | "cloud-unavailable" | "unavailable" | "deferred-cloud";
 
 export type ResolvedSource =
-  | { ok: true; url: string; release: () => void }
+  | { ok: true; url: string; release: () => void; expiresAtSec?: number; onUse?: () => void }
   | { ok: false; reason: ResolveFailureReason; detail: string; originalError?: string };
 
 export type TrackSourceDiagnostics = {
@@ -148,134 +148,31 @@ async function copyMobileHandleAudio(track: Track, file: File): Promise<void> {
   }
 }
 
-let activeUrl: { trackId: string; url: string; release: () => void } | null = null;
-let preloadedUrl: { trackId: string; url: string; release: () => void } | null = null;
-
-function releaseActiveUrl(): void {
-  if (activeUrl) {
-    const current = activeUrl;
-    activeUrl = null;
-    current.release();
-  }
-}
-
-export function clearPreloadedTrackSource(): void {
-  if (preloadedUrl) {
-    const current = preloadedUrl;
-    preloadedUrl = null;
-    current.release();
-  }
-}
-
-export function releaseActiveTrackSource(): void {
-  releaseActiveUrl();
-  clearPreloadedTrackSource();
-}
-
-function createManagedBlobUrl(blob: Blob): { url: string; release: () => void } {
+function createBlobSource(blob: Blob): Extract<ResolvedSource, { ok: true }> {
+  perfMark("skip:blob-url:start");
   const url = URL.createObjectURL(blob);
   recordObjectUrlCreated();
-  let revoked = false;
-  const release = () => {
-    if (revoked) return;
-    revoked = true;
-    URL.revokeObjectURL(url);
-    recordObjectUrlRevoked();
-    if (activeUrl?.url === url) {
-      activeUrl = null;
-    }
-    if (preloadedUrl?.url === url) {
-      preloadedUrl = null;
-    }
-  };
-  return { url, release };
-}
-
-function activateBlobSource(trackId: string, blob: Blob): ResolvedSource {
-  perfMark("skip:blob-url:start");
-  releaseActiveUrl();
-  const managed = createManagedBlobUrl(blob);
-  activeUrl = { trackId, url: managed.url, release: managed.release };
   perfMeasure("skip:blob-url-creation", "skip:blob-url:start", "skip:blob-url:end");
-  return { ok: true, url: managed.url, release: managed.release };
+  let revoked = false;
+  return {
+    ok: true,
+    url,
+    release: () => {
+      if (revoked) return;
+      revoked = true;
+      URL.revokeObjectURL(url);
+      recordObjectUrlRevoked();
+    },
+  };
 }
 
-/**
- * Preloads the next track's playable object URL (without decoding audio into
- * memory) bounded to a single track ahead. Cloud tracks are skipped on
- * cellular / Data Saver connections.
- */
-export async function preloadTrackSource(track: Track): Promise<void> {
-  if (!track?.id) return;
-  if (activeUrl?.trackId === track.id || preloadedUrl?.trackId === track.id) return;
-
-  // Never preload cloud streams over Data Saver or cellular connections; keep
-  // preloading strictly to cheap local sources. Desktop asset URLs are instant.
-  if (track.accessMode === "cloud" || track.accessMode === "desktop-path") return;
-
-  const sessionFile = sessionFiles.get(track.id);
-  if (sessionFile) {
-    clearPreloadedTrackSource();
-    const managed = createManagedBlobUrl(sessionFile);
-    preloadedUrl = { trackId: track.id, url: managed.url, release: managed.release };
-    return;
-  }
-
-  if (track.accessMode === "stored-copy" || isMobileWeb()) {
-    const storedBlob = await repository.getAudioBlob(track.id);
-    if (storedBlob && activeUrl?.trackId !== track.id) {
-      clearPreloadedTrackSource();
-      const managed = createManagedBlobUrl(storedBlob);
-      preloadedUrl = { trackId: track.id, url: managed.url, release: managed.release };
-      return;
-    }
-  }
-
-  // Resolve legacy mobile handles on demand so playback also saves the copy.
-  if (track.accessMode === "handle" && !isMobileWeb()) {
-    const handle = await repository.getHandle(track.id);
-    if (handle && (await queryHandlePermission(handle)) === "granted") {
-      try {
-        const file = await handle.getFile();
-        if (activeUrl?.trackId !== track.id) {
-          clearPreloadedTrackSource();
-          const managed = createManagedBlobUrl(file);
-          preloadedUrl = { trackId: track.id, url: managed.url, release: managed.release };
-        }
-        return;
-      } catch {
-        // Fall through silently on preload
-      }
-    }
-  }
-}
-
-/**
- * Resolves a track into a playable object URL. Only one active playback URL is
- * kept alive at a time; switching tracks revokes the previous one (rules §12:
- * release object URLs).
- *
- * The chain is a safe fallback, not a strict ladder: a broken File System
- * Access handle (file moved, renamed, or deleted) never masks a stored copy
- * or the cloud copy, and a pending handle permission never blocks a copy
- * that can play without any permission at all.
- */
-export async function resolveTrackSource(track: Track): Promise<ResolvedSource> {
-  // 0. Fast-path: promote a preloaded object URL for this track in 0ms.
-  if (preloadedUrl && preloadedUrl.trackId === track.id) {
-    const promoted = preloadedUrl;
-    preloadedUrl = null;
-    releaseActiveUrl();
-    activeUrl = promoted;
-    return { ok: true, url: promoted.url, release: promoted.release };
-  }
-  clearPreloadedTrackSource();
-
+/** Resolve a local-first source. The caller owns and releases each successful result. */
+export async function resolveTrackSource(track: Track, options?: { prepare?: boolean; deferCloud?: boolean }): Promise<ResolvedSource> {
   // Fast-path for session-only tracks: check in-memory Map before hitting IDB.
   if (track.accessMode === "session-only") {
     const sessionFile = sessionFiles.get(track.id);
     if (sessionFile) {
-      return activateBlobSource(track.id, sessionFile);
+      return createBlobSource(sessionFile);
     }
   }
 
@@ -284,7 +181,6 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
     try {
       const statuses = await authorizeDesktopPaths([track.desktopPath]);
       if (statuses.get(track.desktopPath)) {
-        releaseActiveUrl();
         return { ok: true, url: toDesktopAudioUrl(track.desktopPath), release: () => undefined };
       }
     } catch {
@@ -299,7 +195,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
   if (storedCopyChecked) {
     const storedBlob = await repository.getAudioBlob(track.id);
     if (storedBlob) {
-      return activateBlobSource(track.id, storedBlob);
+      return createBlobSource(storedBlob);
     }
   }
 
@@ -316,8 +212,13 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
     if (permission === "granted") {
       try {
         const file = await handle.getFile();
-        void copyMobileHandleAudio(track, file);
-        return activateBlobSource(track.id, file);
+        const source = createBlobSource(file);
+        if (options?.prepare) {
+          source.onUse = () => { void copyMobileHandleAudio(track, file); };
+        } else {
+          void copyMobileHandleAudio(track, file);
+        }
+        return source;
       } catch (error) {
         handleReadError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
         // The handle is stale. Keep going: a stored copy or the cloud copy
@@ -332,7 +233,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
   if (!storedCopyChecked) {
     const storedBlob = await repository.getAudioBlob(track.id);
     if (storedBlob) {
-      return activateBlobSource(track.id, storedBlob);
+      return createBlobSource(storedBlob);
     }
   }
 
@@ -340,13 +241,14 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
   if (track.accessMode !== "session-only") {
     const sessionFile = sessionFiles.get(track.id);
     if (sessionFile) {
-      return activateBlobSource(track.id, sessionFile);
+      return createBlobSource(sessionFile);
     }
   }
 
   // 4. Cloud copy: prefer streaming over a browser permission prompt. The
   //    signed URL is minted per object and is never persisted on the Track.
   if (track.objectKey) {
+    if (options?.deferCloud) return { ok: false, reason: "deferred-cloud", detail: "" };
     if (deviceIsOffline()) {
       if (handle && ungrantedPermission) {
         const detail = "You are offline. Grant file access or re-link the file to play it locally.";
@@ -360,7 +262,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
       const detail =
         "This song is stored in the cloud and is not cached on this device. Reconnect to the internet to play it.";
       const originalError = "Navigator offline (no cached local copy)";
-      void diagnoseTrackSource(track, `offline: ${originalError}`);
+      if (!options?.prepare) void diagnoseTrackSource(track, `offline: ${originalError}`);
       return {
         ok: false,
         reason: "offline",
@@ -368,19 +270,14 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
         originalError,
       };
     }
-    // Releasing here keeps the single-URL invariant (rules §12): when playback
-    // moves from a local object URL to a cloud stream, the blob URL it
-    // replaces must not stay alive — its Blob would be retained for the
-    // rest of the session even though nothing can play it anymore.
-    releaseActiveUrl();
     try {
       const url = await getPlayUrl(track.objectKey);
-      return { ok: true, url, release: () => undefined };
+      return { ok: true, url, release: () => undefined, expiresAtSec: cachedPlayUrlExpiry(track.objectKey) ?? undefined };
     } catch (error) {
       const originalError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
       if (handle && ungrantedPermission) {
         const detail = "Cloud playback is unavailable. Grant file access or locate/re-import the file.";
-        void diagnoseTrackSource(track, `permission-required: ${originalError}`);
+        if (!options?.prepare) void diagnoseTrackSource(track, `permission-required: ${originalError}`);
         return {
           ok: false,
           reason: "permission-required",
@@ -389,7 +286,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
         };
       }
       const detail = "Could not retrieve the cloud audio.";
-      void diagnoseTrackSource(track, `cloud-unavailable: ${originalError}`);
+      if (!options?.prepare) void diagnoseTrackSource(track, `cloud-unavailable: ${originalError}`);
       return {
         ok: false,
         reason: "missing",
@@ -404,7 +301,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
   if (handle && ungrantedPermission) {
     const detail = "Use “Grant file access” or “Locate file” in the track menu.";
     const originalError = `PermissionState: ${ungrantedPermission}`;
-    void diagnoseTrackSource(track, `permission-required: ${originalError}`);
+    if (!options?.prepare) void diagnoseTrackSource(track, `permission-required: ${originalError}`);
     return {
       ok: false,
       reason: "permission-required",
@@ -415,7 +312,7 @@ export async function resolveTrackSource(track: Track): Promise<ResolvedSource> 
 
   const detail = "Audio file not found. Locate or re-import it.";
   const originalError = handleReadError ?? "No local handle, IndexedDB audio blob, or session file available.";
-  void diagnoseTrackSource(track, `missing: ${originalError}`);
+  if (!options?.prepare) void diagnoseTrackSource(track, `missing: ${originalError}`);
   return {
     ok: false,
     reason: "missing",

@@ -4,7 +4,6 @@ import type { BrokenCategory, BrokenInfo, ImportOutcome, Playlist, Track } from 
 import { DBError } from "../services/indexeddb/db";
 import { repository } from "../services/indexeddb/LibraryRepository";
 import {
-  preloadTrackSource,
   regainHandleAccess,
   revalidateAccess,
   relinkTrackWithFile,
@@ -35,7 +34,7 @@ import { createId, debounce } from "../utils/misc";
 import { hasTrackMetadataEdits, isCorruptedOrSuspiciousMetadata } from "../services/metadata/types";
 import { inferFilenameMetadata } from "../services/metadata/filename";
 import { isTauriRuntime } from "../services/platform/desktop";
-import { bindPlaybackHelpers, resetPlaybackRuntime, usePlaybackStore } from "./playbackStore";
+import { bindPlaybackHelpers, refreshPreparedTrack, resetPlaybackRuntime, usePlaybackStore } from "./playbackStore";
 import { useSettingsStore } from "./settingsStore";
 import { toast } from "./toastStore";
 import { bindLyricsTrackLookup, useLyricsStore } from "./lyricsStore";
@@ -276,10 +275,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       },
       persistPosition: () => {
         schedulePlaybackSessionPersist();
-      },
-      preloadSource: async (track) => {
-        await preloadTrackSource(track);
-        void loadArtworkUrl(track);
       },
       markTrackBroken: async (trackId, info) => {
         await get().markTrackBroken(trackId, info);
@@ -664,7 +659,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     await repository.deleteAudioBlob(trackId);
     const playback = usePlaybackStore.getState();
     const isCurrent = playback.currentTrackId === trackId;
-    if (isCurrent) playback.getEngine().pause();
+    if (isCurrent) playback.pause();
     const patch: Partial<Track> = {
       accessMode: "cloud",
       availability: isCurrent && track.objectKey ? "available" : track.availability,
@@ -803,6 +798,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     });
   },
 }));
+
+useLibraryStore.subscribe((state, previous) => {
+  if (state.tracks !== previous.tracks) refreshPreparedTrack(state.tracks);
+});
 
 /**
  * Selects a single track by ID while keeping the reference stable when only

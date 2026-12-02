@@ -9,6 +9,12 @@ import { describeMediaError, HtmlAudioEngine, type EngineEvents } from "./engine
  * generations let the store ignore events from replaced sources.
  */
 
+function emitPlaybackEvent(element: HTMLAudioElement, type: "play" | "pause" | "ended", ended = type === "ended"): void {
+  Object.defineProperty(element, "paused", { value: type !== "play", configurable: true });
+  Object.defineProperty(element, "ended", { value: ended, configurable: true });
+  element.dispatchEvent(new Event(type));
+}
+
 function makeEngine() {
   const failures: { code: number; message: string }[] = [];
   const events: EngineEvents = {
@@ -70,11 +76,13 @@ describe("HtmlAudioEngine error pipeline", () => {
     const { engine } = makeEngineWithPlayState((value) => {
       playing = value;
     });
-    engine.element?.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(engine.element, "play");
+    expect(playing).toBe(true);
+    emitPlaybackEvent(engine.element, "pause", true);
     expect(playing).toBe(true);
     // jsdom does not emit a pause event from pause() when nothing is playing,
     // so the transition is simulated at the event level the engine listens to.
-    engine.element?.dispatchEvent(new Event("pause"));
+    emitPlaybackEvent(engine.element, "pause");
     expect(playing).toBe(false);
   });
 
@@ -147,11 +155,11 @@ describe("HtmlAudioEngine wake lock and listener lifecycle", () => {
   it("acquires a screen wake lock when playback starts and releases it on pause", async () => {
     const { engine, element } = makeEngine();
     const { request, sentinels } = installWakeLock();
-    element.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(element, "play");
     expect(request).toHaveBeenCalledWith("screen");
     await flushAsync();
     expect(sentinels[0]?.release).not.toHaveBeenCalled();
-    element.dispatchEvent(new Event("pause"));
+    emitPlaybackEvent(element, "pause");
     expect(sentinels[0]?.release).toHaveBeenCalledTimes(1);
     engine.dispose();
   });
@@ -159,9 +167,11 @@ describe("HtmlAudioEngine wake lock and listener lifecycle", () => {
   it("releases the wake lock when playback ends", async () => {
     const { engine, element } = makeEngine();
     const { sentinels } = installWakeLock();
-    element.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(element, "play");
     await flushAsync();
-    element.dispatchEvent(new Event("ended"));
+    element.dispatchEvent(new Event("ended")); // a replaced source is no longer ended
+    expect(sentinels[0]?.release).not.toHaveBeenCalled();
+    emitPlaybackEvent(element, "ended");
     expect(sentinels[0]?.release).toHaveBeenCalledTimes(1);
     engine.dispose();
   });
@@ -169,7 +179,7 @@ describe("HtmlAudioEngine wake lock and listener lifecycle", () => {
   it("releases the wake lock on a genuine media error", async () => {
     const { engine, element } = makeEngine();
     const { sentinels } = installWakeLock();
-    element.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(element, "play");
     await flushAsync();
     emitMediaError(element, { code: 2, message: "network dead" });
     expect(sentinels[0]?.release).toHaveBeenCalledTimes(1);
@@ -179,7 +189,7 @@ describe("HtmlAudioEngine wake lock and listener lifecycle", () => {
   it("releases when the document is hidden and reacquires when visible again", async () => {
     const { engine, element } = makeEngine();
     const { request, sentinels } = installWakeLock();
-    element.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(element, "play");
     await flushAsync();
     setDocumentHidden(true);
     dispatchVisibilityChange();
@@ -201,15 +211,15 @@ describe("HtmlAudioEngine wake lock and listener lifecycle", () => {
         }),
     );
     const sentinel = { release: vi.fn(() => Promise.resolve()) };
-    element.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(element, "play");
     expect(request).toHaveBeenCalledTimes(1);
-    element.dispatchEvent(new Event("pause"));
+    emitPlaybackEvent(element, "pause");
     if (!deferred.resolve) throw new Error("request promise was not created");
     deferred.resolve(sentinel);
     await flushAsync();
     expect(sentinel.release).toHaveBeenCalledTimes(1);
     // Nothing is held afterwards: repeated pause events must not double-release.
-    element.dispatchEvent(new Event("pause"));
+    emitPlaybackEvent(element, "pause");
     expect(sentinel.release).toHaveBeenCalledTimes(1);
     engine.dispose();
   });
@@ -219,9 +229,9 @@ describe("HtmlAudioEngine wake lock and listener lifecycle", () => {
     const { engine } = makeEngineWithPlayState((value) => states.push(value));
     const { request } = installWakeLock();
     request.mockRejectedValueOnce(new Error("denied"));
-    engine.element?.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(engine.element, "play");
     await flushAsync();
-    engine.element?.dispatchEvent(new Event("pause"));
+    emitPlaybackEvent(engine.element, "pause");
     expect(states).toEqual([true, false]);
     engine.dispose();
   });
@@ -229,7 +239,7 @@ describe("HtmlAudioEngine wake lock and listener lifecycle", () => {
   it("releases the wake lock on setSource(null) and never reacquires it for a dead source", async () => {
     const { engine, element } = makeEngine();
     const { request, sentinels } = installWakeLock();
-    element.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(element, "play");
     await flushAsync();
     engine.setSource(null);
     expect(sentinels[0]?.release).toHaveBeenCalledTimes(1);
@@ -241,13 +251,13 @@ describe("HtmlAudioEngine wake lock and listener lifecycle", () => {
   it("releases on dispose, removes the element, and detaches all listeners", async () => {
     const { engine, element } = makeEngine();
     const { request, sentinels } = installWakeLock();
-    element.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(element, "play");
     await flushAsync();
     engine.dispose();
     expect(sentinels[0]?.release).toHaveBeenCalledTimes(1);
     expect(document.body.contains(element)).toBe(false);
     // Aborted listeners: media and visibility events after dispose are inert.
-    element.dispatchEvent(new Event("play"));
+    emitPlaybackEvent(element, "play");
     setDocumentHidden(true);
     dispatchVisibilityChange();
     setDocumentHidden(false);
