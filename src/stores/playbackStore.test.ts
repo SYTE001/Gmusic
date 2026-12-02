@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
-import { usePlaybackStore, bindPlaybackHelpers } from "./playbackStore";
+import { usePlaybackStore, bindPlaybackHelpers, refreshPreparedTrack, resetPlaybackRuntime } from "./playbackStore";
 import type { AudioEngine, EngineEvents, MediaFailure } from "../services/audio/engine";
-import { resolveTrackSource, releaseActiveTrackSource } from "../services/file-access/FileAccessService";
+import { AutoplayBlockedError } from "../services/audio/engine";
+import { resolveTrackSource } from "../services/file-access/FileAccessService";
 import { repository } from "../services/indexeddb/LibraryRepository";
 import { getObjectUrlStats, resetObjectUrlStats } from "../utils/perf";
 import type { Track } from "../types";
@@ -213,6 +214,116 @@ describe("playback store", () => {
     expect(usePlaybackStore.getState().isPlaying).toBe(true);
   });
 
+  it("calls play synchronously on consecutive playlist repeat-all handoffs", async () => {
+    const resolveSource = vi.fn(async (track: Track) => ({ ok: true as const, url: `blob:${track.id}`, release: () => undefined }));
+    bindPlaybackHelpers({ resolveSource });
+    usePlaybackStore.setState({ repeatMode: "all" });
+    usePlaybackStore.getState().playContext(["a", "b"], 1, { type: "playlist", label: "Playlist" });
+    await waitForStore(() => engine.playing);
+    for (const [index, next] of ["a", "b", "a"].entries()) {
+      await waitForStore(() => resolveSource.mock.calls.length === index + 2);
+      engine.playing = false;
+      engine.finish();
+      expect(engine.src).toBe(`blob:${next}`);
+      expect(engine.playing).toBe(true);
+      expect(usePlaybackStore.getState().currentTrackId).toBe(next);
+    }
+  });
+
+  it("discards a stale preparation after a queue edit without revoking the active source", async () => {
+    const releaseA = vi.fn(() => expect(engine.src).toBe("blob:c"));
+    const releaseB = vi.fn();
+    let finishB: () => void = () => undefined;
+    const slowB = new Promise<void>((resolve) => { finishB = resolve; });
+    const resolveSource = vi.fn(async (track: Track) => {
+      if (track.id === "b") await slowB;
+      return { ok: true as const, url: `blob:${track.id}`, release: track.id === "a" ? releaseA : track.id === "b" ? releaseB : () => undefined };
+    });
+    bindPlaybackHelpers({ resolveSource });
+    usePlaybackStore.getState().playContext(["a", "b", "c"], 0, { type: "library", label: "L" });
+    await waitForStore(() => resolveSource.mock.calls.some(([track]) => track.id === "b"));
+    usePlaybackStore.getState().removeFromQueue(1);
+    await waitForStore(() => resolveSource.mock.calls.some(([track]) => track.id === "c"));
+    finishB();
+    await waitForStore(() => releaseB.mock.calls.length === 1);
+    expect(releaseA).not.toHaveBeenCalled();
+    engine.finish();
+    expect(engine.src).toBe("blob:c");
+    expect(releaseA).toHaveBeenCalledOnce();
+  });
+
+  it("prepares the next track from the shuffled order", async () => {
+    const resolveSource = vi.fn(async (track: Track) => ({ ok: true as const, url: `blob:${track.id}`, release: () => undefined }));
+    bindPlaybackHelpers({ resolveSource });
+    usePlaybackStore.setState({ shuffleEnabled: true });
+    usePlaybackStore.getState().playContext(["a", "b", "c"], 2, { type: "library", label: "L" });
+    await waitForStore(() => resolveSource.mock.calls.length === 2);
+    const state = usePlaybackStore.getState();
+    const nextTrack = state.queueTrackIds[1];
+    expect(state.currentTrackId).toBe("c");
+    engine.finish();
+    expect(usePlaybackStore.getState().currentTrackId).toBe(nextTrack);
+    expect(engine.src).toBe(`blob:${nextTrack}`);
+  });
+
+  it("invalidates prepared bytes when the queued track's source changes", async () => {
+    const releaseOld = vi.fn();
+    const resolveSource = vi.fn(async (track: Track) => ({
+      ok: true as const,
+      url: track.objectKey ? "https://r2.test/signed" : `blob:${track.id}`,
+      release: track.id === "b" && !track.objectKey ? releaseOld : () => undefined,
+    }));
+    bindPlaybackHelpers({ resolveSource });
+    usePlaybackStore.getState().playContext(["a", "b"], 0, { type: "library", label: "L" });
+    await waitForStore(() => resolveSource.mock.calls.length === 2);
+    tracks[1] = { ...tracks[1], accessMode: "cloud", objectKey: "cloud-b" };
+    refreshPreparedTrack(tracks);
+    expect(releaseOld).toHaveBeenCalledOnce();
+    await waitForStore(() => resolveSource.mock.calls.length === 3);
+    engine.finish();
+    expect(engine.src).toBe("https://r2.test/signed");
+  });
+
+  it("keeps the selected track ready for a manual resume if automatic playback is blocked", async () => {
+    const resolveSource = vi.fn(async (track: Track) => ({ ok: true as const, url: `blob:${track.id}`, release: () => undefined }));
+    bindPlaybackHelpers({ resolveSource });
+    usePlaybackStore.getState().playContext(["a", "b"], 0, { type: "library", label: "L" });
+    await waitForStore(() => resolveSource.mock.calls.length === 2);
+    engine.playError = new AutoplayBlockedError();
+    engine.finish();
+    await waitForStore(() => usePlaybackStore.getState().autoplayBlocked);
+    expect(usePlaybackStore.getState()).toMatchObject({ currentTrackId: "b", status: "ready", isPlaying: false });
+    engine.playError = null;
+    usePlaybackStore.getState().play();
+    await waitForStore(() => usePlaybackStore.getState().isPlaying);
+    expect(resolveSource).toHaveBeenCalledTimes(2);
+  });
+
+  it("honors pause and ignores another ended event while a fallback source is pending", async () => {
+    let finishB: () => void = () => undefined;
+    const slowB = new Promise<void>((resolve) => { finishB = resolve; });
+    bindPlaybackHelpers({
+      resolveSource: async (track, options) => {
+        if (options?.prepare) return { ok: false, reason: "missing", detail: "Not ready" };
+        if (track.id === "b") await slowB;
+        return { ok: true, url: `blob:${track.id}`, release: () => undefined };
+      },
+    });
+    usePlaybackStore.getState().playContext(["a", "b", "c"], 0, { type: "library", label: "L" });
+    await waitForStore(() => usePlaybackStore.getState().isPlaying);
+    engine.finish();
+    engine.finish();
+    usePlaybackStore.getState().pause();
+    finishB();
+    await waitForStore(() => usePlaybackStore.getState().status === "ready");
+    expect(usePlaybackStore.getState().currentTrackId).toBe("b");
+    expect(engine.src).toBe("blob:b");
+    expect(engine.playing).toBe(false);
+    usePlaybackStore.getState().play();
+    await waitForStore(() => usePlaybackStore.getState().isPlaying);
+    expect(engine.src).toBe("blob:b");
+  });
+
   it("lands the stored position on the true final time when the queue ends", async () => {
     usePlaybackStore.getState().playContext(["a"], 0, { type: "library", label: "L" });
     await waitForStore(() => usePlaybackStore.getState().status === "ready");
@@ -298,7 +409,8 @@ describe("playback store", () => {
   it("play after a permission error re-attempts the same track instead of a stale source", async () => {
     let attempts = 0;
     bindPlaybackHelpers({
-      resolveSource: async () => {
+      resolveSource: async (_track, options) => {
+        if (options?.prepare) return { ok: false, reason: "missing", detail: "Not ready" };
         attempts += 1;
         if (attempts === 1) {
           return { ok: false as const, reason: "permission-required" as const, detail: "needs permission again" };
@@ -517,7 +629,7 @@ describe("playback store", () => {
   });
 
   it("revokes previous object URLs without leaks across 10 rapid skips", async () => {
-    releaseActiveTrackSource();
+    resetPlaybackRuntime();
     resetObjectUrlStats();
     const tenTracks: Track[] = [];
     for (let i = 0; i < 11; i++) {
@@ -549,7 +661,7 @@ describe("playback store", () => {
 
   it("records opt-in accelerated playback switching and seeking stress", async () => {
     if (process.env.GMUSIC_BENCH !== "1") return;
-    releaseActiveTrackSource();
+    resetPlaybackRuntime();
     resetObjectUrlStats();
     const stressTracks: Track[] = [];
     for (let index = 0; index < 100; index += 1) {

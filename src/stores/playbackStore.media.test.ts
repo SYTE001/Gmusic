@@ -500,7 +500,7 @@ describe("playback store Media Session integration", () => {
     expect((session.metadata as FakeMediaMetadata).title).toBe("B");
   });
 
-  it("the automatic ended -> next path resolves without advancing timers (coalesce bypass)", async () => {
+  it("keeps the Media Session playing during a synchronous automatic handoff", async () => {
     vi.useFakeTimers();
     try {
       bindPlaybackHelpers({
@@ -516,15 +516,21 @@ describe("playback store Media Session integration", () => {
       expect(usePlaybackStore.getState().currentTrackId).toBe("a");
       expect(usePlaybackStore.getState().isPlaying).toBe(true);
 
-      // Natural end: the store must advance to "b" using only microtasks —
-      // the ended path passes coalesce: false, so no debounce timer is ever
-      // awaited and timers stay untouched.
+      const playHandler = handlers.get("play");
+      engine.deferPlay = true;
       engine.finish();
-      await flushMicrotasks();
-
       expect(usePlaybackStore.getState().currentTrackId).toBe("b");
-      expect(usePlaybackStore.getState().isPlaying).toBe(true);
       expect(engine.src).toBe("blob:fake-b");
+      expect(engine.pendingPlays).toHaveLength(1);
+      expect(session.playbackState).toBe("playing");
+      expect(session.metadata?.title).toBe("B");
+      expect(handlers.get("play")).toBe(playHandler);
+
+      fireHandler(handlers, "pause");
+      engine.pendingPlays.shift()?.reject(new DOMException("Paused", "AbortError"));
+      await flushMicrotasks();
+      expect(engine.pendingPlays).toHaveLength(0);
+      expect(session.playbackState).toBe("paused");
     } finally {
       vi.useRealTimers();
     }

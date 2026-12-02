@@ -103,11 +103,13 @@ export class HtmlAudioEngine implements AudioEngine {
     on("durationchange", () => this.events.onDurationChange(this.normalizeDuration(this.audio.duration)));
     on("loadedmetadata", () => this.events.onDurationChange(this.normalizeDuration(this.audio.duration)));
     on("play", () => {
+      if (this.audio.paused) return;
       this.playing = true;
       this.tryAcquireWakeLock();
       this.events.onPlayStateChange(true);
     });
     on("pause", () => {
+      if (!this.audio.paused || this.audio.ended || this.audio.error) return;
       this.playing = false;
       this.releaseWakeLock();
       this.events.onPlayStateChange(false);
@@ -117,9 +119,10 @@ export class HtmlAudioEngine implements AudioEngine {
     on("canplay", () => this.events.onBufferingChange(false));
     on("seeked", () => this.events.onSeeked());
     on("ended", () => {
+      if (!this.audio.ended) return;
       this.playing = false;
-      this.releaseWakeLock();
       this.events.onEnded();
+      if (this.audio.paused) this.releaseWakeLock();
     });
     on("error", () => {
       // An error event without a MediaError carries no information about the
@@ -211,7 +214,7 @@ export class HtmlAudioEngine implements AudioEngine {
     try {
       await this.audio.play();
     } catch (error) {
-      if (error instanceof DOMException && (error.name === "NotAllowedError" || error.code === 0)) {
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
         throw new AutoplayBlockedError();
       }
       throw error;

@@ -23,11 +23,9 @@ import {
   type MediaFailure,
 } from "../services/audio/engine";
 import {
-  clearPreloadedTrackSource,
   diagnoseTrackSource,
-  preloadTrackSource,
-  releaseActiveTrackSource,
   resolveTrackSource,
+  type ResolvedSource,
 } from "../services/file-access/FileAccessService";
 import { perfMark, perfMeasure } from "../utils/perf";
 import { MediaSessionController } from "../services/audio/mediaSession";
@@ -80,7 +78,7 @@ type PlaybackActions = {
   playTrackFromContext(trackId: string, contextTrackIds: string[], context: PlaybackContext): void;
   startTrack(
     trackId: string,
-    options?: { startPositionMs?: number; autoplay?: boolean; queueIndex?: number; coalesce?: boolean },
+    options?: { startPositionMs?: number; autoplay?: boolean; queueIndex?: number; coalesce?: boolean; automatic?: boolean },
   ): Promise<void>;
   togglePlay(): void;
   play(): void;
@@ -130,7 +128,16 @@ const RAPID_SKIP_DEBOUNCE_MS = 14;
 let loadToken = 0;
 let pendingSeekMs: number | null = null;
 let lastStartTrackAt = 0;
-let preloadedForTrackId: string | null = null;
+type PlayableSource = Extract<ResolvedSource, { ok: true }>;
+let activeSource: PlayableSource | null = null;
+let prepared: {
+  trackId: string;
+  track?: Track;
+  source?: PlayableSource;
+  retryWhen?: "near-end" | "online";
+} | null = null;
+let wantsPlayback = false;
+let resolvingSource = false;
 let mediaSession: MediaSessionController | null = null;
 let stopMediaSession: (() => void) | null = null;
 let stopMediaArtwork: (() => void) | null = null;
@@ -148,7 +155,7 @@ function syncMediaSession(): void {
   const engine = state.engine;
   const sourceIsCurrent = state.status !== "loading" || acceptedSourceGeneration === engine?.sourceGeneration;
   const duration = engine?.durationSec;
-  mediaSession.syncPlayback(state.isPlaying, sourceIsCurrent && duration !== null && duration !== undefined
+  mediaSession.syncPlayback(state.isPlaying || (state.status === "loading" && wantsPlayback), sourceIsCurrent && duration !== null && duration !== undefined
     ? { duration, position: engine?.currentTimeSec ?? 0, playbackRate: engine?.element?.playbackRate ?? 1 }
     : undefined);
 }
@@ -164,10 +171,6 @@ function initMediaSession(): void {
     seekBy: (seconds) => usePlaybackStore.getState().seekBy(seconds * 1000),
   });
   stopMediaSession = usePlaybackStore.subscribe((state, previous) => {
-    if (state.currentTrackId !== previous.currentTrackId || (state.status === "loading" && previous.status !== "loading")) {
-      clearMediaArtwork();
-      mediaSession?.clear();
-    }
     if (!state.currentTrackId) {
       if (previous.currentTrackId) {
         clearMediaArtwork();
@@ -224,29 +227,94 @@ function scheduleIdleSideEffect(task: () => void): void {
   }
 }
 
-function maybePreloadNextTrack(): void {
-  const state = usePlaybackStore.getState();
-  if (!state.currentTrackId || state.status !== "ready") return;
-  if (preloadedForTrackId === state.currentTrackId) return;
-  preloadedForTrackId = state.currentTrackId;
+function clearPreparedSource(): void {
+  prepared?.source?.release();
+  prepared = null;
+}
 
-  const target = nextIndex({
-    queueTrackIds: state.queueTrackIds,
-    queueIndex: state.queueIndex,
-    repeatMode: state.repeatMode === "one" ? "all" : state.repeatMode,
-  });
-  if (target === null) return;
-  const nextTrackId = state.queueTrackIds[target];
-  if (!nextTrackId || nextTrackId === state.currentTrackId) return;
+export function refreshPreparedTrack(tracks: readonly Track[]): void {
+  const candidate = prepared;
+  if (candidate && (!candidate.track || tracks.find((track) => track.id === candidate.trackId) !== candidate.track)) {
+    clearPreparedSource();
+    prepareNextTrack(usePlaybackStore.getState());
+  }
+}
 
-  scheduleIdleSideEffect(() => {
-    const latest = usePlaybackStore.getState();
-    if (latest.currentTrackId !== state.currentTrackId) return;
-    void playbackHelpers.getTrackForPlayback(nextTrackId).then((nextTrack) => {
-      if (!nextTrack || usePlaybackStore.getState().currentTrackId !== state.currentTrackId) return;
-      void playbackHelpers.preloadSource(nextTrack);
-    });
+function installSource(engine: AudioEngine, source: PlayableSource | null): void {
+  engine.setSource(source?.url ?? null);
+  activeSource?.release();
+  activeSource = source;
+  recordActiveSourceGeneration();
+}
+
+function cloudSourceIsFresh(source: PlayableSource): boolean {
+  return source.expiresAtSec === undefined || source.expiresAtSec > Date.now() / 1000 + 10;
+}
+
+function prepareNextTrack(state: PlaybackStore): void {
+  const index = state.repeatMode === "one" ? null : nextIndex(state);
+  const trackId = index === null ? null : state.queueTrackIds[index];
+  if (!trackId || !wantsPlayback || state.status !== "ready") {
+    clearPreparedSource();
+    return;
+  }
+  const durationMs = state.durationMs ?? playbackHelpers.currentTrack()?.durationMs ?? null;
+  const deferCloud = durationMs !== null && durationMs - state.currentTimeMs > 60_000;
+  if (prepared?.trackId === trackId) {
+    if (prepared.retryWhen === "near-end" && deferCloud) return;
+    if (prepared.retryWhen === "online" && navigator.onLine === false) return;
+    if (!prepared.retryWhen && (!prepared.source || deferCloud || cloudSourceIsFresh(prepared.source))) return;
+  }
+  clearPreparedSource();
+  const candidate: NonNullable<typeof prepared> = { trackId };
+  prepared = candidate;
+  void (async () => {
+    const track = await playbackHelpers.getTrackForPlayback(trackId);
+    if (prepared !== candidate || !track) return;
+    candidate.track = track;
+    // Local copies can be prepared immediately. Sign cloud-only sources near the handoff.
+    const source = await playbackHelpers.resolveSource(track, { prepare: true, deferCloud });
+    if (prepared !== candidate) {
+      if (source.ok) source.release();
+      return;
+    }
+    if (!source.ok) {
+      // A seek might have crossed the threshold while IndexedDB was pending.
+      if (source.reason === "deferred-cloud") {
+        candidate.retryWhen = "near-end";
+        prepareNextTrack(usePlaybackStore.getState());
+      } else if (source.reason === "offline") {
+        candidate.retryWhen = "online";
+      }
+      return;
+    }
+    candidate.source = source;
+  })().catch(() => {
+    if (prepared === candidate) logTransition("preparation-failed");
   });
+}
+
+function logTransition(event: string, error?: unknown): void {
+  console.debug("[GMusic playback]", event, {
+    visibility: typeof document === "undefined" ? undefined : document.visibilityState,
+    online: typeof navigator === "undefined" ? undefined : navigator.onLine,
+    ...(error instanceof Error ? { error: error.name } : {}),
+  });
+}
+
+async function playSource(engine: AudioEngine, retryInterrupted: boolean): Promise<void> {
+  const sourceToken = loadToken;
+  const playToken = playRequestToken;
+  try {
+    await engine.play();
+  } catch (error) {
+    if (retryInterrupted && error instanceof DOMException && error.name === "AbortError" &&
+      wantsPlayback && sourceToken === loadToken && playToken === playRequestToken) {
+      logTransition("auto-advance-play-interrupted", error);
+      return engine.play();
+    }
+    throw error;
+  }
 }
 
 /**
@@ -275,11 +343,9 @@ function makeEngineEvents(get: () => PlaybackStore): EngineEvents {
       // previous source would poison the fresh track's position.
       if (usePlaybackStore.getState().status === "loading") return;
       usePlaybackStore.setState({ currentTimeMs: sec * 1000 });
-      if (sec >= 3) {
-        maybePreloadNextTrack();
-      }
     },
     onDurationChange: (sec) => {
+      if (resolvingSource) return;
       // Apply a one-time resume seek once duration is known.
       if (pendingSeekMs !== null) {
         const seekMs = pendingSeekMs;
@@ -295,9 +361,15 @@ function makeEngineEvents(get: () => PlaybackStore): EngineEvents {
       }
     },
     onPlayStateChange: (isPlaying) => {
+      if (resolvingSource) return;
       if (isPlaying) {
+        if (!wantsPlayback) {
+          get().engine?.pause();
+          return;
+        }
         usePlaybackStore.setState({ isPlaying: true, autoplayBlocked: false, status: "ready" });
       } else if (usePlaybackStore.getState().status !== "loading") {
+        wantsPlayback = false;
         // pause can land between the element's coarse timeupdate events; copy
         // the authoritative media position before observers freeze their UI.
         get().syncFromEngine(true);
@@ -305,6 +377,7 @@ function makeEngineEvents(get: () => PlaybackStore): EngineEvents {
       }
     },
     onBufferingChange: (isBuffering) => {
+      if (resolvingSource) return;
       usePlaybackStore.setState({ isBuffering });
     },
     // A completed seek is the moment of truth: re-read the element so a
@@ -315,7 +388,9 @@ function makeEngineEvents(get: () => PlaybackStore): EngineEvents {
     onError: (failure) => get().handleEngineError(failure),
     onDispose: () => {
       disposeMediaSession();
-      releaseActiveTrackSource();
+      activeSource?.release();
+      activeSource = null;
+      clearPreparedSource();
     },
   };
 }
@@ -384,8 +459,8 @@ async function retryWithFreshSource(
   if (!resolved.ok) return;
 
   const engine = latest.getEngine();
-  engine.setSource(resolved.url);
-  recordActiveSourceGeneration();
+  installSource(engine, resolved);
+  resolved.onUse?.();
   if (resumeAtMs > 0) engine.seekSec(resumeAtMs / 1000);
   if (!resumePlayback || playToken !== playRequestToken) {
     usePlaybackStore.setState({ status: "ready", error: null, currentTimeMs: resumeAtMs });
@@ -393,16 +468,18 @@ async function retryWithFreshSource(
   }
 
   try {
+    wantsPlayback = true;
     await engine.play();
     if (!autoRetryIsCurrent(failedTrackId, retryToken) || playToken !== playRequestToken) return;
     usePlaybackStore.setState({ status: "ready", error: null, isPlaying: true });
   } catch (error) {
     if (!autoRetryIsCurrent(failedTrackId, retryToken) || playToken !== playRequestToken) return;
+    wantsPlayback = false;
+    logTransition("cloud-retry-rejected", error);
     if (error instanceof AutoplayBlockedError) {
       usePlaybackStore.setState({ status: "ready", error: null, isPlaying: false, autoplayBlocked: true });
       return;
     }
-    if (error instanceof DOMException && error.name === "AbortError") return;
     usePlaybackStore.setState({
       status: "error",
       isPlaying: false,
@@ -441,10 +518,15 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     const current = get().engine;
     disposeMediaSession();
     current?.dispose();
-    releaseActiveTrackSource();
+    loadToken += 1;
+    playRequestToken += 1;
+    activeSource?.release();
+    activeSource = null;
+    clearPreparedSource();
+    wantsPlayback = false;
+    resolvingSource = false;
     acceptedSourceGeneration = null; // fresh engine, fresh generation space
     lastStartTrackAt = 0;
-    preloadedForTrackId = null;
     autoSourceRetryUsed = false;
     set({ engine });
   },
@@ -484,11 +566,19 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     const token = ++loadToken;
     playRequestToken += 1;
     clearMediaArtwork();
-    mediaSession?.clear();
+    const { autoplay = true, startPositionMs, queueIndex, automatic = false } = options ?? {};
+    const candidate = prepared?.trackId === trackId ? prepared : undefined;
+    const ready = candidate?.track && candidate.source && cloudSourceIsFresh(candidate.source)
+      ? { track: candidate.track, source: candidate.source }
+      : undefined;
+    if (ready) prepared = null;
+    clearPreparedSource();
+    if (automatic && !ready) logTransition("auto-advance-source-not-ready");
+    wantsPlayback = autoplay;
+    resolvingSource = true;
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     const isRapidSkip = options?.coalesce !== false && lastStartTrackAt > 0 && now - lastStartTrackAt < RAPID_SKIP_COALESCE_WINDOW_MS;
     lastStartTrackAt = now;
-    preloadedForTrackId = null;
     autoSourceRetryUsed = false;
 
     perfMark(`skip:start:${token}`);
@@ -496,7 +586,6 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     // From this moment, any media event from the still-loaded previous
     // source is stale: this attempt owns the engine's next generation.
     acceptedSourceGeneration = expectNextSourceGeneration();
-    const { autoplay = true, startPositionMs, queueIndex } = options ?? {};
     pendingSeekMs = startPositionMs ?? null;
     // Any explicit start consumes a pending session-resume so a later Play
     // cannot resurrect a stale position for a different attempt.
@@ -506,7 +595,9 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
       currentTrackId: trackId,
       status: "loading",
       error: null,
-      isPlaying: false,
+      isPlaying: automatic && get().isPlaying,
+      isBuffering: false,
+      autoplayBlocked: false,
       currentTimeMs: startPositionMs ?? 0,
       durationMs: null,
     });
@@ -516,16 +607,24 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     // updates the UI immediately but only resolves and loads the final track.
     if (isRapidSkip) {
       await new Promise((resolve) => setTimeout(resolve, RAPID_SKIP_DEBOUNCE_MS));
-      if (token !== loadToken) return;
+      if (token !== loadToken) {
+        ready?.source.release();
+        return;
+      }
     }
 
     const { getTrackForPlayback } = playbackHelpers;
-    const track = await getTrackForPlayback(trackId);
+    const track = ready?.track ?? await getTrackForPlayback(trackId).catch(() => undefined);
     if (token !== loadToken) return; // user moved on before resolution finished
 
     if (!track) {
-      pendingSeekMs = null; // don't leak this resume seek onto a later track
-      set({ status: "error", error: { title: "Track not found", detail: "This track is no longer in your library.", action: "none" } });
+      resolvingSource = false;
+      wantsPlayback = false;
+      pendingSeekMs = null;
+      const engine = get().engine;
+      if (engine && activeSource) installSource(engine, null);
+      mediaSession?.clear();
+      set({ status: "error", isPlaying: false, error: { title: "Track not found", detail: "This track is no longer in your library.", action: "none" } });
       useDynamicIslandStore.getState().showNotification({
         title: "Playback failed",
         description: "This track is no longer in your library.",
@@ -534,22 +633,29 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     }
 
     perfMark(`skip:file-resolution:start:${token}`);
-    const resolved = await playbackHelpers.resolveSource(track);
+    const resolved = ready?.source ?? await playbackHelpers.resolveSource(track).catch((error: unknown): ResolvedSource => {
+      logTransition("source-resolution-rejected", error);
+      return { ok: false, reason: "unavailable", detail: "Could not open the audio source. Press play to retry." };
+    });
     perfMeasure("skip:file-resolution", `skip:file-resolution:start:${token}`, `skip:file-resolution:end:${token}`);
     if (token !== loadToken) {
       if (resolved.ok) resolved.release();
       return;
     }
 
+    resolvingSource = false;
     if (!resolved.ok) {
+      wantsPlayback = false;
       pendingSeekMs = null; // don't leak this resume seek onto a later track
-      clearPreloadedTrackSource();
+      const engine = get().engine;
+      if (engine && activeSource) installSource(engine, null);
+      mediaSession?.setTrack(track);
       void diagnoseTrackSource(track, `${resolved.reason}: ${resolved.originalError ?? resolved.detail}`);
       const isCloudFailure = (resolved.reason === "missing" && Boolean(track.objectKey)) || resolved.reason === "cloud-unavailable";
       const action =
         resolved.reason === "permission-required"
           ? "grant-permission"
-          : isCloudFailure
+          : isCloudFailure || resolved.reason === "unavailable"
             ? "retry"
             : resolved.reason === "missing"
               ? "relink"
@@ -633,9 +739,11 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
 
     perfMark(`skip:audio-src-to-canplay:start:${token}`);
     const engine = get().getEngine();
-    engine.setSource(resolved.url);
-    recordActiveSourceGeneration();
+    installSource(engine, resolved);
+    const playToken = playRequestToken;
+    const playing = wantsPlayback ? playSource(engine, automatic) : null;
     publishMediaTrack(track, token);
+    resolved.onUse?.();
 
     const commitPostStartSideEffects = () => {
       scheduleIdleSideEffect(() => {
@@ -650,19 +758,18 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
       });
     };
 
-    if (autoplay) {
-      const playToken = ++playRequestToken;
+    if (playing) {
       try {
-        await engine.play();
+        await playing;
         perfMeasure("skip:audio-src-to-canplay", `skip:audio-src-to-canplay:start:${token}`, `skip:audio-src-to-canplay:end:${token}`);
         if (token !== loadToken) return;
         if (playToken !== playRequestToken) {
-          set({ status: "ready" });
           commitPostStartSideEffects();
           return;
         }
         set({
           isPlaying: true,
+          autoplayBlocked: false,
           status: "ready",
           announcement: `Playing ${track.title} by ${track.artist || "unknown artist"}`,
         });
@@ -671,10 +778,9 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
         commitPostStartSideEffects();
       } catch (error) {
         if (token !== loadToken) return;
-        if (playToken !== playRequestToken) {
-          set({ status: "ready" });
-          return;
-        }
+        if (playToken !== playRequestToken) return;
+        wantsPlayback = false;
+        logTransition(automatic ? "auto-advance-play-rejected" : "play-rejected", error);
         if (error instanceof AutoplayBlockedError) {
           set({
             autoplayBlocked: true,
@@ -707,7 +813,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   togglePlay: () => {
     const state = get();
     if (!state.currentTrackId) return;
-    if (state.isPlaying) {
+    if (state.isPlaying || (state.status === "loading" && wantsPlayback)) {
       get().pause();
     } else {
       get().play();
@@ -732,18 +838,21 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
       void get().startTrack(state.currentTrackId, { autoplay: true, startPositionMs: positionMs ?? undefined });
       return;
     }
+    wantsPlayback = true;
+    if (resolvingSource) return;
     const engine = state.getEngine();
     const token = ++playRequestToken;
     const sourceToken = loadToken;
-    void engine
-      .play()
+    void playSource(engine, false)
       .then(() => {
         if (token !== playRequestToken || sourceToken !== loadToken) return;
-        set({ isPlaying: true, autoplayBlocked: false });
+        set({ isPlaying: true, autoplayBlocked: false, status: "ready" });
         showMediaNotification();
       })
       .catch((error: unknown) => {
         if (token !== playRequestToken || sourceToken !== loadToken) return;
+        wantsPlayback = false;
+        logTransition("play-rejected", error);
         if (error instanceof AutoplayBlockedError) {
           set({ isPlaying: false, autoplayBlocked: true, announcement: "Playback blocked by the browser. Press play to start." });
           const currentTrack = playbackHelpers.currentTrack();
@@ -756,7 +865,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
         } else if (error instanceof DOMException && error.name === "AbortError") {
           // play() interrupted by a load()/pause() — a transition, not a
           // failure (e.g. pressing Play then Pause in quick succession).
-          set({ isPlaying: false });
+          set({ isPlaying: false, status: "ready" });
         } else {
           get().handleEngineError({ code: 0, message: error instanceof Error ? error.message : String(error) });
         }
@@ -766,9 +875,11 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   pause: () => {
     const state = get();
     if (!state.currentTrackId) return;
-    state.getEngine().pause();
+    wantsPlayback = false;
     playRequestToken += 1;
-    set({ isPlaying: false });
+    state.getEngine().pause();
+    set({ isPlaying: false, ...(!resolvingSource && state.status === "loading" ? { status: "ready" } : {}) });
+    syncMediaSession();
     showMediaNotification();
     void playbackHelpers.persistPosition();
   },
@@ -782,11 +893,13 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     };
     const target = nextIndex(queueShape);
     if (target === null) {
+      playRequestToken += 1;
+      wantsPlayback = false;
       state.getEngine().pause();
       set({ isPlaying: false, status: "ended" });
       return;
     }
-    void get().startTrack(state.queueTrackIds[target], { autoplay: true, queueIndex: target, coalesce: userInitiated });
+    void get().startTrack(state.queueTrackIds[target], { autoplay: true, queueIndex: target, coalesce: userInitiated, automatic: !userInitiated });
   },
 
   previous: () => {
@@ -951,27 +1064,14 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
 
   handleEngineEnded: () => {
     const state = get();
+    if (!wantsPlayback || state.status !== "ready") return;
     if (state.repeatMode === "one") {
       state.getEngine().seekSec(0);
-      syncMediaSession();
-      const token = ++playRequestToken;
-      const sourceToken = loadToken;
-      void state.getEngine().play().catch((error: unknown) => {
-        if (token !== playRequestToken || sourceToken !== loadToken) return;
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        if (error instanceof AutoplayBlockedError) {
-          set({ isPlaying: false, autoplayBlocked: true });
-        } else {
-          get().handleEngineError({ code: 0, message: error instanceof Error ? error.message : String(error) });
-        }
-      });
+      state.play();
       return;
     }
-    // Landed on the true final position before deciding what's next, so the
-    // bar rests at the end by construction instead of jumping there.
-    get().syncFromEngine();
-    syncMediaSession();
-    get().next(false);
+    if (nextIndex(state) === null) state.syncFromEngine(true);
+    state.next(false);
   },
 
   handleEngineError: (failure) => {
@@ -990,7 +1090,9 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
       return;
     }
     const track = playbackHelpers.currentTrack();
-    const resumePlayback = get().isPlaying;
+    const resumePlayback = wantsPlayback;
+    wantsPlayback = false;
+    logTransition(`media-error-${failure.code}`);
     const resumeAtMs = get().engine ? get().engine!.currentTimeSec * 1000 : get().currentTimeMs;
     if (track) {
       void diagnoseTrackSource(track, `MediaError(${failure.code}): ${failure.message}`);
@@ -1050,6 +1152,8 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   restoreQueue: ({ queueTrackIds, queueIndex, contextTrackIds, context, currentTrackId, positionMs }) => {
     if (!queueTrackIds.includes(currentTrackId)) return;
     loadToken += 1;
+    wantsPlayback = false;
+    resolvingSource = false;
     pendingSeekMs = null;
     set({
       queueTrackIds,
@@ -1066,6 +1170,15 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   },
 }));
 
+usePlaybackStore.subscribe((state, previous) => {
+  if (state.status !== previous.status || state.isPlaying !== previous.isPlaying ||
+    state.queueTrackIds !== previous.queueTrackIds || state.queueIndex !== previous.queueIndex ||
+    state.repeatMode !== previous.repeatMode || state.currentTimeMs !== previous.currentTimeMs ||
+    state.durationMs !== previous.durationMs) {
+    prepareNextTrack(state);
+  }
+});
+
 /** Resume position captured by restoreQueue; consumed by the next explicit play(). */
 let pendingResumeMs: number | null = null;
 
@@ -1075,7 +1188,9 @@ export function resetPlaybackRuntime(): void {
   pendingSeekMs = null;
   pendingResumeMs = null;
   lastStartTrackAt = 0;
-  preloadedForTrackId = null;
+  wantsPlayback = false;
+  resolvingSource = false;
+  clearPreparedSource();
   acceptedSourceGeneration = null;
   autoSourceRetryUsed = false;
   clearMediaArtwork();
@@ -1083,7 +1198,8 @@ export function resetPlaybackRuntime(): void {
   const state = usePlaybackStore.getState();
   state.engine?.pause();
   state.engine?.setSource(null);
-  releaseActiveTrackSource();
+  activeSource?.release();
+  activeSource = null;
   usePlaybackStore.setState({
     currentTrackId: null,
     currentTimeMs: 0,
@@ -1127,7 +1243,6 @@ const playbackHelpers: {
   persistPrefs: () => void;
   persistPosition: () => void;
   resolveSource: typeof resolveTrackSource;
-  preloadSource: typeof preloadTrackSource;
   markTrackBroken: (trackId: string, info: { category: BrokenCategory; description: string; summary?: string; originalMessage?: string; errorCode?: string }) => Promise<void>;
   restoreBrokenTrack: (trackId: string) => Promise<void>;
 } = {
@@ -1139,7 +1254,6 @@ const playbackHelpers: {
   persistPrefs: () => undefined,
   persistPosition: () => undefined,
   resolveSource: resolveTrackSource,
-  preloadSource: preloadTrackSource,
   markTrackBroken: async () => undefined,
   restoreBrokenTrack: async () => undefined,
 };

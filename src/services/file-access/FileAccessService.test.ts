@@ -8,7 +8,6 @@ import {
   regainHandleAccess,
   revalidateAccess,
   rememberSessionFile,
-  releaseActiveTrackSource,
   relinkTrackWithFile,
   resolveTrackSource,
 } from "./FileAccessService";
@@ -34,6 +33,7 @@ vi.mock("../cloud/r2StorageService", () => ({
     if (!url) throw new Error("no url configured");
     return url;
   },
+  cachedPlayUrlExpiry: () => null,
   invalidatePlayUrl: () => undefined,
 }));
 
@@ -183,7 +183,6 @@ describe("mobile playback and recovery", () => {
   });
 
   afterEach(() => {
-    releaseActiveTrackSource();
     setOnline(true);
     vi.restoreAllMocks();
   });
@@ -194,12 +193,13 @@ describe("mobile playback and recovery", () => {
     await repository.putTracks([track]);
     const getHandle = vi.spyOn(repository, "getHandle").mockResolvedValue(stubHandle("granted", async () => file));
 
-    expect((await resolveTrackSource(track)).ok).toBe(true);
+    const first = await resolveTrackSource(track);
+    expect(first.ok).toBe(true);
+    if (first.ok) first.release();
     await vi.waitFor(async () => expect((await repository.getAudioBlob(track.id))?.size).toBe(file.size));
     expect(await (await repository.getAudioBlob(track.id))?.text()).toBe("audio");
     expect(await repository.getTrack(track.id)).toEqual(track);
 
-    releaseActiveTrackSource();
     setOnline(false);
     getHandle.mockClear();
     expect((await revalidateAccess([track])).get(track.id)).toBe("available");
