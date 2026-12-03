@@ -17,6 +17,96 @@ export function normalizeForMatching(input: string): string {
     .trim();
 }
 
+// Search identities never participate in import or metadata writes.
+export function artworkArtistKey(value: string): string {
+  return normalizeForMatching(value.normalize("NFKC").replace(/\$/g, "s")
+    .replace(/(\p{L})!(?=\p{L})/gu, "$1i")
+    .replace(/\s+\+\s+/g, " and ")).replace(/^the /, "");
+}
+
+const FEATURE_CREDIT = /\s*(?:\((?:feat\.?|ft\.?|featuring)\s+([^()]+)\)|\[(?:feat\.?|ft\.?|featuring)\s+([^[\]]+)\]|\s+(?:feat\.?|ft\.?|featuring)\s+([^()[\]]+)$)/gi;
+const SPEED_VERSION = /^(?:(?:ultra|super)\s+)?slowed(?:\s*(?:\+|and|&)\s*reverb)?$|^sped[ -]up$/i;
+const EDIT_VERSION = /\b(?:remix|mix|radio edit|live|acoustic|instrumental|demo|cover|extended|unplugged|orchestral|acapella)\b/i;
+const REMASTER_VERSION = /^(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?$/i;
+const ARTWORK_NOISE = /^(?:(?:official\s+)?(?:music\s+)?video|(?:official\s+)?audio|(?:official\s+)?visualizer|lyrics?(?:\s+video)?|\d{2,4}\s*k(?:b(?:it)?ps)?|(?:4k|hd|hq|1080p)|lossless|webrip|cdrip|explicit)$/i;
+
+export function artworkArtistCredits(value: string, structured = false): string[] {
+  return value.split(/\s+(?:feat\.?|ft\.?|featuring)\s+/i).flatMap((part) => {
+    const clean = part.trim();
+    if (!structured && (/^[^,]+,\s*the\b/i.test(clean) || /,.*\s[&+]\s/.test(clean))) return [clean];
+    return clean.split(structured ? /\s*,\s*|\s+(?:and|&|\+|x|with)\s+/i : /\s*,\s*/);
+  }).filter((credit) => artworkArtistKey(credit));
+}
+
+export function artworkSearchIdentity(
+  title: string, artist: string, album?: string, durationMs?: number | null,
+) {
+  const artistCredits = artworkArtistCredits(artist);
+  const featuredArtists: string[] = [];
+  const versions: string[] = [];
+  let subtitle: string | undefined;
+  let clean = title.normalize("NFKC").replace(FILE_EXT_REGEX, "").replace(TRACK_NUM_PREFIX, "")
+    .replace(FEATURE_CREDIT, (_match, paren, bracket, suffix) => {
+      featuredArtists.push(...artworkArtistCredits(paren || bracket || suffix || ""));
+      return "";
+    }).trim();
+  const isArtist = (text: string) => {
+    const key = artworkArtistKey(text);
+    const credits = artworkArtistCredits(text, artistCredits.length > 1).map(artworkArtistKey).sort().join("|");
+    return key !== "" && (key === artworkArtistKey(artist) ||
+      credits === artistCredits.map(artworkArtistKey).sort().join("|"));
+  };
+  const takeVersion = (descriptor: string) => {
+    if (SPEED_VERSION.test(descriptor)) {
+      versions.push(normalizeForMatching(descriptor.replace(/\s*\+\s*/g, " and ")));
+      return true;
+    }
+    if (REMASTER_VERSION.test(descriptor)) {
+      const year = /\d{4}/.exec(descriptor)?.[0];
+      versions.push(year ? `remaster ${year}` : "remaster");
+      return true;
+    }
+    if (EDIT_VERSION.test(descriptor)) {
+      versions.push(normalizeForMatching(descriptor));
+      return true;
+    }
+    return false;
+  };
+  clean = clean.replace(BRACKETED_SEGMENT_REGEX, (bracket, round, square, curly) => {
+    const descriptor = (round || square || curly || "").trim();
+    if (ARTWORK_NOISE.test(descriptor) || isArtist(descriptor) || takeVersion(descriptor)) return "";
+    if (/^(?:from\s|ost\b|soundtrack\b)|\boriginal (?:motion picture |game )?soundtrack\b/i.test(descriptor)) {
+      subtitle = bracket;
+      return "";
+    }
+    if (descriptor.includes(":") && title.trimEnd().endsWith(bracket)) subtitle = bracket;
+    return bracket;
+  });
+  clean = clean.trim().replace(FEATURE_CREDIT, (_match, paren, bracket, suffix) => {
+    featuredArtists.push(...artworkArtistCredits(paren || bracket || suffix || ""));
+    return "";
+  });
+  const segments = clean.split(/\s+[-–—|~]\s+/).map((part) => part.trim());
+  while (segments.length > 1 && isArtist(segments[0])) segments.shift();
+  while (segments.length > 1) {
+    const last = segments[segments.length - 1];
+    if (!ARTWORK_NOISE.test(last) && !isArtist(last) && !takeVersion(last)) break;
+    segments.pop();
+  }
+  clean = segments.join(" - ").replace(/\s+(?:official (?:music )?video|official audio|lyric(?:s)? video|lyrics)$/i, "")
+    .replace(/\s{2,}/g, " ").trim();
+  const trailingSpeed = /\s+((?:(?:ultra|super)\s+)?slowed(?:\s*(?:\+|and|&)\s*reverb)?|sped[ -]up)$/i.exec(clean);
+  if (trailingSpeed && takeVersion(trailingSpeed[1])) clean = clean.slice(0, trailingSpeed.index).trim();
+  const sortedVersions = [...new Set(versions)].sort();
+  const searchTitle = [subtitle ? clean.replace(subtitle, "").trim() : clean, ...sortedVersions].filter(Boolean).join(" ");
+  return {
+    originalTitle: title, originalArtist: artist, title: clean, searchTitle,
+    titleWithoutSubtitle: subtitle ? clean.replace(subtitle, "").trim() : undefined,
+    artistCredits, primaryArtist: artistCredits[0] ?? "", featuredArtists,
+    album, durationMs, versions: sortedVersions,
+  };
+}
+
 export type NormalizedIdentity = {
   title: string;
   artist: string;
