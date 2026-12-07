@@ -355,7 +355,7 @@ function MediaIslandCard({
   const artist = track?.artist || "Unknown artist";
 
   return (
-    <div className="pointer-events-none fixed top-3 left-1/2 z-50 flex w-full -translate-x-1/2 items-center justify-center px-3 md:top-4">
+    <div className="pointer-events-none fixed top-[calc(var(--gm-title-bar-height,0px)+0.75rem)] left-1/2 z-50 flex w-full -translate-x-1/2 items-center justify-center px-3 md:top-[calc(var(--gm-title-bar-height,0px)+1rem)]">
       <div
         key={trackId}
         ref={cardRef}
@@ -547,7 +547,7 @@ export function DynamicIslandNotification({ onOpenQueue }: { onOpenQueue?: () =>
     <div
       role="alert"
       aria-live="assertive"
-      className="pointer-events-none fixed top-4 left-1/2 z-50 hidden w-full -translate-x-1/2 items-center justify-center px-4 min-[900px]:flex"
+      className="pointer-events-none fixed top-[calc(var(--gm-title-bar-height,0px)+1rem)] left-1/2 z-50 hidden w-full -translate-x-1/2 items-center justify-center px-4 min-[900px]:flex"
     >
       <div
         role="button"

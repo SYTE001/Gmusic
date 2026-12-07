@@ -690,7 +690,7 @@ export function NowPlayingPage() {
 
   if (!track) {
     return (
-      <div className="fixed inset-0 z-40 grid place-items-center bg-app-bg text-sm text-text-secondary">
+      <div className="fixed inset-x-0 bottom-0 top-[var(--gm-title-bar-height,0px)] z-40 grid place-items-center bg-app-bg text-sm text-text-secondary">
         Nothing is playing. <Link to="/library" className="ml-1 text-accent underline underline-offset-2">Pick a song</Link>
       </div>
     );
@@ -714,7 +714,7 @@ export function NowPlayingPage() {
 
   return (
     <div
-      className={`fixed inset-0 ${
+      className={`fixed inset-x-0 bottom-0 top-[var(--gm-title-bar-height,0px)] ${
         isMobile ? "z-30" : "z-30 min-[900px]:z-10"
       } flex flex-col overflow-hidden animate-fade-in select-none bg-app-bg`}
       role="region"

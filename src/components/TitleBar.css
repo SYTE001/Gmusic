@@ -1,0 +1,30 @@
+#root:has(> .gm-title-bar) {
+  --gm-title-bar-height: 38px;
+}
+
+.gm-title-bar {
+  height: var(--gm-title-bar-height);
+}
+
+.gm-title-bar button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 32px;
+  border-radius: var(--radius-md);
+}
+
+.gm-title-bar button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.gm-title-bar .gm-title-bar-close:hover {
+  background: var(--danger);
+  color: var(--bg-primary, var(--bg));
+}
+
+@media (forced-colors: active) {
+  .gm-title-bar button:hover {
+    outline: 1px solid ButtonText;
+  }
+}

@@ -3,7 +3,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DesktopAppearanceRoot } from "./DesktopAppearanceRoot";
 
 vi.mock("../../stores/desktopAppearanceStore", () => ({
-  useDesktopAppearanceStore: { getState: () => ({ init: async () => undefined }) },
+  useDesktopAppearanceStore: Object.assign(
+    (select: (state: { supported: boolean }) => boolean) => select({ supported: true }),
+    { getState: () => ({ init: async () => undefined }) },
+  ),
   useSoftAmbient: () => true,
 }));
 
@@ -18,6 +21,7 @@ it("renders the shell before loading the optional backdrop", async () => {
   render(<DesktopAppearanceRoot><main>Library</main></DesktopAppearanceRoot>);
 
   expect(screen.getByRole("main").textContent).toBe("Library");
+  expect(screen.queryByRole("group", { name: "Window controls" })).toBeNull();
   await act(() => vi.advanceTimersToNextFrame());
   expect(screen.queryByLabelText("Ambient backdrop")).toBeNull();
 
