@@ -77,7 +77,7 @@ export function AppShell() {
   );
 
   return (
-    <div className="gm-app-shell flex h-dvh flex-col overflow-hidden bg-app-bg text-text-primary">
+    <div className="gm-app-shell flex h-[calc(100dvh-var(--gm-title-bar-height,0px))] flex-col overflow-hidden bg-app-bg text-text-primary">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-sm">
         Skip to content
       </a>
@@ -201,7 +201,7 @@ export function AppShell() {
 
       {/* Mobile navigation drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Navigation">
+        <div className="fixed inset-x-0 bottom-0 top-[var(--gm-title-bar-height,0px)] z-50" role="dialog" aria-modal="true" aria-label="Navigation">
           <div className="absolute inset-0 animate-overlay-in bg-scrim" onClick={() => setDrawerOpen(false)} />
           <div className="absolute inset-y-0 left-0 w-[280px] overflow-y-auto overscroll-contain animate-fade-in border-r bg-surface border-line">
             <div className="flex items-center justify-between px-4 py-3.5">

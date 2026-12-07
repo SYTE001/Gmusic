@@ -22,6 +22,18 @@ function base(size: number | undefined, props: SVGProps<SVGSVGElement>) {
   };
 }
 
+export function WindowMinimizeIcon({ size, ...props }: IconProps) {
+  return <svg {...base(size, { strokeWidth: 1.5, ...props })}><path d="M5 12h14" /></svg>;
+}
+
+export function WindowMaximizeIcon({ size, ...props }: IconProps) {
+  return <svg {...base(size, { strokeWidth: 1.5, ...props })}><rect x="5" y="5" width="14" height="14" /></svg>;
+}
+
+export function WindowRestoreIcon({ size, ...props }: IconProps) {
+  return <svg {...base(size, { strokeWidth: 1.5, ...props })}><path d="M8 8V4h12v12h-4M4 8h12v12H4z" /></svg>;
+}
+
 export function PlayIcon({ size, ...props }: IconProps) {
   return (
     <svg {...base(size, props)}>
