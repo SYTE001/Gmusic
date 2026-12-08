@@ -9,6 +9,7 @@ import {
 import { normalizeForSearch } from "../../utils/misc";
 import {
   isAbortError,
+  waitForProviderDelay,
   type CandidateScoreDiagnostic,
   type ProviderStageClassification,
 } from "./artworkDiagnostics";
@@ -726,14 +727,15 @@ function getMetadataProxyBaseUrl(): string | null {
   return null;
 }
 
-async function waitForRateLimitSlot(): Promise<void> {
+async function waitForRateLimitSlot(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   if (minRequestIntervalMs <= 0) return;
   const now = Date.now();
   const scheduled = Math.max(now, nextAllowedAtMs);
   const waitMs = scheduled - now;
   nextAllowedAtMs = scheduled + minRequestIntervalMs;
   if (waitMs > 0) {
-    await new Promise<void>((resolve) => setTimeout(resolve, waitMs));
+    await waitForProviderDelay(waitMs, signal);
   }
 }
 
@@ -745,25 +747,31 @@ interface RawMusicBrainzResponse<T> {
   failedRequests: number;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<{ response: Response; aborted: boolean }> {
+async function fetchWithTimeout<T>(url: string, init: RequestInit): Promise<{ response: Response; json: T | null }> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), MUSICBRAINZ_FETCH_TIMEOUT_MS);
+  const abort = () => controller.abort();
+  init.signal?.addEventListener("abort", abort, { once: true });
   try {
+    init.signal?.throwIfAborted();
     const response = await fetch(url, { ...init, signal: controller.signal });
-    return { response, aborted: controller.signal.aborted };
+    const json = response.ok ? await response.json() as T : null;
+    init.signal?.throwIfAborted();
+    return { response, json };
   } catch (err) {
     const isTimeout =
       controller.signal.aborted || isAbortError(err);
     throw Object.assign(err instanceof Error ? err : new Error("Network failure"), { isTimeout });
   } finally {
     clearTimeout(timeoutId);
+    init.signal?.removeEventListener("abort", abort);
   }
 }
 
 async function fetchMusicBrainzJson<T>(
   path: string,
   params: Record<string, string>,
-  options?: { maxRetries?: number; retryDelayMs?: number; skipProxy?: boolean },
+  options?: { maxRetries?: number; retryDelayMs?: number; skipProxy?: boolean; signal?: AbortSignal },
 ): Promise<RawMusicBrainzResponse<T>> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return {
@@ -797,23 +805,23 @@ async function fetchMusicBrainzJson<T>(
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (attempt > 0 && retryBaseMs > 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, retryBaseMs * attempt));
+      await waitForProviderDelay(retryBaseMs * attempt, options?.signal);
     }
 
-    await waitForRateLimitSlot();
+    await waitForRateLimitSlot(options?.signal);
 
     // 1. Try optional Cloudflare Worker proxy first when configured
     let fallThroughToDirect = !proxyBase;
     if (proxyBase) {
       const proxyUrl = `${proxyBase}/api/musicbrainz/${path}?${searchParams.toString()}`;
       try {
-        const { response } = await fetchWithTimeout(proxyUrl, {
+        const { response, json } = await fetchWithTimeout<T>(proxyUrl, {
           method: "GET",
+          signal: options?.signal,
           headers: { Accept: "application/json" },
         });
         lastHttpStatus = response.status;
         if (response.ok) {
-          const json = (await response.json()) as T;
           return {
             status: "ok",
             data: json,
@@ -850,6 +858,7 @@ async function fetchMusicBrainzJson<T>(
         // fall through to direct MusicBrainz WS/2 instead of falsely declaring no match.
         fallThroughToDirect = true;
       } catch {
+        options?.signal?.throwIfAborted();
         // Worker unreachable -> fall through to direct MusicBrainz WS/2 after slot spacing
         fallThroughToDirect = true;
       }
@@ -857,12 +866,13 @@ async function fetchMusicBrainzJson<T>(
 
     if (fallThroughToDirect) {
       if (proxyBase) {
-        await waitForRateLimitSlot();
+        await waitForRateLimitSlot(options?.signal);
       }
       const directUrl = `${MUSICBRAINZ_WS_BASE}/${path}?${searchParams.toString()}`;
       try {
-        const { response } = await fetchWithTimeout(directUrl, {
+        const { response, json } = await fetchWithTimeout<T>(directUrl, {
           method: "GET",
+          signal: options?.signal,
           headers: {
             Accept: "application/json",
             "User-Agent": GMUSIC_USER_AGENT,
@@ -912,7 +922,6 @@ async function fetchMusicBrainzJson<T>(
             failedRequests,
           };
         }
-        const json = (await response.json()) as T;
         return {
           status: "ok",
           data: json,
@@ -921,6 +930,7 @@ async function fetchMusicBrainzJson<T>(
           failedRequests,
         };
       } catch (err) {
+        options?.signal?.throwIfAborted();
         failedRequests += 1;
         lastHttpStatus = null;
         lastClassification =
@@ -946,6 +956,25 @@ async function fetchMusicBrainzJson<T>(
     classification: lastClassification,
     failedRequests,
   };
+}
+
+export type MusicBrainzRecording = {
+  id?: string;
+  title?: string;
+  length?: number;
+  "artist-credit"?: MusicBrainzArtistCreditEntry[];
+  releases?: MusicBrainzReleaseSummary[];
+};
+
+export async function searchMusicBrainzRecordings(
+  title: string, artist: string, signal?: AbortSignal,
+) {
+  const query = `recording:"${escapeLucenePhrase(title)}" AND artist:"${escapeLucenePhrase(artist)}"`;
+  const result = await fetchMusicBrainzJson<{ recordings?: MusicBrainzRecording[] }>(
+    "recording", { query, limit: "10" }, { maxRetries: 1, signal, skipProxy: true },
+  );
+  signal?.throwIfAborted();
+  return { ...result, recordings: Array.isArray(result.data?.recordings) ? result.data.recordings.slice(0, 10) : [] };
 }
 
 /**

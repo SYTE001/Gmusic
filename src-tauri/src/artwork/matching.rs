@@ -152,8 +152,22 @@ static MBID_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static NOISE_BRACKETS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\s*[\(\[\{][^\)\]\}]*\b(?:official(?:\s+music)?\s+video|music\s+video|video|official\s+audio|audio\s+only|full\s+audio|audio|lyric(?:s)?\s+video|lyrics?|visualizer|hd|4k|1080p|720p|hq|320\s*kbps|flac|lossless|remaster(?:ed)?|explicit|clean)\b[^\)\]\}]*[\)\]\}]").unwrap()
+    Regex::new(r"(?i)\s*[(\[{]\s*(?:official(?:\s+music)?\s+video|music\s+video|video|official\s+audio|audio\s+only|full\s+audio|audio|lyrics?\s+video|lyrics?|visualizer|hd|4k|1080p|720p|hq|\d{2,4}\s*k(?:b(?:it)?ps)?|flac|lossless|webrip|cdrip)\s*[)\]}]").unwrap()
 });
+
+static ARTWORK_FILENAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\d{1,3}\s*[-._)]\s*|\.(mp3|flac|wav|m4a|aac|ogg|opus|webm|mp4)$").unwrap()
+});
+
+static ARTWORK_QUALIFIER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)[(\[{]([^()\[\]{}]+)[)\]}]|\s+[-–—]\s+(.+)$").unwrap());
+
+static RECORDING_VERSION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(slowed|sped[ -]up|remaster(?:ed)?|remix|radio edit|live|acoustic|instrumental|unplugged|demo|cover|extended)\b").unwrap()
+});
+
+static CREDIT_SEPARATOR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\s+(?:feat\.?|ft\.?|featuring)\s+|\s*,\s*").unwrap());
 
 static TRAILING_NOISE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:\s*[-–—|~]\s*topic\b|\s+\b(?:official\s+music\s+video|official\s+video|official\s+audio|lyric(?:s)?\s+video|music\s+video|hd|4k|1080p|720p|hq|lyrics?|audio)\b)+$").unwrap()
@@ -300,7 +314,8 @@ pub fn has_meaningful_album(album: &str) -> bool {
 }
 
 pub fn clean_noise(input: &str) -> String {
-    let without_brackets = NOISE_BRACKETS.replace_all(input.trim(), "");
+    let filename = ARTWORK_FILENAME.replace_all(input.trim(), "");
+    let without_brackets = NOISE_BRACKETS.replace_all(&filename, "");
     let without_trailing = TRAILING_NOISE.replace_all(&without_brackets, "");
     without_trailing
         .trim()
@@ -308,6 +323,68 @@ pub fn clean_noise(input: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn artist_credit_key(artist: &str) -> String {
+    let key = normalize_for_matching(&artist.replace('$', "s").replace(" + ", " and "));
+    key.strip_prefix("the ").unwrap_or(&key).to_string()
+}
+
+fn artist_credits(artist: &str) -> Vec<&str> {
+    if artist.to_lowercase().contains(", the ") || (artist.contains(',') && artist.contains(" & "))
+    {
+        return vec![artist];
+    }
+    CREDIT_SEPARATOR
+        .split(artist)
+        .filter(|credit| !credit.trim().is_empty())
+        .collect()
+}
+
+fn artist_credits_cache_key(artist: &str) -> String {
+    let mut credits: Vec<_> = artist_credits(artist)
+        .into_iter()
+        .map(artist_credit_key)
+        .collect();
+    credits.sort();
+    credits.join("|")
+}
+
+fn recording_versions(title: &str) -> Vec<String> {
+    let mut versions: Vec<_> = ARTWORK_QUALIFIER
+        .captures_iter(title)
+        .filter_map(|capture| {
+            let segment = capture.get(1).or_else(|| capture.get(2))?.as_str();
+            RECORDING_VERSION
+                .is_match(segment)
+                .then(|| normalize_for_matching(segment))
+        })
+        .collect();
+    versions.sort();
+    versions.dedup();
+    versions
+}
+
+fn matching_artist_credits(expected: &str, candidate: &str) -> bool {
+    let expected_credits = artist_credits(expected);
+    let candidate_credits = artist_credits(candidate);
+    if expected_credits.len().max(candidate_credits.len()) < 2 {
+        let expected_key = artist_credit_key(expected);
+        return !expected_key.is_empty() && expected_key == artist_credit_key(candidate);
+    }
+    let keys = |artist: &str| {
+        let normalized = artist
+            .replace(" & ", ", ")
+            .replace(" and ", ", ")
+            .replace(" + ", ", ");
+        let mut result: Vec<_> = artist_credits(&normalized)
+            .into_iter()
+            .map(artist_credit_key)
+            .collect();
+        result.sort();
+        result
+    };
+    keys(expected) == keys(candidate)
 }
 
 pub fn extract_primary_artist(artist: &str) -> String {
@@ -351,9 +428,36 @@ pub fn normalize_metadata_query(query: &ArtworkQuery) -> ArtworkQuery {
     if is_placeholder_artist(&artist) || is_suspect_channel(&artist) {
         artist.clear();
     }
+    for separator in [" - ", " – ", " — ", " | "] {
+        let parts: Vec<_> = title.split(separator).collect();
+        let mut start = 0;
+        let mut end = parts.len();
+        while end - start > 1 && matching_artist_credits(&artist, parts[start]) {
+            start += 1;
+        }
+        while end - start > 1 && matching_artist_credits(&artist, parts[end - 1]) {
+            end -= 1;
+        }
+        if start > 0 || end < parts.len() {
+            title = parts[start..end].join(separator);
+        }
+    }
+    title = ARTWORK_QUALIFIER
+        .replace_all(&title, |capture: &regex::Captures<'_>| {
+            if capture
+                .get(1)
+                .is_some_and(|segment| matching_artist_credits(&artist, segment.as_str()))
+            {
+                String::new()
+            } else {
+                capture[0].to_string()
+            }
+        })
+        .trim()
+        .to_string();
 
     let album = if has_meaningful_album(&query.album) {
-        clean_noise(&query.album)
+        query.album.trim().to_string()
     } else {
         String::new()
     };
@@ -369,25 +473,29 @@ pub fn normalize_metadata_query(query: &ArtworkQuery) -> ArtworkQuery {
 
 pub fn get_artwork_cache_key(query: &ArtworkQuery) -> String {
     let norm = normalize_metadata_query(query);
-    let primary_artist = normalize_for_matching(&extract_primary_artist(&norm.artist));
+    let artist = artist_credits_cache_key(&norm.artist);
     let clean_title = normalize_for_matching(&clean_noise(&norm.title));
-    if primary_artist.is_empty() && clean_title.is_empty() {
+    if artist.is_empty() && clean_title.is_empty() {
         return String::new();
     }
-    format!("{primary_artist}::{clean_title}")
+    format!(
+        "recording-v2::{artist}::{clean_title}::{}::{}",
+        normalize_for_matching(&norm.album),
+        norm.duration_ms.unwrap_or_default()
+    )
 }
 
 pub fn get_album_artwork_cache_key(query: &ArtworkQuery) -> String {
     let norm = normalize_metadata_query(query);
-    if !has_meaningful_album(&norm.album) {
+    if !has_meaningful_album(&norm.album) || !recording_versions(&norm.title).is_empty() {
         return get_artwork_cache_key(&norm);
     }
-    let primary_artist = normalize_for_matching(&extract_primary_artist(&norm.artist));
-    let clean_album = normalize_for_matching(&clean_noise(&norm.album));
-    if primary_artist.is_empty() || clean_album.is_empty() {
+    let artist = artist_credits_cache_key(&norm.artist);
+    let clean_album = normalize_for_matching(&norm.album);
+    if artist.is_empty() || clean_album.is_empty() {
         return get_artwork_cache_key(&norm);
     }
-    format!("album::{primary_artist}::{clean_album}")
+    format!("album::v2::{artist}::{clean_album}")
 }
 
 pub fn compute_query_fingerprint(query: &ArtworkQuery) -> String {
@@ -965,6 +1073,7 @@ pub fn rank_itunes_songs(
 ) -> Vec<ScoredItunesCandidate> {
     let mut out = Vec::new();
     let q_flags = extract_edition_flags(&query.title);
+    let expected_versions = recording_versions(&query.title);
     let has_artist = !query.artist.trim().is_empty();
     let has_album = has_meaningful_album(&query.album);
     let size_re = Regex::new(r"/\d+x\d+bb\.").unwrap();
@@ -1001,7 +1110,7 @@ pub fn rank_itunes_songs(
             });
             continue;
         }
-        if has_artist && artist_sim < 0.45 {
+        if has_artist && !matching_artist_credits(&query.artist, artist_name) {
             out.push(ScoredItunesCandidate {
                 title: track_name.into(),
                 artist: artist_name.into(),
@@ -1013,6 +1122,19 @@ pub fn rank_itunes_songs(
                     "Artist similarity too low ({}%)",
                     (artist_sim * 100.0).round() as u32
                 )),
+            });
+            continue;
+        }
+
+        if recording_versions(track_name) != expected_versions {
+            out.push(ScoredItunesCandidate {
+                title: track_name.into(),
+                artist: artist_name.into(),
+                collection_name: item.collection_name.clone(),
+                artwork_url: high_res,
+                score: 0.0,
+                accepted: false,
+                rejection_reason: Some("Recording version does not match".into()),
             });
             continue;
         }
@@ -1039,7 +1161,15 @@ pub fn rank_itunes_songs(
         let mut dur_bonus = 0.0f64;
         if let (Some(q_ms), Some(c_ms)) = (query.duration_ms, item.track_time_millis) {
             let delta_sec = (q_ms - c_ms).abs() as f64 / 1000.0;
-            if (delta_sec > 90.0 && title_sim < 0.92) || (delta_sec > 45.0 && title_sim < 0.78) {
+            let speed_modified = expected_versions
+                .iter()
+                .any(|version| version.contains("slowed") || version.contains("sped up"));
+            let tolerance = if speed_modified {
+                15.0_f64.max(q_ms as f64 / 5000.0)
+            } else {
+                15.0
+            };
+            if delta_sec > tolerance {
                 out.push(ScoredItunesCandidate {
                     title: track_name.into(),
                     artist: artist_name.into(),
@@ -1217,6 +1347,38 @@ mod tests {
         assert_eq!(norm.artist, "Sade");
         assert_eq!(norm.title, "Smooth Operator");
         assert_eq!(norm.album, "");
+    }
+
+    #[test]
+    fn keeps_native_credits_and_versions_distinct_after_filename_cleanup() {
+        let query = ArtworkQuery {
+            id: "fixture".into(),
+            title: "Alpha & Beta - Example (ultra slowed) (320k).mp3".into(),
+            artist: "Alpha, Beta".into(),
+            album: "Example Album".into(),
+            duration_ms: Some(200_000),
+        };
+        let cleaned = normalize_metadata_query(&query);
+        assert_eq!(cleaned.title, "Example (ultra slowed)");
+        assert!(matching_artist_credits(&cleaned.artist, "Beta & Alpha"));
+        assert!(!matching_artist_credits(&cleaned.artist, "Alpha Beta"));
+        assert_eq!(recording_versions(&cleaned.title), vec!["ultra slowed"]);
+        let original = ArtworkQuery {
+            title: "Example".into(),
+            ..query.clone()
+        };
+        assert_ne!(
+            get_album_artwork_cache_key(&query),
+            get_album_artwork_cache_key(&original)
+        );
+        let solo = ArtworkQuery {
+            artist: "Alpha Beta".into(),
+            ..original.clone()
+        };
+        assert_ne!(
+            get_artwork_cache_key(&original),
+            get_artwork_cache_key(&solo)
+        );
     }
 
     #[test]

@@ -10,7 +10,7 @@ import {
   validateArtworkBlob,
 } from "./artworkCache";
 import { hasMeaningfulAlbum, invalidateArtworkCacheForTrack } from "./artworkService";
-import { searchItunesArtworkDetails } from "./itunesClient";
+import { discoverRecordingArtwork } from "./recordingArtwork";
 
 type Outcome = "preserved" | "corrected" | "inconclusive" | "providerFailures";
 type TrackResult = { outcome: Outcome; reason?: string };
@@ -107,8 +107,9 @@ async function revalidateLibrary(
   const diagnostics: ArtworkRevalidationResult["diagnostics"] = [];
   let consecutiveSearchFailures = 0;
   let providerPaused = false;
+  let itunesPaused = false;
   // Keep only the latest search result so consecutive duplicates reuse the same lookup.
-  let latestLookup: { key: string; match: Awaited<ReturnType<typeof searchItunesArtworkDetails>> } | undefined;
+  let latestLookup: { key: string; match: Awaited<ReturnType<typeof discoverRecordingArtwork>> } | undefined;
 
   const revalidate = async (track: Track, previous: Track): Promise<TrackResult> => {
     if (track.customArtwork) return { outcome: "preserved" };
@@ -127,21 +128,31 @@ async function revalidateLibrary(
     let match = latestLookup?.key === lookupKey ? latestLookup.match : undefined;
     if (match === undefined) {
       let providerFailure: string | undefined;
-      match = await searchItunesArtworkDetails({ ...track, album }, {
-        signal, strictRecording: true, maxRetries: 1,
-        onSearchOutcome: ({ classification, httpStatus }) => {
-          if (classification === "rate-limited") providerPaused = true;
-          if (classification === "rate-limited" || classification === "http-error") {
-            providerFailure = `The music catalog returned HTTP ${httpStatus}.`;
-          } else if (classification === "timeout") {
-            providerFailure = "The music catalog timed out.";
-          } else if (classification === "network-error") {
-            providerFailure = "The music catalog could not be reached.";
-          }
+      const reportFailure = ({ classification, httpStatus }: { classification: string; httpStatus: number | null }) => {
+        if (providerFailure) return;
+        if (classification === "rate-limited" || classification === "http-error") {
+          providerFailure = `The music catalog returned HTTP ${httpStatus}.`;
+        } else if (classification === "timeout") {
+          providerFailure = "The music catalog timed out.";
+        } else if (classification === "network-error") {
+          providerFailure = "The music catalog could not be reached.";
+        }
+      };
+      match = await discoverRecordingArtwork({ ...track, album }, {
+        signal, skipItunes: itunesPaused,
+        onItunesOutcome: (outcome) => {
+          if (outcome.classification === "rate-limited") itunesPaused = true;
+          reportFailure(outcome);
+        },
+        onRecordingOutcome: reportFailure,
+        onCaaOutcome: (outcome) => {
+          if (outcome.classification) reportFailure({
+            classification: outcome.classification, httpStatus: outcome.httpStatus ?? null,
+          });
         },
       });
       signal?.throwIfAborted();
-      if (providerFailure) {
+      if (!match && providerFailure) {
         providerPaused ||= ++consecutiveSearchFailures >= 3;
         return { outcome: "providerFailures", reason: providerFailure };
       }
@@ -149,7 +160,7 @@ async function revalidateLibrary(
       latestLookup = { key: lookupKey, match };
     }
     if (!match) {
-      return { outcome: "inconclusive", reason: "The catalog could not confirm a recording with this title and artist." };
+      return { outcome: "inconclusive", reason: "The catalog could not confirm the recording and its release artwork." };
     }
 
     const currentUrl = getArtworkUrl(track.id);
@@ -189,7 +200,9 @@ async function revalidateLibrary(
       return { outcome: "inconclusive", reason: "Several release covers matched this recording." };
     }
     if (!match.matchesSavedRelease) {
-      return { outcome: "inconclusive", reason: "The recording matched, but the catalog could not confirm the saved album." };
+      return { outcome: "inconclusive", reason: album
+        ? "The recording matched, but the catalog could not confirm a single cover for the saved album."
+        : "Several release covers matched this recording." };
     }
 
     signal?.throwIfAborted();

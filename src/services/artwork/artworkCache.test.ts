@@ -50,6 +50,9 @@ vi.mock("./artworkService", () => ({
   hasMeaningfulAlbum: vi.fn((album: string | null | undefined) =>
     Boolean(album && album.trim() && !["single", "unknown", "unknown album", "various artists"].includes(album.trim().toLowerCase())),
   ),
+  getArtworkCacheKey: vi.fn((track: Track) =>
+    JSON.stringify([track.title, track.artist, track.album, track.durationMs]),
+  ),
   getAlbumArtworkCacheKey: vi.fn((track: { title: string; artist: string; album?: string }) =>
     track.album && track.album.trim()
       ? `album::${track.artist.trim().toLowerCase()}::${track.album.trim().toLowerCase()}`
@@ -481,14 +484,14 @@ describe("artworkCache", () => {
       });
 
       expect(clearNegativeArtworkCacheForTrack).toHaveBeenCalledTimes(1);
-      expect(clearNegativeArtworkCacheForTrack).toHaveBeenCalledWith(trackMissing);
+      expect(clearNegativeArtworkCacheForTrack).toHaveBeenCalledWith(trackMissing, false);
       expect(resolveArtworkForTrack).toHaveBeenCalledTimes(1);
       expect(resolveArtworkForTrack).toHaveBeenCalledWith(
         trackMissing,
         expect.objectContaining({ forceRefresh: true }),
       );
       expect(repository.putArtwork).toHaveBeenCalledTimes(1);
-      expect(repository.putArtwork).toHaveBeenCalledWith("t-missing", imgBlob);
+      expect(repository.putArtwork).toHaveBeenCalledWith("t-missing", imgBlob, expect.objectContaining({ expectedVersion: null }));
       expect(repository.deleteArtwork).not.toHaveBeenCalled();
 
       expect(getArtworkUrl("t-mem")).toBe("blob:existing-mem");
@@ -543,7 +546,7 @@ describe("artworkCache", () => {
       });
       expect(repository.deleteArtwork).toHaveBeenCalledTimes(1);
       expect(repository.deleteArtwork).toHaveBeenCalledWith("t-corrupt");
-      expect(repository.putArtwork).toHaveBeenCalledWith("t-corrupt", restoredBlob);
+      expect(repository.putArtwork).toHaveBeenCalledWith("t-corrupt", restoredBlob, expect.objectContaining({ expectedVersion: null }));
       expect(getArtworkUrl("t-corrupt")).toBe("blob:mock-1");
     });
 
@@ -610,7 +613,7 @@ describe("artworkCache", () => {
       });
       expect(markArtworkUrlFailed).toHaveBeenCalledWith("https://cdn.example/dead-old.jpg");
       expect(markArtworkUrlFailed).toHaveBeenCalledWith("https://cdn.example/dead-retry.jpg");
-      expect(repository.putArtwork).toHaveBeenCalledWith("t-broken-url", goodBlob);
+      expect(repository.putArtwork).toHaveBeenCalledWith("t-broken-url", goodBlob, expect.objectContaining({ expectedVersion: null }));
       expect(getArtworkUrl("t-broken-url")).toBe("blob:mock-1");
     });
 
@@ -653,7 +656,7 @@ describe("artworkCache", () => {
       }
     });
 
-    it("8: shares discovery and download across multiple tracks from the same album, and reuses valid sibling IDB blobs", async () => {
+    it("8: checks recordings individually and shares identical downloads and existing album blobs", async () => {
       const validSibling = makeTrack("t-sib-valid", { title: "Track 1", artist: "Daft Punk", album: "Discovery" });
       const missingFromSameAlbum = makeTrack("t-sib-miss", { title: "Track 2", artist: "Daft Punk", album: "Discovery" });
       const albumA1 = makeTrack("t-alb-1", { title: "Song A", artist: "Artist X", album: "Album One" });
@@ -682,13 +685,13 @@ describe("artworkCache", () => {
         stillMissing: 0,
       });
 
-      // Only Album One triggers online discovery + 1 image download; sibling reuses local IDB blob
-      expect(resolveArtworkForTrack).toHaveBeenCalledTimes(1);
+      // Album One requires two recording checks. Their shared URL needs one download.
+      expect(resolveArtworkForTrack).toHaveBeenCalledTimes(2);
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      expect(repository.putArtwork).toHaveBeenCalledWith("t-sib-miss", siblingBlob);
-      expect(repository.putArtwork).toHaveBeenCalledWith("t-alb-1", downloadedBlob);
-      expect(repository.putArtwork).toHaveBeenCalledWith("t-alb-2", downloadedBlob);
+      expect(repository.putArtwork).toHaveBeenCalledWith("t-sib-miss", siblingBlob, expect.objectContaining({ expectedVersion: null }));
+      expect(repository.putArtwork).toHaveBeenCalledWith("t-alb-1", downloadedBlob, expect.objectContaining({ expectedVersion: null }));
+      expect(repository.putArtwork).toHaveBeenCalledWith("t-alb-2", downloadedBlob, expect.objectContaining({ expectedVersion: null }));
       expect(getArtworkUrl("t-sib-miss")).toBeTruthy();
       expect(getArtworkUrl("t-alb-1")).toBeTruthy();
       expect(getArtworkUrl("t-alb-2")).toBeTruthy();

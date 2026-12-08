@@ -105,20 +105,22 @@ describe("Reload mismatched artwork", () => {
       total: 3, scanned: 3, preserved: 2, inconclusive: 1, corrected: 0,
     });
     expect(write).not.toHaveBeenCalled();
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls.filter(([url]) => url.includes("itunes.apple.com"))).toHaveLength(2);
+    expect(fetch.mock.calls.filter(([url]) => url.includes("/recording?"))).toHaveLength(1);
   });
 
   it.each([429, 503])("retries an HTTP %s with bounded attempts and keeps existing bytes", async (status) => {
     const track = savedTrack(`http-${status}`);
     await repository.putTrackWithFiles(track, { artwork: wrongArtwork });
-    const fetch = vi.fn(async () => new Response(null, { status }));
+    const fetch = vi.fn(async (_url: string) => new Response(null, { status }));
     vi.stubGlobal("fetch", fetch);
 
     expect(await reloadMismatchedArtwork([track])).toMatchObject({
       scanned: 1, providerFailures: 1, corrected: 0,
       diagnostics: [{ reason: expect.stringContaining(String(status)) }],
     });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.filter(([url]) => url.includes("itunes.apple.com"))).toHaveLength(2);
+    expect(fetch.mock.calls.filter(([url]) => url.includes("/recording?"))).toHaveLength(2);
     expect(new Uint8Array(await (await repository.getArtwork(track.id))!.arrayBuffer())[0]).toBe(1);
   });
 

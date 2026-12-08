@@ -414,7 +414,7 @@ describe("Artwork Recovery End-to-End Integration", () => {
     expect(mbDiag?.selectedArtworkHost).toBe("coverartarchive.org");
 
     const itunesDiag = summary.diagnostics.find((d) => d.trackId === "s2-itunes");
-    expect(itunesDiag?.musicbrainz.classification).toBe("not-found");
+    expect(itunesDiag?.musicbrainz.classification).toBe("not-queried");
     expect(itunesDiag?.itunes.classification).toBe("ok");
     expect(itunesDiag?.selectedArtworkHost).toBe("is1-ssl.mzstatic.com");
   });
@@ -566,7 +566,7 @@ describe("Artwork Recovery End-to-End Integration", () => {
                 results: [
                   {
                     trackId: 405,
-                    trackName: "See You Again (feat. Kali Uchis)",
+                    trackName: "See You Again (feat. Kali Uchis) [2024 Remaster]",
                     artistName: "Tyler, The Creator",
                     collectionName: "Flower Boy",
                     artworkUrl100: "https://is1-ssl.mzstatic.com/image/thumb/tyler/100x100bb.jpg",
@@ -614,6 +614,28 @@ describe("Artwork Recovery End-to-End Integration", () => {
     expect((await repository.getArtwork("s5-collab"))?.size).toBe(405);
     expect((await repository.getArtwork("s5-reorder"))?.size).toBe(406);
     expect(queriedUrls.some((u) => decodeURIComponent(u).toLowerCase().includes("taylorswiftvevo"))).toBe(false);
+  });
+
+  it("keeps missing artwork unresolved when MusicBrainz identifies competing releases", async () => {
+    const track = makeTrack("ambiguous-release", { title: "Example Song", artist: "Example Artist", album: "Example Album" });
+    await repository.putTracks([track]);
+    const search = vi.fn(async (input: string) => {
+      if (input.includes("itunes.apple.com")) return Response.json({ results: [] });
+      return Response.json({
+        recordings: [{
+          id: "7f5f5f25-4265-404f-a1e5-3e13d09c3010", title: track.title,
+          "artist-credit": [{ name: track.artist }],
+          releases: ["356d3c61-f091-41aa-b003-7b57181cdaac", "44444444-4444-4444-8444-444444444444"]
+            .map((id) => ({ id, title: track.album, status: "Official" })),
+        }],
+      });
+    });
+    vi.stubGlobal("fetch", search);
+    const result = await reloadMissingArtwork([track]);
+    expect(result).toMatchObject({ restored: 0, stillMissing: 1 });
+    expect(result.failedTracks[0]?.primaryReason).toBe("CANDIDATE_REJECTED");
+    expect(search.mock.calls.map(([url]) => new URL(url).pathname)).toEqual(["/search", "/ws/2/recording"]);
+    expect(await repository.getArtwork(track.id)).toBeUndefined();
   });
 
   it("Scenario 6: verifies missing-album song via MusicBrainz release recording lookup before CAA recovery", async () => {
@@ -828,13 +850,15 @@ describe("Artwork Recovery End-to-End Integration", () => {
                 results: [
                   {
                     trackId: 901,
+                    collectionId: 901,
                     trackName: "Phoenix",
                     artistName: "Daft Punk",
                     collectionName: "Wolfgang",
                     artworkUrl100: "https://is1-ssl.mzstatic.com/image/thumb/dead-first/100x100bb.jpg",
                   },
                   {
-                    trackId: 902,
+                    trackId: 901,
+                    collectionId: 901,
                     trackName: "Phoenix",
                     artistName: "Daft Punk",
                     collectionName: "Wolfgang",
