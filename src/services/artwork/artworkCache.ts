@@ -179,6 +179,7 @@ function insertUrlCache(trackId: string, url: string): void {
 }
 
 export function setCachedArtworkForTrack(trackId: string, url: string): void {
+  inFlightLoads.delete(trackId);
   if (!trackId || !url) return;
   insertUrlCache(trackId, url);
   notifyArtworkLoaded(trackId, url);
@@ -867,7 +868,9 @@ export async function inspectTrackArtworkHealth(
     const remoteCheck = await validateRemoteArtworkUrl(rawMemUrl, options?.sessionProbeCache);
     if (remoteCheck.status === "valid-blob") {
       try {
-        await repository.putArtwork(track.id, remoteCheck.blob);
+        if (await repository.putArtwork(track.id, remoteCheck.blob) === false) {
+          return { trackId: track.id, state: "MISSING" };
+        }
       } catch {
         // Best-effort persistence
       }
@@ -906,7 +909,7 @@ async function applyVerifiedBlobToTracks(
   for (const track of tracks) {
     let persisted = false;
     try {
-      await repository.putArtwork(track.id, blob);
+      if (await repository.putArtwork(track.id, blob) === false) continue;
       persisted = true;
       durableCount++;
     } catch {
@@ -1048,7 +1051,7 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
       const track = tracks[idx];
       if (!track) continue;
 
-      const report = await inspectTrackArtworkHealth(track, { sessionProbeCache }).catch(
+      const report: ArtworkHealthReport = track.customArtwork ? { trackId: track.id, state: "VALID" } : await inspectTrackArtworkHealth(track, { sessionProbeCache }).catch(
         (): ArtworkHealthReport => ({ trackId: track.id, state: "MISSING" }),
       );
       reports[idx] = { track, report };

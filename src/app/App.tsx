@@ -1,6 +1,7 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { AppRoutes } from "./router";
+import { ImportDrop } from "../features/library/ImportMusic";
 import { IntroSplash, INTRO_SPLASH_STORAGE_KEY } from "../components/IntroSplash";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useLibraryStore, flushPlaybackSessionNow, startPlaybackSessionCheckpointing } from "../stores/libraryStore";
@@ -129,6 +130,7 @@ export function App() {
       <BrowserRouter>
         <DesktopAppearanceRoot><AppRoutes /></DesktopAppearanceRoot>
       </BrowserRouter>
+      <ImportDrop />
       {showSplash && <IntroSplash onComplete={() => setShowSplash(false)} />}
     </>
   );
