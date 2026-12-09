@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { usePlaybackStore } from "../../stores/playbackStore";
@@ -16,16 +16,30 @@ import { recordComponentRender } from "../../utils/perf";
 import { BrokenPage } from "../broken/BrokenPage";
 
 type ViewMode = "songs" | "albums" | "artists" | "broken";
+let lastLibraryScroll: { query?: string; view: ViewMode; top: number } | undefined;
 
 /** All Songs / Albums / Artists / Broken views of the imported library (PRD §7.3). */
 export function LibraryPage() {
   recordComponentRender("LibraryPage");
   const [searchParams, setSearchParams] = useSearchParams();
-  const [view, setView] = useState<ViewMode>("songs");
   const tracks = useLibraryStore((state) => state.tracks);
   const status = useLibraryStore((state) => state.status);
+  const hasTracks = tracks.length > 0;
   const query = searchParams.get("q") ?? undefined;
+  const [view, setView] = useState<ViewMode>(() => lastLibraryScroll?.query === query ? lastLibraryScroll?.view ?? "songs" : "songs");
   const { dialogs } = useTrackActions();
+
+  useLayoutEffect(() => {
+    if (status !== "ready" || !hasTracks) return;
+    const main = document.getElementById("main-content");
+    if (!main) return;
+    const previous = lastLibraryScroll;
+    main.scrollTop = previous?.query === query && previous?.view === view ? previous.top : 0;
+    lastLibraryScroll = { query, view, top: main.scrollTop };
+    const remember = () => { lastLibraryScroll = { query, view, top: main.scrollTop }; };
+    main.addEventListener("scroll", remember, { passive: true });
+    return () => main.removeEventListener("scroll", remember);
+  }, [status, hasTracks, query, view]);
 
   const albums = useMemo(() => (view === "albums" ? groupAlbums(tracks) : []), [tracks, view]);
   const artists = useMemo(() => (view === "artists" ? groupArtists(tracks) : []), [tracks, view]);
@@ -116,6 +130,7 @@ export function LibraryPage() {
           externalQuery={query}
           defaultSort="addedAt"
           appearance="minimal"
+          rememberLibraryList
           emptyState={<LibraryEmptyState />}
         />
       )}

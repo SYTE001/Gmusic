@@ -4,7 +4,6 @@ import type { BrokenCategory, PlaybackContext, RepeatMode, Track } from "../type
 import { clamp } from "../utils/misc";
 import { useDynamicIslandStore } from "./dynamicIslandStore";
 import {
-  appendToQueue,
   clearUpcoming,
   insertNext,
   moveQueueItem,
@@ -97,6 +96,7 @@ type PlaybackActions = {
   cycleRepeat(): void;
   playNext(trackId: string): void;
   enqueue(trackId: string): void;
+  enqueueMany(trackIds: string[]): void;
   removeFromQueue(index: number): void;
   moveInQueue(from: number, to: number): void;
   clearUpcomingQueue(): void;
@@ -1026,13 +1026,22 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     set({ queueTrackIds: result.queueTrackIds, queueIndex: result.queueIndex });
   },
 
-  enqueue: (trackId) => {
+  enqueue: (trackId) => get().enqueueMany([trackId]),
+
+  enqueueMany: (trackIds) => {
+    if (!trackIds.length) return;
     const state = get();
     if (!state.currentTrackId) {
-      get().playNext(trackId);
+      set({
+        queueTrackIds: [...trackIds],
+        queueIndex: 0,
+        contextTrackIds: [...trackIds],
+        context: { type: "queue", label: "Queue" },
+      });
+      void get().startTrack(trackIds[0], { autoplay: true });
       return;
     }
-    set({ queueTrackIds: appendToQueue(state.queueTrackIds, trackId) });
+    set({ queueTrackIds: [...state.queueTrackIds, ...trackIds] });
   },
 
   removeFromQueue: (index) => {

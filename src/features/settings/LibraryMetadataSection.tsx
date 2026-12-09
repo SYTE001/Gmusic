@@ -23,7 +23,7 @@ type SaveFeedback = {
 
 /**
  * Settings -> Library Metadata editor (PRD & Agent guidelines):
- * - Exclusively placed inside Settings.
+ * - Also used for editing a single track from its menu.
  * - Searchable by track title.
  * - Allows editing Track Title, Artist and Description.
  * - Saves using the track's stable ID, never its filename.
@@ -31,16 +31,16 @@ type SaveFeedback = {
  * - Saves locally in IndexedDB first, syncs to Supabase when connected,
  *   and retains local edits + queues for retry on sync failure.
  */
-export function LibraryMetadataSection() {
+export function LibraryMetadataSection({ quickEdit }: { quickEdit?: { track: Track; onClose: () => void } } = {}) {
   const tracks = useLibraryStore((state) => state.tracks);
   const updateTrackMetadata = useLibraryStore((state) => state.updateTrackMetadata);
   const cloud = useCloudStore();
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
-  const [draftTitle, setDraftTitle] = useState("");
-  const [draftArtist, setDraftArtist] = useState("");
-  const [draftDescription, setDraftDescription] = useState("");
+  const [editingTrackId, setEditingTrackId] = useState<string | null>(quickEdit?.track.id ?? null);
+  const [draftTitle, setDraftTitle] = useState(quickEdit?.track.title ?? "");
+  const [draftArtist, setDraftArtist] = useState(quickEdit?.track.artist ?? "");
+  const [draftDescription, setDraftDescription] = useState(quickEdit?.track.description ?? "");
   const [isSaving, setIsSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<SaveFeedback | null>(null);
   const [pendingQueue, setPendingQueue] = useState<PendingMetadataSync[]>([]);
@@ -61,10 +61,11 @@ export function LibraryMetadataSection() {
   }, [tracks.length, cloud.syncStatus]);
 
   const filteredTracks = useMemo(() => {
+    if (quickEdit) return tracks.filter((track) => track.id === quickEdit.track.id);
     const q = searchQuery.toLowerCase().trim();
     if (!q) return tracks;
     return tracks.filter((t) => t.title.toLowerCase().includes(q));
-  }, [tracks, searchQuery]);
+  }, [tracks, searchQuery, quickEdit]);
 
   const pendingTrackIds = useMemo(() => {
     return new Set(pendingQueue.map((item) => item.trackId));
@@ -118,6 +119,7 @@ export function LibraryMetadataSection() {
         setSaveFeedback({ message: "Saved to this device.", isError: false });
         toast("success", `Updated metadata for “${trimmedTitle}”.`);
       }
+      quickEdit?.onClose();
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : "Failed to save metadata.";
       setSaveFeedback({ message: errorMsg, isError: true });
@@ -171,6 +173,7 @@ export function LibraryMetadataSection() {
 
   return (
     <section aria-label="Library Metadata">
+      {!quickEdit && <>
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-text-muted">
         Library Metadata
       </h2>
@@ -203,6 +206,7 @@ export function LibraryMetadataSection() {
         </div>
       )}
 
+      </>}
       {/* Empty library state */}
       {tracks.length === 0 ? (
         <div
@@ -215,7 +219,7 @@ export function LibraryMetadataSection() {
       ) : (
         <div className="space-y-3">
           {/* Search bar */}
-          <div className="relative">
+          {!quickEdit && <div className="relative">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-text-muted">
               <SearchIcon size={14} />
             </div>
@@ -238,7 +242,7 @@ export function LibraryMetadataSection() {
                 <CloseIcon size={14} />
               </button>
             )}
-          </div>
+          </div>}
 
           {/* Search count or empty search */}
           {filteredTracks.length === 0 ? (
@@ -427,7 +431,7 @@ export function LibraryMetadataSection() {
                             <button
                               type="button"
                               disabled={isSaving}
-                              onClick={cancelEditing}
+                              onClick={quickEdit?.onClose ?? cancelEditing}
                               className="btn btn-secondary btn-sm"
                             >
                               Cancel

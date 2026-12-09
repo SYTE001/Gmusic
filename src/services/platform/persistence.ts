@@ -332,6 +332,7 @@ export async function sqlitePutTracks(tracks: Track[]): Promise<void> {
 export async function sqlitePutTrackWithFiles(
   track: Track,
   files: { artwork?: Blob; audio?: Blob },
+  requireExisting = false,
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   const artwork = files.artwork
@@ -348,7 +349,7 @@ export async function sqlitePutTrackWithFiles(
         bytes: await blobToByteArray(files.audio),
       }
     : null;
-  await invoke("sqlite_put_track_with_files", { track, artwork, audio });
+  await invoke("sqlite_put_track_with_files", { track, artwork, audio, ...(requireExisting ? { requireExisting } : {}) });
 }
 
 export async function sqliteDeleteTracks(ids: string[]): Promise<void> {

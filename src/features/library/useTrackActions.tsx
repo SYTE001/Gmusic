@@ -4,12 +4,16 @@ import { usePlaybackStore } from "../../stores/playbackStore";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { toast } from "../../stores/toastStore";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { Modal } from "../../components/Modal";
+import { LibraryMetadataSection } from "../settings/LibraryMetadataSection";
 import { AddToPlaylistDialog } from "../playlists/AddToPlaylistDialog";
 import type { MenuItemSpec } from "../../components/Menu";
 import {
   CloudIcon,
   CloudCheckIcon,
   CopyIcon,
+  EditIcon,
+  FolderIcon,
   HeartIcon,
   LinkIcon,
   LyricsIcon,
@@ -22,7 +26,7 @@ import {
 } from "../../components/Icons";
 import type { Track } from "../../types";
 import { useCloudStore } from "../../stores/cloudStore";
-import { isTauriRuntime, pickDesktopSingleAudioFile } from "../../services/platform/desktop";
+import { isTauriRuntime, isWindowsDesktop, pickDesktopSingleAudioFile, revealDesktopAudioFile } from "../../services/platform/desktop";
 import { CloudStorageError } from "../../services/cloud/r2StorageService";
 
 export interface TrackActionsContextValue {
@@ -51,8 +55,11 @@ export function TrackActionsProvider({ children }: { children: ReactNode }) {
  */
 export function useTrackActions() {
   const navigate = useNavigate();
-  const [pendingRemoval, setPendingRemoval] = useState<Track | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<{ ids: string[]; title?: string } | null>(null);
   const [addToPlaylistFor, setAddToPlaylistFor] = useState<string[] | null>(null);
+  const [editMetadataFor, setEditMetadataFor] = useState<Track | null>(null);
+  const artworkFor = useRef<string | null>(null);
+  const artworkInputRef = useRef<HTMLInputElement>(null);
   const [relinkFor, setRelinkFor] = useState<Track | null>(null);
   const relinkInputRef = useRef<HTMLInputElement>(null);
 
@@ -73,6 +80,7 @@ export function useTrackActions() {
   const playback = usePlaybackStore.getState;
 
   const buildMenuItems = (track: Track, options?: { playlistId?: string }): MenuItemSpec[] => {
+    track = useLibraryStore.getState().tracks.find((item) => item.id === track.id) ?? track;
     const items: MenuItemSpec[] = [];
     if (track.availability !== "available") {
       if (track.availability === "permission-required") {
@@ -159,6 +167,20 @@ export function useTrackActions() {
       { kind: "separator" },
       {
         kind: "action",
+        label: "Edit metadata",
+        icon: <EditIcon size={16} />,
+        onSelect: () => setEditMetadataFor(track),
+      },
+      {
+        kind: "action",
+        label: "Replace artwork…",
+        onSelect: () => {
+          artworkFor.current = track.id;
+          artworkInputRef.current?.click();
+        },
+      },
+      {
+        kind: "action",
         label: "View lyrics",
         icon: <LyricsIcon size={16} />,
         onSelect: () => {
@@ -170,6 +192,18 @@ export function useTrackActions() {
         },
       },
     );
+
+    if (isWindowsDesktop() && track.accessMode === "desktop-path" && track.desktopPath) {
+      const path = track.desktopPath;
+      items.push({
+        kind: "action",
+        label: "Show in File Explorer",
+        icon: <FolderIcon size={16} />,
+        onSelect: () => {
+          void revealDesktopAudioFile(path).catch(() => toast("error", "The audio file could not be shown in File Explorer."));
+        },
+      });
+    }
 
     if (track.artist) {
       items.push({
@@ -242,7 +276,7 @@ export function useTrackActions() {
         label: "Remove from library",
         icon: <TrashIcon size={16} />,
         danger: true,
-        onSelect: () => setPendingRemoval(track),
+        onSelect: () => setPendingRemoval({ ids: [track.id], title: track.title }),
       },
     );
     return items;
@@ -250,20 +284,42 @@ export function useTrackActions() {
 
   const dialogs = (
     <>
+      {editMetadataFor && (
+        <Modal open title="Edit metadata" onClose={() => setEditMetadataFor(null)}>
+          <LibraryMetadataSection key={editMetadataFor.id} quickEdit={{ track: editMetadataFor, onClose: () => setEditMetadataFor(null) }} />
+        </Modal>
+      )}
+      <input
+        ref={artworkInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        aria-hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          const id = artworkFor.current;
+          event.target.value = "";
+          artworkFor.current = null;
+          if (!file || !id) return;
+          void useLibraryStore.getState().replaceTrackArtwork(id, file).then(
+            () => toast("success", "Artwork updated."),
+            (error: unknown) => toast("error", error instanceof Error ? error.message : "Could not update artwork."),
+          );
+        }}
+      />
       {pendingRemoval !== null && (
         <ConfirmDialog
           open
           title="Remove from library?"
           description={
             <>
-              “{pendingRemoval.title}” will be removed from your library, playlists, and liked songs on this device.{" "}
+              {pendingRemoval.title ? `“${pendingRemoval.title}”` : `${pendingRemoval.ids.length} selected tracks`} will be removed from your library, playlists, and liked songs on this device.{" "}
               <strong>The original audio file on your computer is never deleted.</strong>
             </>
           }
           confirmLabel="Remove"
           onConfirm={() => {
-            void removeTracks([pendingRemoval.id]);
-            setPendingRemoval(null);
+            void removeTracks(pendingRemoval.ids).catch(() => toast("error", "Could not remove tracks.")).finally(() => setPendingRemoval(null));
           }}
           onCancel={() => setPendingRemoval(null)}
         />
@@ -296,5 +352,10 @@ export function useTrackActions() {
     </>
   );
 
-  return { buildMenuItems, dialogs };
+  return {
+    buildMenuItems,
+    dialogs,
+    addSelectionToPlaylist: setAddToPlaylistFor,
+    removeSelection: (ids: string[]) => setPendingRemoval({ ids }),
+  };
 }

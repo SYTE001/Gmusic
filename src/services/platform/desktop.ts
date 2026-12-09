@@ -21,6 +21,19 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export function isWindowsDesktop(): boolean {
+  return isTauriRuntime() && navigator.platform.startsWith("Win");
+}
+
+export function revealDesktopAudioFile(path: string): Promise<void> {
+  return invoke("reveal_audio_file", { path });
+}
+
+export async function inspectDesktopAudioPaths(paths: string[]): Promise<DesktopImportItem[]> {
+  const infos = await invoke<DesktopAudioFileInfo[]>("inspect_audio_paths", { paths });
+  return infos.map((info) => ({ ...info, kind: "desktop-file" }));
+}
+
 export async function supportsDesktopAppearance(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   try {
@@ -63,8 +76,7 @@ export async function pickDesktopAudioFiles(): Promise<DesktopImportItem[] | nul
   if (selected === null) return null;
   const paths = Array.isArray(selected) ? selected : [selected];
   if (paths.length === 0) return [];
-  const infos = await invoke<DesktopAudioFileInfo[]>("inspect_audio_paths", { paths });
-  return infos.map((info: DesktopAudioFileInfo) => ({ ...info, kind: "desktop-file" as const }));
+  return inspectDesktopAudioPaths(paths);
 }
 
 export async function pickDesktopAudioFolder(): Promise<DesktopImportItem[] | null> {
@@ -90,9 +102,8 @@ export async function pickDesktopSingleAudioFile(): Promise<DesktopImportItem | 
   if (selected === null) return null;
   const path = Array.isArray(selected) ? selected[0] : selected;
   if (!path) return null;
-  const infos = await invoke<DesktopAudioFileInfo[]>("inspect_audio_paths", { paths: [path] });
-  const first = infos[0];
-  return first ? { ...first, kind: "desktop-file" as const } : null;
+  const [first] = await inspectDesktopAudioPaths([path]);
+  return first ?? null;
 }
 
 export async function authorizeDesktopPaths(paths: string[]): Promise<Map<string, boolean>> {

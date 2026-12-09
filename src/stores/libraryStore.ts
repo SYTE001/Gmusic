@@ -15,6 +15,7 @@ import {
   loadArtworkUrl,
   setCachedArtworkForTrack,
   upgradeArtworkToPersisted,
+  validateArtworkBlob,
 } from "../services/artwork/artworkCache";
 import {
   getAlbumArtworkCacheKey,
@@ -68,6 +69,8 @@ type LibraryState = {
   removeTracks: (ids: string[]) => Promise<void>;
   toggleLike: (trackId: string) => Promise<void>;
   setLiked: (trackId: string, liked: boolean) => Promise<void>;
+  likeTracks: (trackIds: string[]) => Promise<void>;
+  replaceTrackArtwork: (trackId: string, artwork: File) => Promise<void>;
 
   createPlaylist: (name: string) => Promise<Playlist>;
   renamePlaylist: (playlistId: string, name: string) => Promise<void>;
@@ -203,6 +206,7 @@ function enqueueStatsWrite(trackId: string, lastPlayedAt: number, playCount: num
 
 function cacheImportedArtwork(trackId: string, url: string): void {
   void repository.getArtwork(trackId).catch(() => undefined).then((stored) => {
+    if (useLibraryStore.getState().tracks.find((track) => track.id === trackId)?.customArtwork) return;
     if (stored || getArtworkUrl(trackId)?.startsWith("blob:")) {
       void loadArtworkUrl(trackId);
       return;
@@ -424,7 +428,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
             evictArtworkUrlCache(updatedTrack.id);
             void loadArtworkUrl(updatedTrack);
           }
-          void resolveArtworkForAlbumBatch(outcome.updatedTracks, {
+          void resolveArtworkForAlbumBatch(outcome.updatedTracks.filter((track) => !track.customArtwork), {
             onTrackArtworkResolved: cacheImportedArtwork,
           });
         }
@@ -515,6 +519,19 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     await get().setLiked(trackId, !track.isLiked);
   },
 
+  replaceTrackArtwork: async (trackId, artwork) => {
+    if (!(await validateArtworkBlob(artwork))) throw new Error("Choose a supported image up to 5 MB.");
+    const track = get().tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("This track is no longer in the library.");
+    await repository.putTrackWithFiles(track, { artwork }, (current) => ({ ...current, customArtwork: true }), true);
+    set((state) => ({
+      tracks: state.tracks.map((item) => item.id === trackId ? { ...item, customArtwork: true } : item),
+    }));
+    if (get().tracks.some((item) => item.id === trackId)) {
+      setCachedArtworkForTrack(trackId, URL.createObjectURL(artwork));
+    }
+  },
+
   setLiked: async (trackId, liked) => {
     set({ tracks: get().tracks.map((track) => (track.id === trackId ? { ...track, isLiked: liked } : track)) });
     try {
@@ -524,6 +541,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       set({ tracks: get().tracks.map((track) => (track.id === trackId ? { ...track, isLiked: !liked } : track)) });
       toast("error", error instanceof DBError ? error.message : "Could not save the liked state.");
     }
+  },
+
+  likeTracks: async (trackIds) => {
+    const selected = new Set(trackIds);
+    const changed = new Set(get().tracks.filter((track) => selected.has(track.id) && !track.isLiked).map((track) => track.id));
+    if (!changed.size) return;
+    await repository.updateTracksBatch(Array.from(changed, (id) => ({ id, patch: { isLiked: true } })));
+    set((state) => ({
+      tracks: state.tracks.map((track) => changed.has(track.id) ? { ...track, isLiked: true } : track),
+    }));
+    scheduleCloudPush();
   },
 
   createPlaylist: async (name) => {

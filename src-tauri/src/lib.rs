@@ -179,6 +179,31 @@ pub fn read_slice_from_file(path: &Path, offset: u64, length: usize) -> Result<V
 }
 
 #[tauri::command]
+fn reveal_audio_file(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+
+        let path = Path::new(&path);
+        if !path.is_absolute() || path.to_string_lossy().contains('"') {
+            return Err("Invalid audio file path.".into());
+        }
+        let info = build_audio_info(path)?.ok_or("The audio file is unavailable.")?;
+        let windows = std::env::var_os("SystemRoot").ok_or("Windows directory is unavailable.")?;
+        std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+            .raw_arg(format!("/select,\"{}\"", info.path))
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "File Explorer could not be opened.".into())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("File Explorer is only available on Windows.".into())
+    }
+}
+
+#[tauri::command]
 fn inspect_audio_paths(
     app: AppHandle,
     paths: Vec<String>,
@@ -314,6 +339,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             supports_desktop_appearance,
             inspect_audio_paths,
+            reveal_audio_file,
             scan_audio_folder,
             authorize_desktop_paths,
             read_audio_file_slice,
