@@ -669,6 +669,7 @@ fn failed_atomic_track_import_removes_new_unreferenced_artwork_files() {
             bytes: b"audio".to_vec(),
             sha256: None,
         }),
+        false,
     );
     assert!(result.is_err());
     assert!(get_track(&conn, &track.id).unwrap().is_none());
@@ -768,6 +769,7 @@ fn failed_artwork_replacement_preserves_previous_cache_mapping() {
             sha256: None,
         }),
         None,
+        false,
     )
     .unwrap();
 
@@ -791,6 +793,7 @@ fn failed_artwork_replacement_preserves_previous_cache_mapping() {
             bytes: b"audio".to_vec(),
             sha256: None,
         }),
+        false,
     )
     .is_err());
 

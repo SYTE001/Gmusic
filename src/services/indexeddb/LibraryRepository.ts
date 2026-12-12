@@ -712,17 +712,19 @@ export class LibraryRepository {
    */
   async putTrackWithFiles(
     track: Track,
-    files: { artwork?: Blob; handle?: FileSystemFileHandle; audio?: Blob },
+    files: { artwork?: Blob | null; handle?: FileSystemFileHandle; audio?: Blob },
     reconcile?: (current: Track) => Track,
+    requireExisting = false,
   ): Promise<Track> {
     if (await this.useSqlite()) {
       const next = await this.runSerialized(`track:${track.id}`, async () => {
-        const current = reconcile && await sqliteGetTrack(track.id);
+        const current = (reconcile || requireExisting) && await sqliteGetTrack(track.id);
+        if (requireExisting && !current) throw new Error("This track is no longer in the library.");
         const next = current && reconcile ? reconcile(current) : track;
         await sqlitePutTrackWithFiles(next, {
-          artwork: files.artwork,
+          artwork: !requireExisting && current && current.customArtwork ? undefined : files.artwork,
           audio: next.desktopPath ? undefined : files.audio,
-        });
+        }, requireExisting);
         return next;
       });
       if (files.handle) {
@@ -734,9 +736,12 @@ export class LibraryRepository {
     }
     return withTransaction([STORES.tracks, STORES.artwork, STORES.handles, STORES.audio], "readwrite", async (tx) => {
       const store = tx.objectStore(STORES.tracks);
-      const current = reconcile && await requestToPromise(store.get(track.id) as IDBRequest<Track | undefined>);
+      const current = (reconcile || requireExisting) && await requestToPromise(store.get(track.id) as IDBRequest<Track | undefined>);
+      if (requireExisting && !current) throw new Error("This track is no longer in the library.");
       const next = current && reconcile ? reconcile(current) : track;
-      if (files.artwork) {
+      if (files.artwork === null && requireExisting) {
+        tx.objectStore(STORES.artwork).delete(track.id);
+      } else if (files.artwork && (requireExisting || !current || !current.customArtwork)) {
         tx.objectStore(STORES.artwork).put({ trackId: track.id, blob: files.artwork, version: createId() } satisfies ArtworkRecord);
       }
       if (files.handle) tx.objectStore(STORES.handles).put({ trackId: track.id, handle: files.handle } satisfies HandleRecord);
@@ -808,9 +813,9 @@ export class LibraryRepository {
       return;
     }
     await withTransaction(
-      [STORES.tracks, STORES.artwork, STORES.audio, STORES.handles, STORES.lyrics, STORES.lyricsMeta],
+      [STORES.tracks, STORES.artwork, STORES.audio, STORES.handles, STORES.lyrics, STORES.lyricsMeta, STORES.prefs],
       "readwrite",
-      (tx) => {
+      async (tx) => {
         for (const id of ids) {
           tx.objectStore(STORES.tracks).delete(id);
           tx.objectStore(STORES.artwork).delete(id);
@@ -819,11 +824,14 @@ export class LibraryRepository {
           tx.objectStore(STORES.lyrics).delete(id);
           tx.objectStore(STORES.lyricsMeta).delete(id);
         }
+        const prefs = tx.objectStore(STORES.prefs);
+        const pending = await requestToPromise(prefs.get("pending-metadata-sync") as IDBRequest<PendingMetadataSyncRecord | undefined>);
+        if (pending) {
+          const removed = new Set(ids);
+          prefs.put({ ...pending, items: pending.items.filter((entry) => !removed.has(entry.trackId)) });
+        }
       },
     );
-    for (const id of ids) {
-      await this.removePendingMetadataSync(id).catch(() => undefined);
-    }
   }
 
   // ---- Artwork / audio blobs / file handles ----
@@ -847,14 +855,17 @@ export class LibraryRepository {
   async putArtwork(trackId: string, blob: Blob, condition?: ArtworkWriteCondition): Promise<boolean | void> {
     if (await this.useSqlite()) {
       return this.runSerialized(`track:${trackId}`, async () => {
+        if ((await sqliteGetTrack(trackId))?.customArtwork) return false;
         if (!condition || "onlyIfMissing" in condition) return sqlitePutArtwork(trackId, blob, condition);
         const { signal, ...expected } = condition;
         return sqlitePutArtwork(trackId, blob, expected, signal);
       });
     }
-    const stores = condition ? [STORES.tracks, STORES.artwork] : [STORES.artwork];
+    const stores = [STORES.tracks, STORES.artwork];
     return withTransaction(stores, "readwrite", async (tx) => {
       const artwork = tx.objectStore(STORES.artwork);
+      const track = await requestToPromise(tx.objectStore(STORES.tracks).get(trackId) as IDBRequest<Track | undefined>);
+      if (track?.customArtwork) return false;
       if (condition) {
         if ("onlyIfMissing" in condition) {
           if (await requestToPromise(artwork.count(trackId))) return false;
@@ -863,7 +874,6 @@ export class LibraryRepository {
           const version = record ? record.version ?? "" : null;
           if (version !== condition.expectedVersion) return false;
         }
-        const track = await requestToPromise(tx.objectStore(STORES.tracks).get(trackId) as IDBRequest<Track | undefined>);
         if (!canWriteArtwork(condition, track)) return false;
       }
       artwork.put({ trackId, blob, version: createId() } satisfies ArtworkRecord);
@@ -874,12 +884,13 @@ export class LibraryRepository {
   async deleteArtwork(trackId: string, shouldDelete: () => boolean = () => true): Promise<void> {
     if (await this.useSqlite()) {
       await this.runSerialized(`track:${trackId}`, async () => {
-        if (shouldDelete()) await sqliteDeleteArtwork(trackId);
+        if (!(await sqliteGetTrack(trackId))?.customArtwork && shouldDelete()) await sqliteDeleteArtwork(trackId);
       });
       return;
     }
-    await withTransaction([STORES.artwork], "readwrite", (tx) => {
-      if (shouldDelete()) tx.objectStore(STORES.artwork).delete(trackId);
+    await withTransaction([STORES.artwork, STORES.tracks], "readwrite", async (tx) => {
+      const track = await requestToPromise(tx.objectStore(STORES.tracks).get(trackId) as IDBRequest<Track | undefined>);
+      if (!track?.customArtwork && shouldDelete()) tx.objectStore(STORES.artwork).delete(trackId);
     });
   }
 

@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { usePlaybackStore } from "../../stores/playbackStore";
-import { TrackListSection } from "../../components/TrackListSection";
+import { clearTrackListPosition, TrackListSection } from "../../components/TrackListSection";
 import { ArtworkCard } from "../../components/ArtworkCard";
 import { EmptyState } from "../../components/EmptyState";
 import { LibraryEmptyState, ImportMusicButtons } from "./ImportMusic";
@@ -16,19 +16,47 @@ import { recordComponentRender } from "../../utils/perf";
 import { BrokenPage } from "../broken/BrokenPage";
 
 type ViewMode = "songs" | "albums" | "artists" | "broken";
+let lastLibraryScroll: { view: ViewMode; top: number } | undefined;
 
 /** All Songs / Albums / Artists / Broken views of the imported library (PRD §7.3). */
 export function LibraryPage() {
   recordComponentRender("LibraryPage");
   const [searchParams, setSearchParams] = useSearchParams();
-  const [view, setView] = useState<ViewMode>("songs");
   const tracks = useLibraryStore((state) => state.tracks);
   const status = useLibraryStore((state) => state.status);
+  const hasTracks = tracks.length > 0;
   const query = searchParams.get("q") ?? undefined;
+  const [view, setView] = useState<{ query?: string; mode: ViewMode }>(() => ({
+    query,
+    mode: query === undefined ? lastLibraryScroll?.view ?? "songs" : "songs",
+  }));
+  const activeView = view.query === query ? view.mode : "songs";
   const { dialogs } = useTrackActions();
 
-  const albums = useMemo(() => (view === "albums" ? groupAlbums(tracks) : []), [tracks, view]);
-  const artists = useMemo(() => (view === "artists" ? groupArtists(tracks) : []), [tracks, view]);
+  useLayoutEffect(() => {
+    if (status !== "ready") return;
+    if (!hasTracks) {
+      lastLibraryScroll = undefined;
+      clearTrackListPosition("/library");
+      return;
+    }
+    if (query !== undefined) return;
+    if (activeView === "songs") {
+      lastLibraryScroll = { view: activeView, top: 0 };
+      return;
+    }
+    const main = document.getElementById("main-content");
+    if (!main) return;
+    const previous = lastLibraryScroll;
+    main.scrollTop = previous?.view === activeView ? previous.top : 0;
+    lastLibraryScroll = { view: activeView, top: main.scrollTop };
+    const remember = () => { lastLibraryScroll = { view: activeView, top: main.scrollTop }; };
+    main.addEventListener("scroll", remember, { passive: true });
+    return () => main.removeEventListener("scroll", remember);
+  }, [status, hasTracks, query, activeView]);
+
+  const albums = useMemo(() => (activeView === "albums" ? groupAlbums(tracks) : []), [tracks, activeView]);
+  const artists = useMemo(() => (activeView === "artists" ? groupArtists(tracks) : []), [tracks, activeView]);
   const brokenCount = useMemo(
     () => tracks.filter((t) => t.broken?.isBroken || t.availability === "broken").length,
     [tracks],
@@ -88,14 +116,14 @@ export function LibraryPage() {
           <button
             key={mode}
             role="tab"
-            aria-selected={view === mode}
+            aria-selected={activeView === mode}
             type="button"
             className={`flex h-8 items-center gap-1.5 rounded-md px-4 text-sm capitalize transition-colors duration-150 ${
-              view === mode
+              activeView === mode
                 ? "bg-surface-raised font-semibold text-text-primary"
                 : "text-text-secondary hover:text-text-primary"
             }`}
-            onClick={() => setView(mode)}
+            onClick={() => setView({ query, mode })}
           >
             <span>{mode}</span>
             {mode === "broken" && brokenCount > 0 && (
@@ -107,10 +135,11 @@ export function LibraryPage() {
         ))}
       </div>
 
-      {view === "broken" && <BrokenPage />}
+      {activeView === "broken" && <BrokenPage />}
 
-      {view === "songs" && (
+      {activeView === "songs" && (
         <TrackListSection
+          key={query ?? "library"}
           tracks={tracks}
           context={{ type: "library", label: "All songs" }}
           externalQuery={query}
@@ -120,7 +149,7 @@ export function LibraryPage() {
         />
       )}
 
-      {view === "albums" && (
+      {activeView === "albums" && (
         <>
           {filteredAlbums.length === 0 ? (
             <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted border-line">
@@ -151,7 +180,7 @@ export function LibraryPage() {
         </>
       )}
 
-      {view === "artists" && (
+      {activeView === "artists" && (
         <>
           {filteredArtists.length === 0 ? (
             <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted border-line">

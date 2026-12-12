@@ -187,17 +187,23 @@ pub async fn sqlite_put_track_with_files(
     track: TrackDto,
     artwork: Option<ArtworkMigrationEntryDto>,
     audio: Option<AudioMigrationEntryDto>,
+    require_existing: Option<bool>,
+    reset_artwork: Option<bool>,
 ) -> Result<(), String> {
     let db_path = sqlite_db_path(&app)?;
     let art_dir = artwork_cache_dir(&app)?;
     engine
         .with_conn(db_path, move |conn| {
+            if require_existing == Some(true) && repository::get_track(conn, &track.id)?.is_none() {
+                return Err("This track is no longer in the library.".into());
+            }
             repository::put_track_with_files(
                 conn,
                 &art_dir,
                 &track,
                 artwork.as_ref(),
                 audio.as_ref(),
+                reset_artwork == Some(true),
             )
         })
         .await

@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import type { PlaybackContext, Track } from "../types";
 import { TrackRow } from "./TrackRow";
-import { TrackActionsProvider } from "../features/library/useTrackActions";
+import { TrackActionsContext, useTrackActions } from "../features/library/useTrackActions";
+import { useLibraryStore } from "../stores/libraryStore";
+import { usePlaybackStore } from "../stores/playbackStore";
+import { toast } from "../stores/toastStore";
 import { normalizeForSearch } from "../utils/misc";
 import { recordComponentRender } from "../utils/perf";
 import { Select, type SelectOption } from "./Select";
@@ -10,6 +14,11 @@ import { SearchIcon } from "./Icons";
 export type SortKey = "title" | "artist" | "album" | "addedAt" | "duration" | "recentlyPlayed";
 
 const CHUNK_SIZE = 100;
+const savedLists = new Map<string, { externalQuery?: string; query: string; sort: SortKey; limit: number; top: number }>();
+
+export function clearTrackListPosition(pathname: string) {
+  savedLists.delete(pathname);
+}
 
 const SORT_LABELS: Record<SortKey, string> = {
   title: "Title",
@@ -120,15 +129,57 @@ export function TrackListSection({
 }) {
   recordComponentRender("TrackListSection");
   const minimal = appearance === "minimal";
-  const [sortKey, setSortKey] = useState<SortKey>(defaultSort);
-  const [localQuery, setLocalQuery] = useState("");
+  const { pathname } = useLocation();
+  const previous = savedLists.get(pathname);
+  const saved = previous?.externalQuery === externalQuery ? previous : undefined;
+  const hasTracks = tracks.length > 0;
+  const [sortKey, setSortKey] = useState<SortKey>(saved?.sort ?? defaultSort);
+  const [localQuery, setLocalQuery] = useState(saved?.query ?? "");
   const query = externalQuery !== undefined ? externalQuery : localQuery;
-  const [displayLimit, setDisplayLimit] = useState(maxRowsWithoutVirtualization);
+  const [displayLimit, setDisplayLimit] = useState(saved?.limit ?? maxRowsWithoutVirtualization);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const anchor = useRef<string | null>(null);
+  const { buildMenuItems, dialogs, addSelectionToPlaylist, removeSelection } = useTrackActions();
+  const listInputs = useRef({ query, sortKey, maxRowsWithoutVirtualization });
 
-  useEffect(() => {
-    setDisplayLimit(maxRowsWithoutVirtualization);
+  useLayoutEffect(() => {
+    const previous = listInputs.current;
+    if (previous.query !== query || previous.sortKey !== sortKey || previous.maxRowsWithoutVirtualization !== maxRowsWithoutVirtualization) {
+      listInputs.current = { query, sortKey, maxRowsWithoutVirtualization };
+      setDisplayLimit(maxRowsWithoutVirtualization);
+      setSelected(new Set());
+      anchor.current = null;
+    }
   }, [query, sortKey, maxRowsWithoutVirtualization]);
+
+  useLayoutEffect(() => {
+    if (!hasTracks) {
+      savedLists.delete(pathname);
+      return;
+    }
+    const main = document.getElementById("main-content");
+    const state = savedLists.get(pathname);
+    if (!main) return;
+    main.scrollTop = state?.externalQuery === externalQuery ? state?.top ?? 0 : 0;
+    const onScroll = () => {
+      const list = savedLists.get(pathname);
+      if (list) list.top = main.scrollTop;
+    };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => main.removeEventListener("scroll", onScroll);
+  }, [pathname, externalQuery, hasTracks]);
+
+  useLayoutEffect(() => {
+    if (!hasTracks) return;
+    const current = savedLists.get(pathname);
+    savedLists.set(pathname, {
+      externalQuery, query: localQuery, sort: sortKey, limit: displayLimit,
+      top: current?.externalQuery === externalQuery && current?.query === localQuery && current.sort === sortKey
+        ? current.top : 0,
+    });
+  }, [pathname, externalQuery, localQuery, sortKey, displayLimit, hasTracks]);
 
   const prevFilterInputsRef = useRef<{ tracks: Track[]; query: string; sortKey: SortKey; result: Track[] } | null>(null);
   const filtered = useMemo(() => {
@@ -169,6 +220,28 @@ export function TrackListSection({
     return next;
   }, [filtered]);
 
+  const selectRow = useCallback((id: string, range: boolean | "anchor") => {
+    if (range === "anchor") {
+      anchor.current = id;
+      return;
+    }
+    setSelectionMode(true);
+    const start = range && anchor.current ? contextTrackIds.indexOf(anchor.current) : -1;
+    const end = contextTrackIds.indexOf(id);
+    if (end < 0) return;
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (start >= 0) {
+        for (const trackId of contextTrackIds.slice(Math.min(start, end), Math.max(start, end) + 1)) next.add(trackId);
+      } else if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    if (start < 0) anchor.current = id;
+  }, [contextTrackIds]);
+
+  const selectedIds = useMemo(() => selected.size ? contextTrackIds.filter((id) => selected.has(id)) : [], [contextTrackIds, selected]);
+
   useEffect(() => {
     if (displayLimit >= filtered.length) return;
     const target = sentinelRef.current;
@@ -187,12 +260,25 @@ export function TrackListSection({
     return () => observer.disconnect();
   }, [displayLimit, filtered.length]);
 
+  const selectAll = () => setSelected(new Set(contextTrackIds));
+  const setLiked = (liked: boolean) => {
+    void useLibraryStore.getState().setTracksLiked(selectedIds, liked).then(
+      () => toast("success", liked ? "Added to Liked Songs." : "Removed from Liked Songs."),
+      () => toast("error", "Could not save the selected tracks' liked state."),
+    );
+  };
+
   if (tracks.length === 0) {
     return <>{emptyState}</>;
   }
 
   return (
-    <div>
+    <div onKeyDown={(event) => {
+      if (!selectionMode || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "a" ||
+          (event.target instanceof HTMLElement && event.target.matches("input:not([type=checkbox]), textarea, [contenteditable]"))) return;
+      event.preventDefault();
+      selectAll();
+    }}>
       <div className={minimal ? "mb-3 flex flex-wrap items-center gap-x-5 gap-y-2" : "mb-3 flex flex-wrap items-center gap-2"}>
         {searchable && externalQuery === undefined && minimal && (
           <div className="flex h-8 min-w-48 flex-1 items-center gap-2.5">
@@ -236,19 +322,47 @@ export function TrackListSection({
           )}
         </div>
         {headerRight}
+        <button type="button" className="btn btn-secondary btn-sm" aria-pressed={selectionMode}
+          onClick={() => {
+            setSelectionMode(!selectionMode);
+            if (selectionMode) {
+              setSelected(new Set());
+              anchor.current = null;
+            }
+          }}>
+          {selectionMode ? "Done" : "Select"}
+        </button>
         {!minimal && (
           <span className="ml-auto text-xs text-text-muted tabular-nums">
             {filtered.length} song{filtered.length === 1 ? "" : "s"}
           </span>
         )}
       </div>
+      {selectionMode && (
+        <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Selected tracks">
+          <span className="text-sm text-text-secondary" role="status">{selectedIds.length} selected</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={selectAll}>Select all matching</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!selectedIds.length} onClick={() => addSelectionToPlaylist(selectedIds)}>Add to playlist</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!selectedIds.length} onClick={() => setLiked(true)}>Like</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!selectedIds.length} onClick={() => setLiked(false)}>Unlike</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!selectedIds.length} onClick={() => {
+            usePlaybackStore.getState().enqueueMany(selectedIds);
+            toast("success", "Added to queue.");
+          }}>Add to queue</button>
+          <button type="button" className="btn btn-secondary btn-sm text-danger" disabled={!selectedIds.length} onClick={() => removeSelection(selectedIds)}>Remove from library</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+            setSelected(new Set());
+            anchor.current = null;
+          }}>Clear selection</button>
+        </div>
+      )}
 
       {filtered.length === 0 ? (
         <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-text-muted border-line">
           No songs match “{query}”.
         </p>
       ) : (
-        <TrackActionsProvider>
+        <TrackActionsContext.Provider value={{ buildMenuItems }}>
           <div role="list" aria-label="Songs" className="space-y-0.5">
             {filtered.slice(0, displayLimit).map((track, index) => (
               <TrackRow
@@ -260,6 +374,9 @@ export function TrackListSection({
                 showAlbum={showAlbum}
                 showAdded={showAdded}
                 playlistId={playlistId}
+                selected={selected.has(track.id)}
+                selectionMode={selectionMode}
+                onSelectRow={selectRow}
               />
             ))}
             {displayLimit < filtered.length && (
@@ -275,8 +392,9 @@ export function TrackListSection({
               </div>
             )}
           </div>
-        </TrackActionsProvider>
+        </TrackActionsContext.Provider>
       )}
+      {dialogs}
     </div>
   );
 }

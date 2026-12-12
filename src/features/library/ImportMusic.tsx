@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { toast } from "../../stores/toastStore";
@@ -9,7 +9,7 @@ import {
   type ImportItem,
 } from "../../services/library/importService";
 import { fileSystemAccessSupported, isMobileWeb } from "../../services/file-access/FileAccessService";
-import { isTauriRuntime, pickDesktopAudioFiles, pickDesktopAudioFolder } from "../../services/platform/desktop";
+import { inspectDesktopAudioPaths, isTauriRuntime, pickDesktopAudioFiles, pickDesktopAudioFolder } from "../../services/platform/desktop";
 import { Modal } from "../../components/Modal";
 import { FolderIcon, ImportIcon } from "../../components/Icons";
 import type { ImportOutcome } from "../../types";
@@ -109,6 +109,10 @@ export function useImportFlow() {
   const [busy, setBusy] = useState(false);
 
   const run = async (items: ImportItem[]) => {
+    if (useLibraryStore.getState().importProgress) {
+      toast("info", "An import is already running.");
+      return;
+    }
     if (items.length === 0) {
       toast("info", "No audio files were selected.");
       return;
@@ -150,7 +154,7 @@ export function useImportFlow() {
  * elsewhere.
  */
 export function ImportMusicButtons({ variant = "buttons" }: { variant?: "buttons" | "compact" }) {
-  const { run, busy } = useImportFlow();
+  const { run, busy, outcome, dismissOutcome } = useImportFlow();
   const inputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const supportsPicker = !isMobileWeb() && fileSystemAccessSupported();
@@ -255,7 +259,161 @@ export function ImportMusicButtons({ variant = "buttons" }: { variant?: "buttons
         <FolderIcon size={variant === "compact" ? 17 : 18} />
         {variant === "compact" ? "Import a folder" : "Folder"}
       </button>
+      {outcome && <ImportOutcomeDialog outcome={outcome} onClose={dismissOutcome} />}
     </div>
+  );
+}
+
+async function appendDroppedHandle(handle: FileSystemHandle, files: ImportItem[], depth = 0) {
+  if (handle.kind === "file") {
+    files.push(handle as FileSystemFileHandle);
+  } else if (depth < 16) {
+    for await (const [, child] of (handle as FileSystemDirectoryHandle).entries()) {
+      await appendDroppedHandle(child, files, depth + 1);
+    }
+  }
+}
+
+export function ImportDrop() {
+  const { run, outcome, dismissOutcome } = useImportFlow();
+  const runRef = useRef(run);
+  runRef.current = (items) => {
+    if (useLibraryStore.getState().status !== "ready") {
+      toast("info", "Wait for the library to finish loading, then drop the files again.");
+      return Promise.resolve();
+    }
+    return run(items);
+  };
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    let collecting = false;
+    let disposed = false;
+    const collectAndImport = async (collect: (items: ImportItem[]) => Promise<number>) => {
+      if (collecting || useLibraryStore.getState().importProgress) {
+        toast("info", "An import is already running.");
+        return;
+      }
+      collecting = true;
+      const items: ImportItem[] = [];
+      try {
+        const skipped = await collect(items);
+        if (disposed) return;
+        if (skipped > 0) toast("error", `${skipped} dropped item(s) were unsupported or could not be opened.`);
+        if (items.length || skipped === 0) await runRef.current(items);
+      } catch {
+        if (!disposed) toast("error", "Dropped files could not be read.");
+      } finally {
+        collecting = false;
+      }
+    };
+
+    if (isTauriRuntime()) {
+      let unlisten: (() => void) | undefined;
+      void import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
+        getCurrentWebview().onDragDropEvent(({ payload }) => {
+          if (disposed) return;
+          setDragging(payload.type === "enter" || payload.type === "over");
+          if (payload.type === "drop") {
+            void collectAndImport(async (items) => {
+              let skipped = 0;
+              for (const path of payload.paths) {
+                try {
+                  const found = await inspectDesktopAudioPaths([path], true);
+                  items.push(...found);
+                  if (!found.length) skipped++;
+                } catch {
+                  skipped++;
+                }
+              }
+              return skipped;
+            });
+          }
+        }),
+      ).then((dispose) => {
+        if (disposed) dispose();
+        else unlisten = dispose;
+      }).catch(() => undefined);
+      return () => {
+        disposed = true;
+        unlisten?.();
+      };
+    }
+
+    if (isMobileWeb()) return;
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    let depth = 0;
+    const files = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
+    const reset = () => {
+      depth = 0;
+      setDragging(false);
+    };
+    window.addEventListener("dragenter", (event) => {
+      if (!files(event)) return;
+      event.preventDefault();
+      depth++;
+      setDragging(true);
+    }, options);
+    window.addEventListener("dragover", (event) => {
+      if (!files(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    }, options);
+    window.addEventListener("dragleave", () => {
+      if (depth > 0 && --depth === 0) reset();
+    }, options);
+    window.addEventListener("drop", (event) => {
+      const data = event.dataTransfer;
+      if (!data || !files(event)) return;
+      event.preventDefault();
+      reset();
+      const droppedFiles = Array.from(data.files);
+      const entries = Array.from(data.items ?? []).filter((item) => item.kind === "file");
+      const handles = entries.map((entry) => {
+        const item = entry as DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> };
+        return {
+          handle: item.getAsFileSystemHandle?.().catch(() => null),
+          file: item.getAsFile?.(),
+          isFolder: item.webkitGetAsEntry?.()?.isDirectory,
+        };
+      });
+      void collectAndImport(async (items) => {
+        if (!handles.length) {
+          items.push(...droppedFiles);
+          return 0;
+        }
+        let skipped = 0;
+        for (const [index, entry] of handles.entries()) {
+          try {
+            const handle = await entry.handle;
+            const file = entry.file ?? droppedFiles[index];
+            if (handle) await appendDroppedHandle(handle, items);
+            else if (file && !entry.isFolder) items.push(file);
+            else skipped++;
+          } catch {
+            skipped++;
+          }
+        }
+        return skipped;
+      });
+    }, options);
+    window.addEventListener("blur", reset, options);
+    return () => {
+      disposed = true;
+      listeners.abort();
+    };
+  }, []);
+
+  return (
+    <>
+      {dragging && (
+        <div className="pointer-events-none fixed inset-4 z-50 grid place-items-center rounded-xl border-2 border-dashed border-accent bg-surface/95">
+          <p role="status" className="text-sm font-medium text-text-primary">Drop audio files or folders to import</p>
+        </div>
+      )}
+      {outcome && <ImportOutcomeDialog outcome={outcome} onClose={dismissOutcome} />}
+    </>
   );
 }
 

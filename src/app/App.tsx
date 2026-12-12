@@ -1,6 +1,7 @@
 import { Component, useEffect, useRef, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { AppRoutes } from "./router";
+import { ImportDrop } from "../features/library/ImportMusic";
 import { IntroSplash } from "../components/IntroSplash";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useLibraryStore, flushPlaybackSessionNow, startPlaybackSessionCheckpointing } from "../stores/libraryStore";
@@ -122,6 +123,7 @@ export function App() {
       <BrowserRouter>
         <DesktopAppearanceRoot><AppRoutes /></DesktopAppearanceRoot>
       </BrowserRouter>
+      <ImportDrop />
       <IntroSplash />
     </>
   );

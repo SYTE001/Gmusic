@@ -720,6 +720,7 @@ pub fn put_track_with_files(
     track: &TrackDto,
     artwork: Option<&ArtworkMigrationEntryDto>,
     audio: Option<&AudioMigrationEntryDto>,
+    reset_artwork: bool,
 ) -> Result<(), String> {
     track.validate()?;
     if let Some(aud) = audio {
@@ -738,6 +739,12 @@ pub fn put_track_with_files(
         upsert_track_tx(&tx, track)?;
         if let Some(art) = artwork {
             store_artwork_in_cache_and_ref_tx(&tx, artwork_cache_dir, &track.id, &art.bytes)?;
+        } else if reset_artwork {
+            tx.execute(
+                "DELETE FROM artwork_refs WHERE track_id = ?1",
+                params![track.id],
+            )
+            .map_err(|e| e.to_string())?;
         }
         if let Some(aud) = audio {
             if !aud.bytes.is_empty() {
@@ -757,6 +764,10 @@ pub fn put_track_with_files(
         }
         tx.commit().map_err(|e| e.to_string())
     })();
+    if reset_artwork && result.is_ok() {
+        let _ = art_cache::invalidate_keys(artwork_cache_dir, &[format!("track::{}", track.id)]);
+        remove_unreferenced_persistent_artwork_blobs(conn, artwork_cache_dir);
+    }
     if let Some(previous) = previous_cache_record {
         if result.is_err() {
             cleanup_failed_artwork_write(conn, artwork_cache_dir, std::slice::from_ref(&previous));

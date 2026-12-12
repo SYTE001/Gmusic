@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { CommandPalette } from "../../components/CommandPalette";
 import { MiniPlayer } from "../../components/MiniPlayer";
 import { QueuePanel } from "../../components/QueuePanel";
@@ -112,6 +112,108 @@ describe("LibraryMetadataSection", () => {
     render(<LibraryMetadataSection />);
     expect(screen.getByRole("region", { name: "Library Metadata" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Library Metadata" })).toBeTruthy();
+  });
+
+  it("opens the existing metadata form from a track menu and saves the same track", async () => {
+    const track = makeTrack({ title: "Original Title" });
+    await repository.putTracks([track]);
+    useLibraryStore.setState({ tracks: [track], status: "ready" });
+    render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions for Original Title" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit metadata" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Edit metadata" }));
+    fireEvent.change(dialog.getByLabelText(/track title/i), { target: { value: "Edited Title" } });
+    fireEvent.change(dialog.getByLabelText("Album"), { target: { value: "Edited Album" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await repository.getTrack(track.id)).toMatchObject({ title: "Edited Title", album: "Edited Album", fileName: track.fileName });
+  });
+
+  it("selects a range with modifiers and confirms batch removal", async () => {
+    const tracks = Array.from({ length: 24 }, (_, index) => makeTrack({
+      id: `selection-${index}`, title: `Track ${index + 1}`,
+    }));
+    const currentTrackId = usePlaybackStore.getState().currentTrackId;
+    const removal = vi.spyOn(useLibraryStore.getState(), "removeTracks");
+    await repository.putTracks(tracks);
+    useLibraryStore.setState({ tracks, status: "ready" });
+    render(<MemoryRouter><LibraryPage /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("listitem", { name: /^Play Track 1 by/ }), { ctrlKey: true });
+    fireEvent.click(screen.getByRole("listitem", { name: /^Select Track 24 by/ }), { shiftKey: true });
+    const group = within(screen.getByRole("group", { name: "Selected tracks" }));
+    expect(group.getByRole("status").textContent).toBe("24 selected");
+    expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(24);
+    expect(usePlaybackStore.getState().currentTrackId).toBe(currentTrackId);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter songs" }), { target: { value: "Track 2" } });
+    expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(6);
+    fireEvent.click(group.getByRole("button", { name: "Select all matching" }));
+    expect(group.getByRole("status").textContent).toBe("6 selected");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Filter songs" }), { target: { value: "" } });
+    fireEvent.click(group.getByRole("button", { name: "Select all matching" }));
+    fireEvent.click(group.getByRole("button", { name: "Like" }));
+    await waitFor(async () => {
+      expect((await repository.listTracks()).every((track) => track.isLiked)).toBe(true);
+    }, { timeout: 5000 });
+    fireEvent.click(group.getByRole("button", { name: "Unlike" }));
+    await waitFor(async () => expect((await repository.listTracks()).every((track) => !track.isLiked)).toBe(true));
+    fireEvent.click(group.getByRole("button", { name: "Remove from library" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Remove from library?" }));
+    expect(dialog.getByText(/original audio file.*never deleted/i)).toBeTruthy();
+    try {
+      await act(async () => {
+        fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+        expect(removal).toHaveBeenCalledWith(tracks.map((track) => track.id));
+        await removal.mock.results[0].value;
+      });
+      expect(screen.getByText("Your library is empty")).toBeTruthy();
+      expect(await repository.listTracks()).toEqual([]);
+    } finally {
+      removal.mockRestore();
+    }
+  });
+
+  it("preserves manually assigned artwork through automatic writes and cleanup", async () => {
+    const track = makeTrack();
+    await repository.putTracks([track]);
+    const manual = new Blob(["manual image bytes"]);
+    await repository.putTrackWithFiles(track, { artwork: manual }, (current) => ({ ...current, customArtwork: true }), true);
+    expect(await repository.putArtwork(track.id, new Blob(["automatic image bytes"]))).toBe(false);
+    await repository.deleteArtwork(track.id);
+    expect(await (await repository.getArtwork(track.id))?.text()).toBe("manual image bytes");
+    expect((await repository.getTrack(track.id))?.customArtwork).toBe(true);
+    useLibraryStore.setState({ tracks: [(await repository.getTrack(track.id))!] });
+    await useLibraryStore.getState().resetTrackArtwork(track.id);
+    expect(await repository.getArtwork(track.id)).toBeUndefined();
+    expect((await repository.getTrack(track.id))?.customArtwork).toBe(false);
+  });
+
+  it("restores the Library scroll position after leaving and returning", () => {
+    useLibraryStore.setState({ tracks: [makeTrack()], status: "ready" });
+    render(
+      <MemoryRouter initialEntries={["/library"]}>
+        <Link to="/">Home</Link>
+        <Link to="/library">Library</Link>
+        <main id="main-content">
+          <Routes>
+            <Route path="/" element={<h1>Home</h1>} />
+            <Route path="/library" element={<LibraryPage />} />
+          </Routes>
+        </main>
+      </MemoryRouter>,
+    );
+    const main = screen.getByRole("main");
+    main.scrollTop = 480;
+    fireEvent.scroll(main);
+    fireEvent.click(screen.getByRole("link", { name: "Home" }));
+    main.scrollTop = 0;
+    fireEvent.scroll(main);
+    fireEvent.click(screen.getByRole("link", { name: "Library" }));
+    expect(main.scrollTop).toBe(480);
+    main.scrollTop = 0;
+    fireEvent.scroll(main);
   });
 
   it("repairs a Windows track in place only after Save", async () => {
