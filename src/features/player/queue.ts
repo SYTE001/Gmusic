@@ -51,6 +51,15 @@ export function shuffledQueue(contextTrackIds: string[], first: string | null, r
   return shuffledRest;
 }
 
+export function nextShuffleCycle(ids: string[], last: string | null, rng: () => number = Math.random): string[] {
+  const next = shuffleArray([...new Set(ids)], rng);
+  if (next.length > 1 && next[0] === last) {
+    const swap = 1 + Math.floor(rng() * (next.length - 1));
+    [next[0], next[swap]] = [next[swap], next[0]];
+  }
+  return next;
+}
+
 export function insertNext(queueTrackIds: string[], queueIndex: number, trackId: string): { queueTrackIds: string[]; queueIndex: number } {
   const copy = [...queueTrackIds];
   copy.splice(queueIndex + 1, 0, trackId);

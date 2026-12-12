@@ -34,6 +34,7 @@ class FakeEngine implements AudioEngine {
 
   setSource(url: string | null) {
     this.sourceGen += 1;
+    if (this.element) Object.defineProperty(this.element, "ended", { configurable: true, value: false });
     this.src = url;
     if (url !== null) this.#events.onDurationChange(this.duration);
   }
@@ -72,6 +73,7 @@ class FakeEngine implements AudioEngine {
     this.#events.onTimeUpdate(this.time);
   }
   finish() {
+    if (this.element) Object.defineProperty(this.element, "ended", { configurable: true, value: true });
     this.#events.onEnded();
   }
   fail(code: number) {
@@ -108,6 +110,7 @@ const tracks: Track[] = [];
 
 describe("playback store", () => {
   beforeEach(async () => {
+    resetPlaybackRuntime();
     await repository.clearAllData();
     tracks.length = 0;
     const a = makeTrack({ id: "a", title: "A" });
@@ -123,6 +126,7 @@ describe("playback store", () => {
     await repository.putTracks(tracks);
 
     bindPlaybackHelpers({
+      libraryTracks: () => tracks,
       getTrackForPlayback: async (id) => tracks.find((track) => track.id === id),
       currentTrack: () => undefined,
       notifyTrackStarted: async () => undefined,
@@ -212,6 +216,67 @@ describe("playback store", () => {
     expect(usePlaybackStore.getState().currentTrackId).toBe("a");
     expect(engine.time).toBe(0);
     expect(usePlaybackStore.getState().isPlaying).toBe(true);
+  });
+
+  it("reshuffles after the restored cycle, skips unavailable entries, and keeps the predecessor", async () => {
+    tracks[3].availability = "missing";
+    const state = usePlaybackStore.getState();
+    usePlaybackStore.setState({ shuffleEnabled: true, repeatMode: "all" });
+    state.restoreQueue({
+      queueTrackIds: ["a", "b", "c", "ghost"], queueIndex: 2,
+      contextTrackIds: ["a", "b", "c", "ghost"], currentTrackId: "c",
+      context: { type: "library", label: "Library" }, positionMs: 0,
+    });
+    await state.startTrack("c");
+    engine.finish();
+    const next = usePlaybackStore.getState();
+    expect(next.queueIndex).toBe(1);
+    expect(next.currentTrackId).not.toBe("c");
+    expect(next.queueTrackIds[0]).toBe("c");
+    expect(next.queueTrackIds.slice(1).sort()).toEqual(["a", "b", "c"]);
+    await waitForStore(() => usePlaybackStore.getState().status === "ready");
+  });
+
+  it("pauses at the end before repeat-one and uses an absolute deadline on wake", async () => {
+    const state = usePlaybackStore.getState();
+    usePlaybackStore.setState({ repeatMode: "one" });
+    state.playContext(["a", "b"], 0, { type: "library", label: "L" });
+    await waitForStore(() => usePlaybackStore.getState().status === "ready");
+    state.setSleepTimer("track");
+    engine.seekSec(120);
+    engine.finish();
+    expect(engine.time).toBe(120);
+    expect(engine.playing).toBe(false);
+    expect(usePlaybackStore.getState().sleepTimer).toBeNull();
+
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    try {
+      state.play();
+      state.setSleepTimer(15);
+      clock.mockReturnValue(901_001);
+      state.reconcileAfterWake();
+      expect(engine.playing).toBe(false);
+      expect(usePlaybackStore.getState().queueTrackIds).toEqual(["a", "b"]);
+      expect(usePlaybackStore.getState().sleepTimer).toBeNull();
+    } finally {
+      clock.mockRestore();
+      state.setSleepTimer(null);
+    }
+  });
+
+  it("consumes an ended source once when wake races the delayed ended event", async () => {
+    const state = usePlaybackStore.getState();
+    state.playContext(["a", "b", "c"], 0, { type: "library", label: "L" });
+    await waitForStore(() => usePlaybackStore.getState().status === "ready");
+    engine.element = document.createElement("audio");
+    engine.element.setAttribute("src", "blob:a");
+    Object.defineProperty(engine.element, "ended", { configurable: true, value: true });
+    state.reconcileAfterWake();
+    state.handleEngineEnded();
+    expect(usePlaybackStore.getState().currentTrackId).toBe("b");
+    engine.element = null;
+    await waitForStore(() => usePlaybackStore.getState().status === "ready");
+    expect(usePlaybackStore.getState().queueIndex).toBe(1);
   });
 
   it("calls play synchronously on consecutive playlist repeat-all handoffs", async () => {

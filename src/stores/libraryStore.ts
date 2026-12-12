@@ -240,6 +240,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       () => get().tracks,
     );
     bindPlaybackHelpers({
+      libraryTracks: () => get().tracks,
       getTrackForPlayback: async (id) => get().tracks.find((track) => track.id === id),
       currentTrack: () => {
         const playback = usePlaybackStore.getState();

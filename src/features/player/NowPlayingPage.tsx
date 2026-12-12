@@ -6,6 +6,7 @@ import { toast } from "../../stores/toastStore";
 import { recordComponentRender } from "../../utils/perf";
 import { Artwork, useArtworkUrl } from "../../components/Artwork";
 import { handleArtworkImageError } from "../../services/artwork/artworkCache";
+import { Modal } from "../../components/Modal";
 import { Menu, type MenuItemSpec } from "../../components/Menu";
 import { QueuePanel } from "../../components/QueuePanel";
 import { SeekBar } from "../../components/SeekBar";
@@ -17,6 +18,7 @@ import { useSoftAmbient } from "../../stores/desktopAppearanceStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import {
   ChevronDownIcon,
+  ClockIcon,
   ChevronUpIcon,
   CloseIcon,
   CopyIcon,
@@ -111,6 +113,7 @@ type SharedPlayerProps = {
   openLyrics: () => void;
   returnToNowPlaying: () => void;
   closeFullscreenPlayer: () => void;
+  buildOverflowMenuItems?: () => MenuItemSpec[];
 };
 
 /**
@@ -128,6 +131,7 @@ export function DesktopPlayer({
   openLyrics,
   returnToNowPlaying,
   closeFullscreenPlayer,
+  buildOverflowMenuItems,
 }: SharedPlayerProps) {
   return (
     <>
@@ -153,6 +157,7 @@ export function DesktopPlayer({
         >
           <LyricsIcon size={18} />
         </button>
+        {buildOverflowMenuItems && <Menu buttonLabel="Now Playing actions" items={buildOverflowMenuItems} />}
       </div>
 
       {/* Main content area */}
@@ -601,6 +606,12 @@ export function NowPlayingPage() {
   const shuffleEnabled = usePlaybackStore((state) => state.shuffleEnabled);
   const repeatMode = usePlaybackStore((state) => state.repeatMode);
   const trackActionsContext = useTrackActionsContext();
+  const [timerOpen, setTimerOpen] = useState(false);
+  const sleepTimer = usePlaybackStore((state) => state.sleepTimer);
+  const setSleepTimer = (value: number | "track" | null) => {
+    usePlaybackStore.getState().setSleepTimer(value);
+    setTimerOpen(false);
+  };
 
   const ambient = useSoftAmbient();
   const artworkTint = useSettingsStore((state) => state.prefs.artworkTint);
@@ -628,7 +639,7 @@ export function NowPlayingPage() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !timerOpen && !(event.target instanceof Element && event.target.closest('[role="menu"]'))) {
         event.stopPropagation();
         if (isMobile) {
           if (queueOpen) {
@@ -645,10 +656,16 @@ export function NowPlayingPage() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [closeFullscreenPlayer, isMobile, mode, queueOpen, returnToNowPlaying]);
+  }, [closeFullscreenPlayer, isMobile, mode, queueOpen, returnToNowPlaying, timerOpen]);
 
   const buildOverflowMenuItems = useCallback((): MenuItemSpec[] => {
     if (!track) return [];
+    const timerItem: MenuItemSpec = {
+      kind: "action",
+      label: "Sleep timer",
+      icon: <ClockIcon size={16} />,
+      onSelect: () => setTimerOpen(true),
+    };
     const shareItem: MenuItemSpec = {
       kind: "action",
       label: "Share",
@@ -656,9 +673,10 @@ export function NowPlayingPage() {
       onSelect: () => shareTrackInfo(track),
     };
     if (trackActionsContext) {
-      return [shareItem, { kind: "separator" }, ...trackActionsContext.buildMenuItems(track)];
+      return [timerItem, shareItem, { kind: "separator" }, ...trackActionsContext.buildMenuItems(track)];
     }
     return [
+      timerItem,
       shareItem,
       { kind: "separator" },
       {
@@ -750,7 +768,34 @@ export function NowPlayingPage() {
           openLyrics={openLyrics}
           returnToNowPlaying={returnToNowPlaying}
           closeFullscreenPlayer={closeFullscreenPlayer}
+          buildOverflowMenuItems={buildOverflowMenuItems}
         />
+      )}
+      {timerOpen && (
+        <Modal open title="Sleep timer" onClose={() => setTimerOpen(false)} width="max-w-sm">
+          {sleepTimer && (
+            <p className="mb-3 text-sm text-text-secondary">
+              {"deadline" in sleepTimer
+                ? `About ${Math.max(0, Math.ceil((sleepTimer.deadline - Date.now()) / 60_000))} minutes remaining`
+                : "Pauses at the end of this song"}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {[15, 30, 45, 60, 90].map((minutes) => (
+              <button key={minutes} type="button" className="btn btn-secondary" onClick={() => setSleepTimer(minutes)}>
+                {minutes} min
+              </button>
+            ))}
+            <button type="button" className="btn btn-secondary" onClick={() => setSleepTimer("track")}>
+              End of current song
+            </button>
+            {sleepTimer && (
+              <button type="button" className="btn btn-secondary" onClick={() => setSleepTimer(null)}>
+                Cancel timer
+              </button>
+            )}
+          </div>
+        </Modal>
       )}
     </div>
   );
