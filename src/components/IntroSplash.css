@@ -1,18 +1,11 @@
-/* Official video intro: pure black stage, centered composition, one opacity
-   fade-out on exit. No gradients, no decorative effects, no added text. */
-
 .intro-splash {
   position: fixed;
   inset: 0;
   z-index: var(--z-splash);
-  display: grid;
-  place-items: center;
-  background: #000;
+  background: #09090b;
   overflow: hidden;
-  user-select: none;
-  opacity: 1;
-  transition: opacity 220ms ease-out;
-  will-change: opacity;
+  pointer-events: auto;
+  transition: opacity 300ms ease-out;
 }
 
 .intro-splash--exiting {
@@ -20,17 +13,16 @@
   pointer-events: none;
 }
 
-.intro-splash__media {
-  pointer-events: none;
-}
-
-.intro-splash__media--video {
+.intro-splash svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
 }
 
-.intro-splash__media--static {
-  width: min(84vw, 720px);
-  height: auto;
+/* Use more of a narrow viewport while keeping the entire lockup inside it. */
+.intro-splash svg:last-child {
+  width: clamp(100%, 177.7778dvh, 148%);
+  left: 50%;
+  transform: translateX(-50%);
 }

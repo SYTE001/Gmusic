@@ -70,9 +70,9 @@
 
 /*
  * Motion scale (Phase 8B): three shared durations for UI feedback.
- * transform/opacity only; the intro splash (600ms) and the now-playing
- * background cross-fade (480ms) are named exceptions documented at their
- * call sites. Reduced motion is enforced globally below.
+ * transform/opacity only; the now-playing
+ * background cross-fade (480ms) is a named exception documented at its
+ * call site. Reduced motion is enforced globally below.
  */
 :root {
   --motion-fast: 150ms;

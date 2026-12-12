@@ -8,12 +8,22 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <style>
+      html { background: #09090b }
+      html[data-theme="light"][data-intro-seen] { background: #f5f5f7 }
+      html:not([data-intro-seen]) body:has(#root:empty) { background: #09090b }
+    </style>
     <title>Gmusic</title>
     <script>
       // Apply the persisted theme before first paint so the app never flashes
       // the wrong theme while IndexedDB loads (settingsStore owns the value;
       // this mirror only removes the startup gap).
       (function () {
+        try {
+          if (sessionStorage.getItem("gmusic:intro-splash-seen") === "1") {
+            document.documentElement.dataset.introSeen = "1";
+          }
+        } catch (e) { /* Session storage may be disabled. */ }
         try {
           var theme = localStorage.getItem("lm-theme");
           var resolved =
