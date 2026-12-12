@@ -1,7 +1,7 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { AppRoutes } from "./router";
-import { IntroSplash, INTRO_SPLASH_STORAGE_KEY } from "../components/IntroSplash";
+import { IntroSplash } from "../components/IntroSplash";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useLibraryStore, flushPlaybackSessionNow, startPlaybackSessionCheckpointing } from "../stores/libraryStore";
 import { usePlaybackStore } from "../stores/playbackStore";
@@ -46,13 +46,6 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, { error
 
 export function App() {
   const startedRef = useRef(false);
-  const [showSplash, setShowSplash] = useState(() => {
-    try {
-      return window.sessionStorage.getItem(INTRO_SPLASH_STORAGE_KEY) !== "1";
-    } catch {
-      return true;
-    }
-  });
 
   useEffect(() => {
     if (startedRef.current) return; // one-time async init only; listeners live in their own effect
@@ -129,7 +122,7 @@ export function App() {
       <BrowserRouter>
         <DesktopAppearanceRoot><AppRoutes /></DesktopAppearanceRoot>
       </BrowserRouter>
-      {showSplash && <IntroSplash onComplete={() => setShowSplash(false)} />}
+      <IntroSplash />
     </>
   );
 }

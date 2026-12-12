@@ -1,215 +1,92 @@
+import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  INTRO_EXIT_MS,
-  INTRO_REDUCED_MOTION_HOLD_MS,
-  INTRO_SPLASH_STORAGE_KEY,
-  INTRO_STATIC_HOLD_MS,
-  INTRO_STATIC_URL,
-  INTRO_VIDEO_URL,
-  INTRO_WATCHDOG_MS,
-  IntroSplash,
-} from "./IntroSplash";
+import { useLibraryStore } from "../stores/libraryStore";
+import { INTRO_EXIT_MS, INTRO_SPLASH_STORAGE_KEY, INTRO_WATCHDOG_MS, IntroSplash } from "./IntroSplash";
 
-function mockMatchMedia(reduceMotion: boolean) {
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    configurable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: query === "(prefers-reduced-motion: reduce)" ? reduceMotion : false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
-}
+const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const splash = () => screen.getByTestId("intro-splash");
 
-/** jsdom has no media backend; the component must tolerate play() behaviour. */
-function stubPlay(impl?: () => Promise<void>) {
-  return vi.spyOn(window.HTMLMediaElement.prototype, "play").mockImplementation(
-    impl ?? (() => Promise.resolve()),
-  );
-}
-
-describe("IntroSplash (official video intro)", () => {
+describe("vector startup intro", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    window.sessionStorage.clear();
-    delete document.documentElement.dataset.motion;
-    mockMatchMedia(false);
-    stubPlay();
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    useLibraryStore.setState({ status: "ready" });
   });
 
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    window.sessionStorage.clear();
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+    delete document.documentElement.dataset.introSeen;
     delete document.documentElement.dataset.motion;
+    useLibraryStore.setState({ status: "loading" });
   });
 
-  it("renders the muted inline video on a fresh session and marks the session as seen", () => {
-    const onComplete = vi.fn();
-    render(<IntroSplash onComplete={onComplete} />);
-
-    const splash = screen.getByTestId("intro-splash");
-    expect(splash.getAttribute("data-phase")).toBe("video");
-    expect(splash.getAttribute("aria-hidden")).toBe("true");
-
-    const video = splash.querySelector("video");
-    expect(video).not.toBeNull();
-    expect(video?.getAttribute("src")).toBe(INTRO_VIDEO_URL);
-    // React 19 applies `muted` as a property, not an attribute.
-    expect((video as HTMLVideoElement).muted).toBe(true);
-    expect(video?.hasAttribute("playsinline")).toBe(true);
-    expect(video?.getAttribute("preload")).toBe("auto");
-    // Decorative: no visible playback controls, no focusable elements inside.
-    expect(video?.hasAttribute("controls")).toBe(false);
-    expect(splash.querySelector("button")).toBeNull();
-
-    expect(window.sessionStorage.getItem(INTRO_SPLASH_STORAGE_KEY)).toBe("1");
-    expect(onComplete).not.toHaveBeenCalled();
-  });
-
-  it("does not render at all when the intro was already shown this session", () => {
-    window.sessionStorage.setItem(INTRO_SPLASH_STORAGE_KEY, "1");
-    const onComplete = vi.fn();
-    render(<IntroSplash onComplete={onComplete} />);
-
-    expect(screen.queryByTestId("intro-splash")).toBeNull();
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it("forceShow overrides the session flag", () => {
-    window.sessionStorage.setItem(INTRO_SPLASH_STORAGE_KEY, "1");
-    render(<IntroSplash forceShow />);
-    expect(screen.getByTestId("intro-splash")).toBeTruthy();
-  });
-
-  it("fades out and completes when the video ends", () => {
-    const onComplete = vi.fn();
-    render(<IntroSplash onComplete={onComplete} />);
-    const splash = screen.getByTestId("intro-splash");
-    const video = splash.querySelector("video") as HTMLVideoElement;
-
-    act(() => {
-      fireEvent.ended(video);
-    });
-    expect(splash.getAttribute("data-phase")).toBe("exiting");
-    expect(splash.classList.contains("intro-splash--exiting")).toBe(true);
-    expect(onComplete).not.toHaveBeenCalled();
-
-    act(() => {
-      vi.advanceTimersByTime(INTRO_EXIT_MS);
-    });
-    expect(onComplete).toHaveBeenCalledTimes(1);
+  it("plays one composition in StrictMode, holds the lockup and fades it intact", () => {
+    render(<StrictMode><IntroSplash /></StrictMode>);
+    expect(splash().querySelector("video,img")).toBeNull();
+    expect(splash().querySelectorAll("mask")).toHaveLength(1);
+    expect(sessionStorage.getItem(INTRO_SPLASH_STORAGE_KEY)).toBe("1");
+    advance(1000);
+    expect(splash().querySelector("polyline")?.getAttribute("points")?.split(" ")).toHaveLength(37);
+    advance(3100);
+    const final = splash().innerHTML;
+    expect(final).toContain("translate(-396 0) scale(1.5) translate(-96 -83)");
+    expect(splash().className).toBe("intro-splash");
+    advance(900);
+    expect(splash().className).toContain("exiting");
+    expect(splash().innerHTML).toBe(final);
+    advance(INTRO_EXIT_MS);
     expect(screen.queryByTestId("intro-splash")).toBeNull();
   });
 
-  it("falls back to the static branded image when the video fails to load", () => {
-    const onComplete = vi.fn();
-    render(<IntroSplash onComplete={onComplete} />);
-    const splash = screen.getByTestId("intro-splash");
-    const video = splash.querySelector("video") as HTMLVideoElement;
-
-    act(() => {
-      fireEvent.error(video);
-    });
-    expect(splash.getAttribute("data-phase")).toBe("static");
-    const img = splash.querySelector("img");
-    expect(img).not.toBeNull();
-    expect(img?.getAttribute("src")).toBe(INTRO_STATIC_URL);
-
-    act(() => {
-      vi.advanceTimersByTime(INTRO_STATIC_HOLD_MS - 1);
-    });
-    expect(onComplete).not.toHaveBeenCalled();
-    // Vitest 4 fake timers: timers scheduled during a tick fire on a
-    // subsequent tick, so the hold and exit timers are advanced in steps.
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(screen.getByTestId("intro-splash").getAttribute("data-phase")).toBe("exiting");
-    act(() => {
-      vi.advanceTimersByTime(INTRO_EXIT_MS);
-    });
-    expect(onComplete).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("intro-splash")).toBeNull();
-  });
-
-  it("falls back to the static branded image when autoplay is rejected", async () => {
-    stubPlay(() => Promise.reject(new DOMException("NotAllowedError", "NotAllowedError")));
-    const onComplete = vi.fn();
-    render(<IntroSplash onComplete={onComplete} />);
-
-    const splash = screen.getByTestId("intro-splash");
-    // The rejection handler runs on a microtask; flush it inside act.
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(splash.getAttribute("data-phase")).toBe("static");
-    expect(splash.querySelector("img")).not.toBeNull();
-  });
-
-  it("shows the static brand without the video under prefers-reduced-motion", () => {
-    mockMatchMedia(true);
-    const onComplete = vi.fn();
-    render(<IntroSplash onComplete={onComplete} />);
-
-    const splash = screen.getByTestId("intro-splash");
-    expect(splash.getAttribute("data-phase")).toBe("static");
-    expect(splash.querySelector("video")).toBeNull();
-    expect(splash.querySelector("img")).not.toBeNull();
-
-    act(() => {
-      vi.advanceTimersByTime(INTRO_REDUCED_MOTION_HOLD_MS);
-    });
-    expect(splash.getAttribute("data-phase")).toBe("exiting");
-
-    act(() => {
-      vi.advanceTimersByTime(INTRO_EXIT_MS);
-    });
-    expect(onComplete).toHaveBeenCalledTimes(1);
-  });
-
-  it("honours the manual reduced-motion override (data-motion=on)", () => {
-    document.documentElement.dataset.motion = "on";
+  it("waits for library readiness after the static reduced-motion hold", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    useLibraryStore.setState({ status: "loading" });
     render(<IntroSplash />);
-    expect(screen.getByTestId("intro-splash").getAttribute("data-phase")).toBe("static");
+    expect(splash().querySelector("ellipse")?.getAttribute("cy")).toBe("39.5");
+    advance(450);
+    expect(splash().className).toBe("intro-splash");
+    act(() => useLibraryStore.setState({ status: "ready" }));
+    expect(splash().className).toContain("exiting");
   });
 
-  it("Escape skips the intro", () => {
-    const onComplete = vi.fn();
-    render(<IntroSplash onComplete={onComplete} />);
-    const splash = screen.getByTestId("intro-splash");
-
-    act(() => {
-      fireEvent.keyDown(window, { key: "Escape" });
-    });
-    expect(splash.getAttribute("data-phase")).toBe("exiting");
-
-    act(() => {
-      vi.advanceTimersByTime(INTRO_EXIT_MS);
-    });
-    expect(onComplete).toHaveBeenCalledTimes(1);
+  it("skips a previously seen browser session", () => {
+    sessionStorage.setItem(INTRO_SPLASH_STORAGE_KEY, "1");
+    render(<IntroSplash />);
+    expect(screen.queryByTestId("intro-splash")).toBeNull();
   });
 
-  it("the watchdog exits even when the video never ends, so startup cannot stay blocked", () => {
-    const onComplete = vi.fn();
-    render(<IntroSplash onComplete={onComplete} />);
+  it("honors manual reduced motion, Escape and remounts without storage", () => {
+    document.documentElement.dataset.motion = "on";
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw Error("denied"); });
+    const view = render(<IntroSplash />);
+    expect(splash().innerHTML).toContain("scale(1.5)");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(splash().className).toContain("exiting");
+    view.unmount();
+    render(<IntroSplash />);
+    expect(screen.queryByTestId("intro-splash")).toBeNull();
+  });
 
-    act(() => {
-      vi.advanceTimersByTime(INTRO_WATCHDOG_MS);
-    });
-    expect(screen.getByTestId("intro-splash").getAttribute("data-phase")).toBe("exiting");
+  it("leaves the app accessible when animation setup fails", () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("requestAnimationFrame", () => { throw Error("unavailable"); });
+    render(<IntroSplash />);
+    advance(0);
+    expect(warning).toHaveBeenCalled();
+    advance(INTRO_EXIT_MS);
+    expect(screen.queryByTestId("intro-splash")).toBeNull();
+  });
 
-    act(() => {
-      vi.advanceTimersByTime(INTRO_EXIT_MS);
-    });
-    expect(onComplete).toHaveBeenCalledTimes(1);
+  it("times out even if no animation frame arrives", () => {
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    render(<IntroSplash />);
+    advance(INTRO_WATCHDOG_MS);
+    advance(INTRO_EXIT_MS);
+    expect(screen.queryByTestId("intro-splash")).toBeNull();
   });
 });

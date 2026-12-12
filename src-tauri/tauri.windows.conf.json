@@ -4,6 +4,7 @@
     "windows": [
       {
         "title": "Gmusic",
+        "backgroundColor": "#09090b",
         "width": 1280,
         "height": 800,
         "minWidth": 360,
