@@ -179,6 +179,7 @@ function insertUrlCache(trackId: string, url: string): void {
 }
 
 export function setCachedArtworkForTrack(trackId: string, url: string): void {
+  inFlightLoads.delete(trackId);
   if (!trackId || !url) return;
   insertUrlCache(trackId, url);
   notifyArtworkLoaded(trackId, url);
@@ -314,6 +315,36 @@ async function validateArtworkBlobWithReason(blob: Blob): Promise<{
  */
 export async function validateArtworkBlob(blob: Blob): Promise<boolean> {
   return (await validateArtworkBlobWithReason(blob)).valid;
+}
+
+/** Normalize user-selected covers before storing them in the same cache as other artwork. */
+export async function prepareManualArtwork(file: File): Promise<Blob> {
+  const badImage = "Choose a valid JPEG, PNG or WebP image up to 5 MB.";
+  if (file.size > MAX_ARTWORK_BLOB_BYTES) throw new Error(badImage);
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const startsWith = (...prefix: number[]) => prefix.every((byte, index) => bytes[index] === byte);
+  const mime = startsWith(0xff, 0xd8, 0xff) ? "image/jpeg"
+    : startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) ? "image/png"
+    : startsWith(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...bytes.slice(8)) === "WEBP" ? "image/webp"
+    : "";
+  if (!mime || (file.type && file.type !== mime)) throw new Error(badImage);
+
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error(badImage); });
+  try {
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not prepare the cover image.");
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+      (blob) => blob ? resolve(blob) : reject(new Error("Could not prepare the cover image.")),
+      "image/png",
+    ));
+  } finally {
+    bitmap.close();
+  }
 }
 
 async function probeImageElement(url: string, timeoutMs = IMAGE_PROBE_TIMEOUT_MS): Promise<boolean> {
@@ -867,7 +898,9 @@ export async function inspectTrackArtworkHealth(
     const remoteCheck = await validateRemoteArtworkUrl(rawMemUrl, options?.sessionProbeCache);
     if (remoteCheck.status === "valid-blob") {
       try {
-        await repository.putArtwork(track.id, remoteCheck.blob);
+        if (await repository.putArtwork(track.id, remoteCheck.blob) === false) {
+          return { trackId: track.id, state: "MISSING" };
+        }
       } catch {
         // Best-effort persistence
       }
@@ -906,7 +939,7 @@ async function applyVerifiedBlobToTracks(
   for (const track of tracks) {
     let persisted = false;
     try {
-      await repository.putArtwork(track.id, blob);
+      if (await repository.putArtwork(track.id, blob) === false) continue;
       persisted = true;
       durableCount++;
     } catch {
@@ -1048,7 +1081,7 @@ async function executeArtworkRecovery(tracks: Track[]): Promise<ArtworkHealthSum
       const track = tracks[idx];
       if (!track) continue;
 
-      const report = await inspectTrackArtworkHealth(track, { sessionProbeCache }).catch(
+      const report: ArtworkHealthReport = track.customArtwork ? { trackId: track.id, state: "VALID" } : await inspectTrackArtworkHealth(track, { sessionProbeCache }).catch(
         (): ArtworkHealthReport => ({ trackId: track.id, state: "MISSING" }),
       );
       reports[idx] = { track, report };

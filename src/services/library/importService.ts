@@ -394,7 +394,7 @@ export function evaluateMetadataImprovement(
   }
 
   // Artwork:
-  if (tags.artwork && tags.artwork instanceof Blob && tags.artwork.size > 0) {
+  if (!existing.customArtwork && tags.artwork && tags.artwork instanceof Blob && tags.artwork.size > 0) {
     improvedArtwork = tags.artwork;
   }
 
@@ -612,10 +612,12 @@ export async function importAudioItems(items: ImportItem[], options: ImportOptio
               ...proposedTrack,
               description: current.description,
               metadataEdited: current.metadataEdited,
+              customArtwork: current.customArtwork,
               updatedAt: current.updatedAt,
               ...(hasTrackMetadataEdits(current) ? {
                 title: current.title,
                 artist: current.artist,
+                album: current.metadataEdited === true ? current.album : proposedTrack.album,
                 metadataFromFilename: current.metadataFromFilename,
               } : {}),
             }));

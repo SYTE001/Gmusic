@@ -182,6 +182,7 @@ pub fn read_slice_from_file(path: &Path, offset: u64, length: usize) -> Result<V
 fn inspect_audio_paths(
     app: AppHandle,
     paths: Vec<String>,
+    include_folders: Option<bool>,
 ) -> Result<Vec<DesktopAudioFileInfo>, String> {
     let scope = app.asset_protocol_scope();
     let mut collected = Vec::new();
@@ -190,7 +191,11 @@ fn inspect_audio_paths(
         if !candidate.exists() {
             continue;
         }
-        if let Some(info) = build_audio_info(candidate)? {
+        if include_folders == Some(true)
+            && fs::symlink_metadata(candidate).is_ok_and(|metadata| metadata.is_dir())
+        {
+            collected.extend(scan_audio_folder(app.clone(), raw_path)?);
+        } else if let Some(info) = build_audio_info(candidate)? {
             scope
                 .allow_file(Path::new(&info.path))
                 .map_err(|err| format!("Failed to authorize asset scope: {err}"))?;

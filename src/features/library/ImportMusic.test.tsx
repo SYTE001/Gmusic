@@ -1,7 +1,53 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
-import { ImportOutcomeDialog } from "./ImportMusic";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { ImportDrop, ImportOutcomeDialog } from "./ImportMusic";
+import { useLibraryStore } from "../../stores/libraryStore";
 import type { ImportOutcome } from "../../types";
+
+it("shows the web drop indicator only during file dragging and forwards files to import", async () => {
+  const { importItems: original, status } = useLibraryStore.getState();
+  const importItems = vi.fn<typeof original>().mockReturnValue(new Promise(() => undefined));
+  useLibraryStore.setState({ importItems, status: "ready" });
+  try {
+    render(<ImportDrop />);
+    const file = new File(["audio"], "test.wav", { type: "audio/wav" });
+    const dataTransfer = { types: ["Files"], files: [file] };
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.dragEnter(window, { dataTransfer });
+    expect(screen.getByRole("status").textContent).toBe("Drop audio files or folders to import");
+    await act(async () => { fireEvent.drop(window, { dataTransfer }); });
+    expect(screen.queryByRole("status")).toBeNull();
+    await waitFor(() => expect(importItems).toHaveBeenCalledWith([file]));
+  } finally {
+    useLibraryStore.setState({ importItems: original, status });
+  }
+});
+
+it("traverses a dropped folder and retains valid entries when a sibling cannot be read", async () => {
+  const original = useLibraryStore.getState();
+  const importItems = vi.fn<typeof original.importItems>().mockReturnValue(new Promise(() => undefined));
+  useLibraryStore.setState({ importItems, status: "ready" });
+  const fileHandle = { kind: "file", name: "track.wav" };
+  const folder = {
+    kind: "directory",
+    async *entries() { yield ["track.wav", fileHandle]; },
+  };
+  try {
+    render(<ImportDrop />);
+    await act(async () => {
+      fireEvent.drop(window, { dataTransfer: {
+        types: ["Files"], files: [], items: [
+          { kind: "file", getAsFileSystemHandle: () => Promise.resolve(folder) },
+          { kind: "file", getAsFileSystemHandle: () => Promise.reject(new Error("denied")) },
+        ],
+      } });
+    });
+    expect(importItems).toHaveBeenCalledOnce();
+    expect(importItems).toHaveBeenCalledWith([fileHandle]);
+  } finally {
+    useLibraryStore.setState({ importItems: original.importItems, status: original.status });
+  }
+});
 
 describe("ImportOutcomeDialog UI component", () => {
   it("renders null when nothing skipped, failed, updated, or needs review", () => {

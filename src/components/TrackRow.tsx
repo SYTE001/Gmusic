@@ -49,6 +49,9 @@ type TrackRowProps = {
   playlistId?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
+  selected?: boolean;
+  selectionMode?: boolean;
+  onSelectRow?: (id: string, range: boolean | "anchor") => void;
 };
 
 function areTrackRowPropsEqual(prev: TrackRowProps, next: TrackRowProps): boolean {
@@ -59,6 +62,9 @@ function areTrackRowPropsEqual(prev: TrackRowProps, next: TrackRowProps): boolea
     prev.playlistId !== next.playlistId ||
     prev.leading !== next.leading ||
     prev.trailing !== next.trailing ||
+    prev.selected !== next.selected ||
+    prev.selectionMode !== next.selectionMode ||
+    prev.onSelectRow !== next.onSelectRow ||
     prev.contextTrackIds !== next.contextTrackIds ||
     prev.context?.type !== next.context?.type ||
     prev.context?.label !== next.context?.label
@@ -93,6 +99,9 @@ export const TrackRow = memo(function TrackRow({
   playlistId,
   leading,
   trailing,
+  selected,
+  selectionMode,
+  onSelectRow,
 }: TrackRowProps) {
   recordComponentRender("TrackRow");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -121,9 +130,16 @@ export const TrackRow = memo(function TrackRow({
     <div
       role="listitem"
       className={`group relative flex h-14 cursor-pointer items-center gap-3 rounded-lg px-3 transition-colors hover:bg-surface-hover ${
-        menuOpen ? "bg-surface-hover" : isCurrent ? "bg-surface-raised" : ""
+        selected ? "bg-surface-hover ring-1 ring-inset ring-accent" : menuOpen ? "bg-surface-hover" : isCurrent ? "bg-surface-raised" : ""
       }`}
-      onClick={play}
+      onClick={(event) => {
+        if (onSelectRow && (selectionMode || event.ctrlKey || event.metaKey || event.shiftKey)) {
+          onSelectRow(track.id, event.shiftKey);
+        } else {
+          onSelectRow?.(track.id, "anchor");
+          play();
+        }
+      }}
       onKeyDown={(event) => {
         // Enter and Space both activate the row. Space is prevented so the
         // page doesn't scroll and the global shortcut layer (which skips
@@ -133,15 +149,35 @@ export const TrackRow = memo(function TrackRow({
           event.target === event.currentTarget
         ) {
           event.preventDefault();
-          play();
+          if (onSelectRow && (selectionMode || event.ctrlKey || event.metaKey || event.shiftKey)) {
+            onSelectRow(track.id, event.shiftKey);
+          } else {
+            onSelectRow?.(track.id, "anchor");
+            play();
+          }
         }
       }}
       tabIndex={0}
-      aria-label={`Play ${track.title} by ${track.artist || "unknown artist"}`}
+      aria-label={selectionMode || selected
+        ? `${selected ? "Selected" : "Select"} ${track.title} by ${track.artist || "unknown artist"}`
+        : `Play ${track.title} by ${track.artist || "unknown artist"}`}
     >
       {/* Left Column: Leading, Index/Play, Artwork, Title & Artist (Identity - flex-1 min-w-0) */}
       <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
         {leading}
+        {selectionMode && (
+          <input
+            type="checkbox"
+            checked={Boolean(selected)}
+            aria-label={`Select ${track.title}`}
+            className="size-5 shrink-0 accent-accent"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelectRow?.(track.id, event.shiftKey);
+            }}
+            onChange={() => undefined}
+          />
+        )}
         <div className="relative hidden w-7 shrink-0 items-center justify-center sm:flex" aria-hidden>
           {isCurrent ? (
             <EqBars playing={isPlaying} className="transition-opacity group-hover:opacity-0" />

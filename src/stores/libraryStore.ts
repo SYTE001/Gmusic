@@ -15,6 +15,7 @@ import {
   loadArtworkUrl,
   setCachedArtworkForTrack,
   upgradeArtworkToPersisted,
+  prepareManualArtwork,
 } from "../services/artwork/artworkCache";
 import {
   getAlbumArtworkCacheKey,
@@ -23,6 +24,7 @@ import {
   resolveArtworkForAlbumBatch,
 } from "../services/artwork/artworkService";
 import { invalidateDesktopArtworkCache } from "../services/platform/artwork";
+import { isTauriRuntime } from "../services/platform/desktop";
 import { importAudioItems, type ImportItem, type ImportProgress } from "../services/library/importService";
 import {
   clearPlaybackSession,
@@ -33,7 +35,6 @@ import {
 import { createId, debounce } from "../utils/misc";
 import { hasTrackMetadataEdits, isCorruptedOrSuspiciousMetadata } from "../services/metadata/types";
 import { inferFilenameMetadata } from "../services/metadata/filename";
-import { isTauriRuntime } from "../services/platform/desktop";
 import { bindPlaybackHelpers, refreshPreparedTrack, resetPlaybackRuntime, usePlaybackStore } from "./playbackStore";
 import { useSettingsStore } from "./settingsStore";
 import { toast } from "./toastStore";
@@ -68,6 +69,9 @@ type LibraryState = {
   removeTracks: (ids: string[]) => Promise<void>;
   toggleLike: (trackId: string) => Promise<void>;
   setLiked: (trackId: string, liked: boolean) => Promise<void>;
+  setTracksLiked: (trackIds: string[], liked: boolean) => Promise<void>;
+  replaceTrackArtwork: (trackId: string, artwork: File) => Promise<void>;
+  resetTrackArtwork: (trackId: string) => Promise<void>;
 
   createPlaylist: (name: string) => Promise<Playlist>;
   renamePlaylist: (playlistId: string, name: string) => Promise<void>;
@@ -92,7 +96,7 @@ type LibraryState = {
   keepLocalCopyFromCloud: (trackId: string) => Promise<void>;
   updateTrackMetadata: (
     trackId: string,
-    metadata: { title: string; artist?: string; description: string },
+    metadata: { title: string; artist?: string; album?: string; description: string },
   ) => Promise<{ syncStatus: "synced" | "queued" | "local"; error?: string }>;
 };
 
@@ -203,6 +207,7 @@ function enqueueStatsWrite(trackId: string, lastPlayedAt: number, playCount: num
 
 function cacheImportedArtwork(trackId: string, url: string): void {
   void repository.getArtwork(trackId).catch(() => undefined).then((stored) => {
+    if (useLibraryStore.getState().tracks.find((track) => track.id === trackId)?.customArtwork) return;
     if (stored || getArtworkUrl(trackId)?.startsWith("blob:")) {
       void loadArtworkUrl(trackId);
       return;
@@ -424,7 +429,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
             evictArtworkUrlCache(updatedTrack.id);
             void loadArtworkUrl(updatedTrack);
           }
-          void resolveArtworkForAlbumBatch(outcome.updatedTracks, {
+          void resolveArtworkForAlbumBatch(outcome.updatedTracks.filter((track) => !track.customArtwork), {
             onTrackArtworkResolved: cacheImportedArtwork,
           });
         }
@@ -445,28 +450,26 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const idSet = new Set(ids);
     const tracks = get().tracks.filter((track) => idSet.has(track.id));
 
+    await repository.deleteTracks(ids);
+
     // Cloud cleanup happens after the local removal is committed. A failure
     // here is reported but never blocks the user's local action, and local
     // data is already safe.
     const cloudBacked = tracks.filter((track) => track.objectKey);
     if (cloudBacked.length > 0) {
-      void currentAuthState().then((auth) => {
+      void currentAuthState().then(async (auth) => {
         if (auth.status !== "authenticated") return;
-        void Promise.allSettled(cloudBacked.map((track) => removeTrackFromCloud(track))).then((results) => {
-          const failed = results.filter((result) => result.status === "rejected").length;
-          if (failed > 0) {
-            toast(
-              "error",
-              `${failed} cloud cop${failed === 1 ? "y" : "ies"} could not be removed yet — it will be finished automatically on the next sync.`,
-            );
-          }
-          for (const track of cloudBacked) invalidatePlayUrl(track.objectKey as string);
-        });
-      });
+        let failed = 0;
+        for (let start = 0; start < cloudBacked.length; start += 4) {
+          const results = await Promise.allSettled(cloudBacked.slice(start, start + 4).map(removeTrackFromCloud));
+          failed += results.filter((result) => result.status === "rejected").length;
+        }
+        if (failed > 0) toast("error", `${failed} cloud copies could not be removed after deleting tracks locally.`);
+        for (const track of cloudBacked) invalidatePlayUrl(track.objectKey as string);
+      }).catch(() => toast("error", "Could not check cloud access after removing tracks locally."));
     }
 
     const remainingTracks = get().tracks.filter((track) => !idSet.has(track.id));
-    await repository.deleteTracks(ids);
     for (const removed of tracks) {
       const albumKey = getAlbumArtworkCacheKey(removed);
       const hasAlbumSibling =
@@ -515,6 +518,33 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     await get().setLiked(trackId, !track.isLiked);
   },
 
+  replaceTrackArtwork: async (trackId, artwork) => {
+    const cover = await prepareManualArtwork(artwork);
+    const track = get().tracks.find((item) => item.id === trackId);
+    if (!track) throw new Error("This track is no longer in the library.");
+    await repository.putTrackWithFiles(track, { artwork: cover }, (current) => ({ ...current, customArtwork: true }), true);
+    set((state) => ({
+      tracks: state.tracks.map((item) => item.id === trackId ? { ...item, customArtwork: true } : item),
+    }));
+    if (get().tracks.some((item) => item.id === trackId)) {
+      setCachedArtworkForTrack(trackId, URL.createObjectURL(cover));
+    }
+  },
+
+  resetTrackArtwork: async (trackId) => {
+    const track = get().tracks.find((item) => item.id === trackId);
+    if (!track?.customArtwork) return;
+    const updated = await repository.putTrackWithFiles(track, { artwork: null }, (current) => ({
+      ...current, customArtwork: false,
+    }), true);
+    set((state) => ({
+      tracks: state.tracks.map((item) => item.id === trackId ? { ...item, customArtwork: false } : item),
+    }));
+    invalidateArtworkCacheForTrack(track, { includeAlbum: false, markUrlFailed: false });
+    evictArtworkUrlCache(trackId);
+    if (get().tracks.some((item) => item.id === trackId)) void loadArtworkUrl(updated);
+  },
+
   setLiked: async (trackId, liked) => {
     set({ tracks: get().tracks.map((track) => (track.id === trackId ? { ...track, isLiked: liked } : track)) });
     try {
@@ -524,6 +554,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       set({ tracks: get().tracks.map((track) => (track.id === trackId ? { ...track, isLiked: !liked } : track)) });
       toast("error", error instanceof DBError ? error.message : "Could not save the liked state.");
     }
+  },
+
+  setTracksLiked: async (trackIds, liked) => {
+    const selected = new Set(trackIds);
+    const changed = new Set(get().tracks.filter((track) => selected.has(track.id) && track.isLiked !== liked).map((track) => track.id));
+    if (!changed.size) return;
+    await repository.updateTracksBatch(Array.from(changed, (id) => ({ id, patch: { isLiked: liked } })));
+    set((state) => ({
+      tracks: state.tracks.map((track) => changed.has(track.id) ? { ...track, isLiked: liked } : track),
+    }));
+    scheduleCloudPush();
   },
 
   createPlaylist: async (name) => {
@@ -722,13 +763,15 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
     const cleanArtist = metadata.artist?.trim();
     const identityChanged = track.title !== cleanTitle || (cleanArtist !== undefined && track.artist !== cleanArtist);
+    const cleanAlbum = metadata.album?.trim();
     const cleanDescription = metadata.description.trim();
     const now = Date.now();
     const patch: Partial<Track> = {
       title: cleanTitle,
+      ...(cleanAlbum === undefined ? {} : { album: cleanAlbum }),
       ...(cleanArtist === undefined ? {} : { artist: cleanArtist }),
       description: cleanDescription,
-      metadataEdited: identityChanged || hasTrackMetadataEdits(track),
+      metadataEdited: identityChanged || (cleanAlbum !== undefined && track.album !== cleanAlbum) || hasTrackMetadataEdits(track),
       updatedAt: now,
     };
 
@@ -742,12 +785,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
     // Invalidate discovery for the old identity while keeping the stored cover until a replacement is ready.
     if (identityChanged) {
-      if (isTauriRuntime()) {
-        const lyrics = useLyricsStore.getState();
-        if (lyrics.trackId === trackId) lyrics.resetForTrackChange(trackId);
+      const lyrics = useLyricsStore.getState();
+      if (isTauriRuntime() && lyrics.trackId === trackId && lyrics.status !== "ready") {
+        lyrics.resetForTrackChange(trackId);
       }
       const hadOnlineCache = getCachedArtworkEntry(track) !== undefined;
-      if (hadOnlineCache || !getArtworkUrl(trackId)?.startsWith("blob:")) {
+      if (!updatedTrack.customArtwork && (hadOnlineCache || !getArtworkUrl(trackId)?.startsWith("blob:"))) {
         const albumKey = getAlbumArtworkCacheKey(track);
         const hasAlbumSibling =
           albumKey.startsWith("album::") &&
