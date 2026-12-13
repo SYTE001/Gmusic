@@ -9,6 +9,7 @@ import {
   insertNext,
   moveQueueItem,
   nextIndex,
+  nextShuffleCycle,
   previousIndex,
   removeQueueAt,
   shuffledQueue,
@@ -45,7 +46,11 @@ export type PlaybackErrorInfo = {
   action: "grant-permission" | "relink" | "retry" | "none";
 };
 
+type SleepTimer = { deadline: number } | { trackId: string };
+let sleepTimeout: ReturnType<typeof setTimeout> | undefined;
+
 type PlaybackState = {
+  sleepTimer: SleepTimer | null;
   currentTrackId: string | null;
   currentTimeMs: number;
   durationMs: number | null;
@@ -83,6 +88,9 @@ type PlaybackActions = {
   togglePlay(): void;
   play(): void;
   pause(): void;
+  setSleepTimer(minutes: number | "track" | null): void;
+  checkSleepTimer(): boolean;
+  reconcileAfterWake(): void;
   next(userInitiated: boolean): void;
   previous(): void;
   seek(ms: number): void;
@@ -252,9 +260,41 @@ function cloudSourceIsFresh(source: PlayableSource): boolean {
   return source.expiresAtSec === undefined || source.expiresAtSec > Date.now() / 1000 + 10;
 }
 
+let pendingCycle: { queue: string[]; context: string[]; last: string | null; playable: Set<string> | null; ids: string[] } | undefined;
+let eligibility: { tracks: readonly Track[]; online: boolean; ids: Set<string> } | undefined;
+
+function playableLibraryIds(): Set<string> | null {
+  const tracks = playbackHelpers.libraryTracks();
+  if (!tracks) return null;
+  const online = navigator.onLine !== false;
+  if (eligibility?.tracks === tracks && eligibility.online === online) return eligibility.ids;
+  const ids = new Set(tracks.filter((track) => !track.broken?.isBroken &&
+    (track.availability === "available" || (track.availability === "offline" && online)))
+    .map((track) => track.id));
+  eligibility = { tracks, online, ids };
+  return ids;
+}
+
+function shuffleAdvance(state: PlaybackStore): { index: number } | { cycle: string[] } | undefined {
+  if (!state.queueTrackIds.length || !state.shuffleEnabled || state.repeatMode !== "all") return;
+  const { queueTrackIds: queue, contextTrackIds: context, currentTrackId: last } = state;
+  const playable = playableLibraryIds();
+  for (let index = state.queueIndex + 1; index < queue.length; index++) {
+    if (!playable || playable.has(queue[index])) return { index };
+  }
+  if (pendingCycle?.queue === queue && pendingCycle.context === context && pendingCycle.last === last && pendingCycle.playable === playable) {
+    return { cycle: pendingCycle.ids };
+  }
+  const candidates = context.length ? context : queue;
+  const ids = nextShuffleCycle(playable ? candidates.filter((id) => playable.has(id)) : candidates, last);
+  pendingCycle = { queue, context, last, playable, ids };
+  return { cycle: ids };
+}
+
 function prepareNextTrack(state: PlaybackStore): void {
-  const index = state.repeatMode === "one" ? null : nextIndex(state);
-  const trackId = index === null ? null : state.queueTrackIds[index];
+  const shuffle = shuffleAdvance(state);
+  const index = shuffle && "index" in shuffle ? shuffle.index : state.repeatMode === "one" ? null : nextIndex(state);
+  const trackId = shuffle && "cycle" in shuffle ? shuffle.cycle[0] : index === null ? null : state.queueTrackIds[index];
   if (!trackId || !wantsPlayback || state.status !== "ready") {
     clearPreparedSource();
     return;
@@ -499,6 +539,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   isMuted: false,
   shuffleEnabled: false,
   repeatMode: "off",
+  sleepTimer: null,
   queueTrackIds: [],
   queueIndex: -1,
   contextTrackIds: [],
@@ -564,6 +605,9 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   },
 
   startTrack: async (trackId, options) => {
+    const expired = get().checkSleepTimer();
+    const timer = get().sleepTimer;
+    if (timer && "trackId" in timer && timer.trackId !== trackId) get().setSleepTimer(null);
     const token = ++loadToken;
     playRequestToken += 1;
     clearMediaArtwork();
@@ -575,7 +619,7 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     if (ready) prepared = null;
     clearPreparedSource();
     if (automatic && !ready) logTransition("auto-advance-source-not-ready");
-    wantsPlayback = autoplay;
+    wantsPlayback = autoplay && !expired;
     resolvingSource = true;
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     const isRapidSkip = options?.coalesce !== false && lastStartTrackAt > 0 && now - lastStartTrackAt < RAPID_SKIP_COALESCE_WINDOW_MS;
@@ -885,6 +929,42 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
     void playbackHelpers.persistPosition();
   },
 
+  setSleepTimer: (minutes) => {
+    clearTimeout(sleepTimeout);
+    sleepTimeout = undefined;
+    const { currentTrackId } = get();
+    if (minutes === null || (minutes === "track" && !currentTrackId)) {
+      set({ sleepTimer: null });
+      return;
+    }
+    if (minutes === "track") {
+      set({ sleepTimer: { trackId: currentTrackId! } });
+      return;
+    }
+    const deadline = Date.now() + minutes * 60_000;
+    set({ sleepTimer: { deadline } });
+    const check = () => {
+      if (!get().checkSleepTimer()) sleepTimeout = setTimeout(check, Math.max(1, deadline - Date.now()));
+    };
+    sleepTimeout = setTimeout(check, minutes * 60_000);
+  },
+
+  checkSleepTimer: () => {
+    const timer = get().sleepTimer;
+    if (!timer || !("deadline" in timer) || Date.now() < timer.deadline) return false;
+    get().setSleepTimer(null);
+    get().syncFromEngine(true);
+    get().pause();
+    return true;
+  },
+
+  reconcileAfterWake: () => {
+    if (get().checkSleepTimer()) return;
+    const state = get();
+    state.syncFromEngine();
+    if (state.engine?.element?.ended) state.handleEngineEnded();
+  },
+
   next: (userInitiated) => {
     const state = get();
     const queueShape = {
@@ -892,7 +972,16 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
       queueIndex: state.queueIndex,
       repeatMode: userInitiated && state.repeatMode === "one" ? "all" : state.repeatMode,
     };
-    const target = nextIndex(queueShape);
+    const shuffle = shuffleAdvance(state);
+    const cycle = shuffle && "cycle" in shuffle ? shuffle.cycle : undefined;
+    if (cycle?.length) {
+      // Preserve the immediate predecessor for an explicit Previous at the boundary.
+      const history = state.currentTrackId && state.currentTrackId !== cycle[0] ? [state.currentTrackId] : [];
+      set({ queueTrackIds: [...history, ...cycle] });
+      void get().startTrack(cycle[0], { autoplay: true, queueIndex: history.length, coalesce: userInitiated, automatic: !userInitiated });
+      return;
+    }
+    const target = shuffle ? ("index" in shuffle ? shuffle.index : null) : nextIndex(queueShape);
     if (target === null) {
       playRequestToken += 1;
       wantsPlayback = false;
@@ -1081,7 +1170,16 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
 
   handleEngineEnded: () => {
     const state = get();
-    if (!wantsPlayback || state.status !== "ready") return;
+    const engine = state.engine;
+    if (engine?.element && (!engine.element.ended ||
+        (acceptedSourceGeneration !== null && engine.sourceGeneration !== acceptedSourceGeneration))) return;
+    if (state.checkSleepTimer() || !wantsPlayback || state.status !== "ready") return;
+    if (state.sleepTimer && "trackId" in state.sleepTimer && state.sleepTimer.trackId === state.currentTrackId) {
+      state.setSleepTimer(null);
+      state.syncFromEngine(true);
+      state.pause();
+      return;
+    }
     if (state.repeatMode === "one") {
       state.getEngine().seekSec(0);
       state.play();
@@ -1200,6 +1298,9 @@ usePlaybackStore.subscribe((state, previous) => {
 let pendingResumeMs: number | null = null;
 
 export function resetPlaybackRuntime(): void {
+  pendingCycle = undefined;
+  eligibility = undefined;
+  usePlaybackStore.getState().setSleepTimer(null);
   loadToken += 1;
   playRequestToken += 1;
   pendingSeekMs = null;
@@ -1251,6 +1352,7 @@ export function peekPendingResume(): number | null {
 const playbackHelpers: {
   getTrackForPlayback: (id: string) => Promise<Track | undefined>;
   currentTrack: () => Track | undefined;
+  libraryTracks: () => readonly Track[] | null;
   notifyTrackStarted: (trackId: string) => Promise<void>;
   syncTrackDuration: (trackId: string, durationMs: number) => Promise<void>;
   markTrackAvailability: (
@@ -1265,6 +1367,7 @@ const playbackHelpers: {
 } = {
   getTrackForPlayback: async () => undefined,
   currentTrack: () => undefined,
+  libraryTracks: () => null,
   notifyTrackStarted: async () => undefined,
   syncTrackDuration: async () => undefined,
   markTrackAvailability: async () => undefined,

@@ -85,7 +85,7 @@ export function App() {
     // timers are throttled there. On return, re-read the audio clock so the
     // seek bar and lyrics resume from the true position immediately.
     const resyncOnWake = () => {
-      if (document.visibilityState === "visible") usePlaybackStore.getState().syncFromEngine();
+      if (document.visibilityState === "visible") usePlaybackStore.getState().reconcileAfterWake();
     };
     document.addEventListener("visibilitychange", resyncOnWake);
     window.addEventListener("focus", resyncOnWake);
@@ -97,7 +97,7 @@ export function App() {
     // the audio element remains the sole timing authority.
     const driftWatchdog = window.setInterval(() => {
       if (usePlaybackStore.getState().isPlaying) {
-        usePlaybackStore.getState().syncFromEngine();
+        usePlaybackStore.getState().reconcileAfterWake();
       }
     }, 1000);
 
