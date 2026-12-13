@@ -179,6 +179,7 @@ export type AppPreferences = {
   shuffle: boolean;
   repeatMode: RepeatMode;
   reducedMotion: ReducedMotionSetting;
+  showStartupAnimation?: boolean;
   miniPlayerMode: MiniPlayerMode;
   artworkTint: boolean;
   lyricsStyle: "line" | "word";

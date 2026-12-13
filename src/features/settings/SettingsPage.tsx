@@ -387,6 +387,9 @@ export function SettingsPage() {
                   ariaLabel="Mini player mode"
                 />
               </Row>
+              <Row label="Show startup animation">
+                <Toggle checked={prefs.showStartupAnimation !== false} onChange={(value) => update({ showStartupAnimation: value })} label="Show startup animation" />
+              </Row>
               <Row label="Reduced motion" hint="Follows your system setting by default.">
                 <Select
                   size="sm"

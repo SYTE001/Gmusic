@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_PREFERENCES, useSettingsStore } from "../stores/settingsStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { INTRO_EXIT_MS, INTRO_SPLASH_STORAGE_KEY, INTRO_WATCHDOG_MS, IntroSplash } from "./IntroSplash";
 
@@ -21,8 +22,26 @@ describe("vector startup intro", () => {
     vi.unstubAllGlobals();
     sessionStorage.clear();
     delete document.documentElement.dataset.introSeen;
+    delete document.documentElement.dataset.introDisabled;
+    useSettingsStore.setState({ loaded: false, prefs: DEFAULT_PREFERENCES });
     delete document.documentElement.dataset.motion;
     useLibraryStore.setState({ status: "loading" });
+  });
+
+  it("skips rendering when the startup mirror is disabled", () => {
+    document.documentElement.dataset.introDisabled = "1";
+    render(<IntroSplash />);
+    expect(screen.queryByTestId("intro-splash")).toBeNull();
+  });
+
+  it("honors a disabled hydrated preference without a storage mirror", () => {
+    render(<IntroSplash />);
+    expect(splash()).toBeTruthy();
+    act(() => useSettingsStore.setState({
+      loaded: true, prefs: { ...DEFAULT_PREFERENCES, showStartupAnimation: false },
+    }));
+    expect(screen.queryByTestId("intro-splash")).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("plays one composition in StrictMode, holds the lockup and fades it intact", () => {

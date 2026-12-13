@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import type { PlaybackContext, Track } from "../types";
 import { TrackRow } from "./TrackRow";
@@ -13,11 +13,24 @@ import { SearchIcon } from "./Icons";
 
 export type SortKey = "title" | "artist" | "album" | "addedAt" | "duration" | "recentlyPlayed";
 
-const CHUNK_SIZE = 100;
-const savedLists = new Map<string, { externalQuery?: string; query: string; sort: SortKey; limit: number; top: number }>();
+// TrackRow is 3.5rem tall and has a 0.125rem gap between rows.
+const ROW_STEP = 3.625;
+const OVERSCAN = 6;
+const savedLists = new Map<string, { externalQuery?: string; query: string; sort: SortKey; top: number }>();
 
 export function clearTrackListPosition(pathname: string) {
   savedLists.delete(pathname);
+}
+
+const searchableFields = new WeakMap<Track, string[]>();
+
+function matchesTrack(track: Track, query: string): boolean {
+  let fields = searchableFields.get(track);
+  if (!fields) {
+    fields = [track.title, track.artist, track.album, track.fileName].map(normalizeForSearch);
+    searchableFields.set(track, fields);
+  }
+  return fields.some((field) => field.includes(query));
 }
 
 const SORT_LABELS: Record<SortKey, string> = {
@@ -136,8 +149,9 @@ export function TrackListSection({
   const [sortKey, setSortKey] = useState<SortKey>(saved?.sort ?? defaultSort);
   const [localQuery, setLocalQuery] = useState(saved?.query ?? "");
   const query = externalQuery !== undefined ? externalQuery : localQuery;
-  const [displayLimit, setDisplayLimit] = useState(saved?.limit ?? maxRowsWithoutVirtualization);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState({ start: 0, end: 24 });
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const anchor = useRef<string | null>(null);
@@ -148,7 +162,6 @@ export function TrackListSection({
     const previous = listInputs.current;
     if (previous.query !== query || previous.sortKey !== sortKey || previous.maxRowsWithoutVirtualization !== maxRowsWithoutVirtualization) {
       listInputs.current = { query, sortKey, maxRowsWithoutVirtualization };
-      setDisplayLimit(maxRowsWithoutVirtualization);
       setSelected(new Set());
       anchor.current = null;
     }
@@ -175,11 +188,11 @@ export function TrackListSection({
     if (!hasTracks) return;
     const current = savedLists.get(pathname);
     savedLists.set(pathname, {
-      externalQuery, query: localQuery, sort: sortKey, limit: displayLimit,
+      externalQuery, query: localQuery, sort: sortKey,
       top: current?.externalQuery === externalQuery && current?.query === localQuery && current.sort === sortKey
         ? current.top : 0,
     });
-  }, [pathname, externalQuery, localQuery, sortKey, displayLimit, hasTracks]);
+  }, [pathname, externalQuery, localQuery, sortKey, hasTracks]);
 
   const prevFilterInputsRef = useRef<{ tracks: Track[]; query: string; sortKey: SortKey; result: Track[] } | null>(null);
   const filtered = useMemo(() => {
@@ -196,13 +209,7 @@ export function TrackListSection({
     }
     const normalized = normalizeForSearch(query);
     const base = normalized.length > 0
-      ? tracks.filter(
-          (track) =>
-            normalizeForSearch(track.title).includes(normalized) ||
-            normalizeForSearch(track.artist).includes(normalized) ||
-            normalizeForSearch(track.album).includes(normalized) ||
-            normalizeForSearch(track.fileName).includes(normalized),
-        )
+      ? tracks.filter((track) => matchesTrack(track, normalized))
       : tracks;
     const result = sortTracks(base, sortKey);
     prevFilterInputsRef.current = { tracks, query, sortKey, result };
@@ -242,23 +249,38 @@ export function TrackListSection({
 
   const selectedIds = useMemo(() => selected.size ? contextTrackIds.filter((id) => selected.has(id)) : [], [contextTrackIds, selected]);
 
-  useEffect(() => {
-    if (displayLimit >= filtered.length) return;
-    const target = sentinelRef.current;
-    if (!target || typeof IntersectionObserver === "undefined") return;
+  const windowed = filtered.length > maxRowsWithoutVirtualization;
+  const hasSelection = selectedIds.length > 0;
+  useLayoutEffect(() => {
+    const main = document.getElementById("main-content");
+    const list = listRef.current;
+    if (!windowed || !main || !list) return;
+    const update = () => {
+      const step = ROW_STEP * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const top = main.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      const start = Math.min(filtered.length - 1, Math.max(0, Math.floor(top / step) - OVERSCAN));
+      const end = Math.min(filtered.length, Math.max(start + 1, Math.ceil((top + main.clientHeight) / step) + OVERSCAN));
+      setRange((previous) => previous.start === start && previous.end === end ? previous : { start, end });
+    };
+    update();
+    main.addEventListener("scroll", update, { passive: true });
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : undefined;
+    observer?.observe(main);
+    if (list.parentElement) observer?.observe(list.parentElement);
+    return () => {
+      main.removeEventListener("scroll", update);
+      observer?.disconnect();
+    };
+  }, [windowed, filtered.length, query, sortKey, selectionMode, hasSelection]);
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setDisplayLimit((prev) => Math.min(prev + CHUNK_SIZE, filtered.length));
-        }
-      },
-      { rootMargin: "300px" },
-    );
-
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [displayLimit, filtered.length]);
+  const start = windowed ? Math.min(range.start, filtered.length - 1) : 0;
+  const end = windowed ? Math.min(filtered.length, Math.max(start + 1, range.end)) : filtered.length;
+  const indexes = Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i);
+  if (windowed && focusedId) {
+    const index = contextTrackIds.indexOf(focusedId);
+    if (index >= 0 && index < start) indexes.unshift(index);
+    if (index >= end) indexes.push(index);
+  }
 
   const selectAll = () => setSelected(new Set(contextTrackIds));
   const setLiked = (liked: boolean) => {
@@ -363,34 +385,46 @@ export function TrackListSection({
         </p>
       ) : (
         <TrackActionsContext.Provider value={{ buildMenuItems }}>
-          <div role="list" aria-label="Songs" className="space-y-0.5">
-            {filtered.slice(0, displayLimit).map((track, index) => (
-              <TrackRow
-                key={track.id}
-                track={track}
-                index={index + 1}
-                contextTrackIds={contextTrackIds}
-                context={context}
-                showAlbum={showAlbum}
-                showAdded={showAdded}
-                playlistId={playlistId}
-                selected={selected.has(track.id)}
-                selectionMode={selectionMode}
-                onSelectRow={selectRow}
-              />
-            ))}
-            {displayLimit < filtered.length && (
-              <div ref={sentinelRef} className="py-4 text-center">
-                <button
-                  type="button"
-                  onClick={() => setDisplayLimit((prev) => Math.min(prev + CHUNK_SIZE, filtered.length))}
-                  className="rounded-lg border px-4 py-2 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors border-line"
-                  
+          <div
+            ref={listRef}
+            role="list"
+            aria-label="Songs"
+            className={windowed ? "relative [overflow-anchor:none]" : "space-y-0.5"}
+            style={windowed ? { height: `${filtered.length * ROW_STEP - 0.125}rem` } : undefined}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
+            }}
+          >
+            {indexes.map((index) => {
+              const track = filtered[index];
+              const row = (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  index={index + 1}
+                  listSize={windowed ? filtered.length : undefined}
+                  contextTrackIds={contextTrackIds}
+                  context={context}
+                  showAlbum={showAlbum}
+                  showAdded={showAdded}
+                  playlistId={playlistId}
+                  selected={selected.has(track.id)}
+                  selectionMode={selectionMode}
+                  onSelectRow={selectRow}
+                />
+              );
+              return windowed ? (
+                <div
+                  key={track.id}
+                  role="presentation"
+                  className="absolute inset-x-0"
+                  style={{ top: `${index * ROW_STEP}rem` }}
+                  onFocus={() => setFocusedId(track.id)}
                 >
-                  Show more ({filtered.length - displayLimit} remaining)
-                </button>
-              </div>
-            )}
+                  {row}
+                </div>
+              ) : row;
+            })}
           </div>
         </TrackActionsContext.Provider>
       )}

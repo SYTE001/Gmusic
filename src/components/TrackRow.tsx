@@ -46,6 +46,7 @@ type TrackRowProps = {
   showAlbum?: boolean;
   showAdded?: boolean;
   index?: number;
+  listSize?: number;
   playlistId?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
@@ -57,6 +58,7 @@ type TrackRowProps = {
 function areTrackRowPropsEqual(prev: TrackRowProps, next: TrackRowProps): boolean {
   if (
     prev.index !== next.index ||
+    prev.listSize !== next.listSize ||
     prev.showAlbum !== next.showAlbum ||
     prev.showAdded !== next.showAdded ||
     prev.playlistId !== next.playlistId ||
@@ -96,6 +98,7 @@ export const TrackRow = memo(function TrackRow({
   showAlbum = true,
   showAdded = false,
   index,
+  listSize,
   playlistId,
   leading,
   trailing,
@@ -129,6 +132,8 @@ export const TrackRow = memo(function TrackRow({
   return (
     <div
       role="listitem"
+      aria-posinset={listSize === undefined ? undefined : index}
+      aria-setsize={listSize}
       className={`group relative flex h-14 cursor-pointer items-center gap-3 rounded-lg px-3 transition-colors hover:bg-surface-hover ${
         selected ? "bg-surface-hover ring-1 ring-inset ring-accent" : menuOpen ? "bg-surface-hover" : isCurrent ? "bg-surface-raised" : ""
       }`}

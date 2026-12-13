@@ -72,6 +72,7 @@ export async function buildBackup(): Promise<BackupFile> {
           shuffle: prefs.shuffle,
           repeatMode: prefs.repeatMode,
           reducedMotion: prefs.reducedMotion,
+          showStartupAnimation: prefs.showStartupAnimation,
           miniPlayerMode: prefs.miniPlayerMode,
           artworkTint: prefs.artworkTint,
           lyricsStyle: prefs.lyricsStyle,
