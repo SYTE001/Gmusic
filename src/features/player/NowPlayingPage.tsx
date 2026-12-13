@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useContext, useEffect, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useLibraryStore, useTrackById } from "../../stores/libraryStore";
 import { usePlaybackStore } from "../../stores/playbackStore";
@@ -14,6 +14,7 @@ import { TransportToggle } from "../../components/TransportToggle";
 import { useTrackActionsContext } from "../library/useTrackActions";
 import { LyricsView } from "../lyrics/LyricsView";
 import { useAdaptiveLyricsPalette } from "../lyrics/useAdaptiveLyricsPalette";
+import { CompactWindowContext } from "../appearance/CompactWindow";
 import { useSoftAmbient } from "../../stores/desktopAppearanceStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import {
@@ -606,6 +607,7 @@ export function NowPlayingPage() {
   const shuffleEnabled = usePlaybackStore((state) => state.shuffleEnabled);
   const repeatMode = usePlaybackStore((state) => state.repeatMode);
   const trackActionsContext = useTrackActionsContext();
+  const openCompact = useContext(CompactWindowContext);
   const [timerOpen, setTimerOpen] = useState(false);
   const sleepTimer = usePlaybackStore((state) => state.sleepTimer);
   const setSleepTimer = (value: number | "track" | null) => {
@@ -666,6 +668,9 @@ export function NowPlayingPage() {
       icon: <ClockIcon size={16} />,
       onSelect: () => setTimerOpen(true),
     };
+    const compactItems: MenuItemSpec[] = openCompact
+      ? [{ kind: "action", label: "Open floating player", onSelect: openCompact }]
+      : [];
     const shareItem: MenuItemSpec = {
       kind: "action",
       label: "Share",
@@ -673,9 +678,10 @@ export function NowPlayingPage() {
       onSelect: () => shareTrackInfo(track),
     };
     if (trackActionsContext) {
-      return [timerItem, shareItem, { kind: "separator" }, ...trackActionsContext.buildMenuItems(track)];
+      return [...compactItems, timerItem, shareItem, { kind: "separator" }, ...trackActionsContext.buildMenuItems(track)];
     }
     return [
+      ...compactItems,
       timerItem,
       shareItem,
       { kind: "separator" },
@@ -704,7 +710,7 @@ export function NowPlayingPage() {
         onSelect: () => copyShareText(track.artist ? `${track.artist} - ${track.title}` : track.title),
       },
     ];
-  }, [track, trackActionsContext]);
+  }, [track, trackActionsContext, openCompact]);
 
   if (!track) {
     return (

@@ -51,3 +51,20 @@ it("keeps controls outside the drag region and reflects native window transition
   await act(async () => view.unmount());
   expect(unlisten).toHaveBeenCalledOnce();
 });
+
+it("keeps the same drag region and controls while hiding immersive branding", () => {
+  const view = render(<TitleBar />);
+  const brand = screen.getByText("GMusic");
+  const drag = brand.closest("[data-tauri-drag-region]");
+  const buttons = screen.getAllByRole("button");
+
+  view.rerender(<TitleBar hideBrand />);
+  expect(brand.style.visibility).toBe("hidden");
+  expect(brand.getAttribute("aria-hidden")).toBe("true");
+  expect(brand.closest("[data-tauri-drag-region]")).toBe(drag);
+  expect(screen.getAllByRole("button")).toEqual(buttons);
+
+  view.rerender(<TitleBar />);
+  expect(brand.style.visibility).toBe("");
+  expect(brand.getAttribute("aria-hidden")).toBeNull();
+});

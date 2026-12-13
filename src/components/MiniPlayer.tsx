@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLibraryStore, useTrackById } from "../stores/libraryStore";
 import { usePlaybackStore } from "../stores/playbackStore";
@@ -11,6 +11,7 @@ import { formatClock } from "../utils/misc";
 import type { MiniPlayerMode, Track, TrackLyrics } from "../types";
 import { Artwork } from "./Artwork";
 import { SeekBar } from "./SeekBar";
+import { CompactWindowContext } from "../features/appearance/CompactWindow";
 import { TransportToggle } from "./TransportToggle";
 import { Menu, type MenuItemSpec } from "./Menu";
 import {
@@ -328,6 +329,7 @@ const MODE_LABELS: Record<MiniPlayerMode, string> = {
  * cleanly above the bottom navigation bar.
  */
 function MobileMiniPlayerDock({ miniPlayerMode }: { miniPlayerMode: MiniPlayerMode }) {
+  const openCompact = useContext(CompactWindowContext);
   const navigate = useNavigate();
   const currentTrackId = usePlaybackStore((state) => state.currentTrackId);
   const isPlaying = usePlaybackStore((state) => state.isPlaying);
@@ -438,12 +440,13 @@ function MobileMiniPlayerDock({ miniPlayerMode }: { miniPlayerMode: MiniPlayerMo
               volume control never mounts; this menu restores Mute/Unmute and
               the lyrics entry there. Phones below 768px keep the two-button
               cluster unchanged (Phase 8C). */}
-          {showOverflowMenu && (
+          {(showOverflowMenu || openCompact) && (
             <div className="flex items-center">
-              <VolumeControl wrapperClassName="relative flex items-center" />
+              {showOverflowMenu && <VolumeControl wrapperClassName="relative flex items-center" />}
               <Menu
                 buttonLabel="Player options"
                 items={() => [
+                  ...(openCompact ? [{ kind: "action" as const, label: "Open floating player", onSelect: openCompact }] : []),
                   {
                     kind: "action",
                     label: usePlaybackStore.getState().isMuted ? "Unmute" : "Mute",
@@ -510,6 +513,7 @@ function DesktopMiniPlayer({
   const toggleLike = useLibraryStore((state) => state.toggleLike);
 
   const updateSettings = useSettingsStore((state) => state.update);
+  const openCompact = useContext(CompactWindowContext);
   const isDesktop = true;
   const resolvedMode = resolveMiniPlayerMode(miniPlayerMode, isDesktop);
 
@@ -523,6 +527,7 @@ function DesktopMiniPlayer({
 
   const buildModeMenuItems = (includeOverflowControls: boolean): MenuItemSpec[] => {
     const items: MenuItemSpec[] = [];
+    if (openCompact) items.push({ kind: "action", label: "Open floating player", onSelect: openCompact });
 
     if (includeOverflowControls) {
       items.push(

@@ -1,9 +1,14 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useDesktopAppearanceStore, useSoftAmbient } from "../../stores/desktopAppearanceStore";
 import { isTauriRuntime } from "../../services/platform/desktop";
+import { useMatch } from "react-router-dom";
+import { CompactWindowProvider } from "./CompactWindow";
+import { usePlaybackStore } from "../../stores/playbackStore";
 import { TitleBar } from "../../components/TitleBar";
 
 export function DesktopAppearanceRoot({ children }: { children: ReactNode }) {
+  const onPlayerRoute = useMatch("/now-playing") !== null;
+  const hasTrack = usePlaybackStore((state) => state.currentTrackId !== null);
   const ambient = useSoftAmbient();
   const windowsDesktop = useDesktopAppearanceStore((state) => state.supported) && isTauriRuntime();
   const [Backdrop, setBackdrop] = useState<ComponentType>();
@@ -29,10 +34,12 @@ export function DesktopAppearanceRoot({ children }: { children: ReactNode }) {
   }, [ambient, Backdrop]);
 
   return (
-    <>
-      {ambient && Backdrop && <Backdrop />}
-      {windowsDesktop && <TitleBar />}
-      {children}
-    </>
+    <CompactWindowProvider enabled={windowsDesktop}>
+      {(compact) => <>
+        {ambient && Backdrop && !compact && <Backdrop />}
+        {windowsDesktop && <TitleBar hideBrand={!compact && onPlayerRoute && hasTrack} compact={compact} />}
+        <div className={compact ? "hidden" : "contents"}>{children}</div>
+      </>}
+    </CompactWindowProvider>
   );
 }
