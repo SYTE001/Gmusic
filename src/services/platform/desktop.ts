@@ -26,6 +26,10 @@ export async function inspectDesktopAudioPaths(paths: string[], includeFolders =
   return infos.map((info) => ({ ...info, kind: "desktop-file" }));
 }
 
+export function revealDesktopAudioFile(path: string): Promise<void> {
+  return invoke("reveal_desktop_audio_file", { path });
+}
+
 export async function supportsDesktopAppearance(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   try {

@@ -278,6 +278,61 @@ fn read_audio_file_slice(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+#[cfg(target_os = "windows")]
+fn authorized_explorer_path(
+    path: &Path,
+    is_allowed: impl FnOnce(&Path) -> bool,
+) -> Result<PathBuf, String> {
+    use std::path::{Component, Prefix};
+
+    if !path.is_absolute()
+        || !matches!(path.components().next(), Some(Component::Prefix(prefix))
+        if matches!(prefix.kind(), Prefix::Disk(_)))
+    {
+        return Err("Expected an absolute desktop drive path.".into());
+    }
+    let info = build_audio_info(path)?.ok_or("The audio file is unavailable.")?;
+    let normalized = PathBuf::from(info.path);
+    if !matches!(normalized.components().next(), Some(Component::Prefix(prefix))
+        if matches!(prefix.kind(), Prefix::Disk(_)))
+        || normalized.to_str().is_none_or(|value| value.contains('"'))
+        || !is_allowed(&normalized)
+    {
+        return Err("File is outside the authorized desktop audio scope.".into());
+    }
+    Ok(normalized)
+}
+
+#[tauri::command]
+fn reveal_desktop_audio_file(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+
+        if window.label() != "main" {
+            return Err("File Explorer is only available from the main window.".into());
+        }
+        let scope = window.app_handle().asset_protocol_scope();
+        let path = authorized_explorer_path(Path::new(&path), |file| scope.is_allowed(file))?;
+        let system_root =
+            std::env::var_os("SystemRoot").ok_or("Windows directory is unavailable.")?;
+        let explorer = PathBuf::from(system_root).join("explorer.exe");
+        if !explorer.is_absolute() {
+            return Err("Windows directory is invalid.".into());
+        }
+        std::process::Command::new(explorer)
+            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "File Explorer could not be opened.".into())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, path);
+        Err("File Explorer is only available on Windows.".into())
+    }
+}
+
 #[tauri::command]
 fn supports_desktop_appearance() -> bool {
     cfg!(target_os = "windows")
@@ -318,6 +373,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             supports_desktop_appearance,
+            reveal_desktop_audio_file,
             inspect_audio_paths,
             scan_audio_folder,
             authorize_desktop_paths,
@@ -381,6 +437,24 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gmusic_test_{label}_{nanos}"));
         fs::create_dir_all(&dir).expect("create temp dir");
         dir
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn explorer_accepts_only_existing_authorized_drive_audio() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("one, two.wav");
+        fs::write(&file, b"audio").unwrap();
+        let canonical = normalize_fs_path(&file).unwrap();
+        assert_eq!(
+            authorized_explorer_path(&file, |path| path == canonical).unwrap(),
+            canonical
+        );
+        assert!(authorized_explorer_path(&file, |_| false).is_err());
+        fs::remove_file(&file).unwrap();
+        assert!(authorized_explorer_path(&file, |_| true).is_err());
+        assert!(authorized_explorer_path(Path::new("relative.wav"), |_| true).is_err());
+        assert!(authorized_explorer_path(Path::new(r"\\server\share\file.wav"), |_| true).is_err());
     }
 
     #[test]

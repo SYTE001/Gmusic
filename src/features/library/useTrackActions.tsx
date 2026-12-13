@@ -13,6 +13,7 @@ import {
   CloudCheckIcon,
   CopyIcon,
   EditIcon,
+  FolderIcon,
   HeartIcon,
   LinkIcon,
   LyricsIcon,
@@ -25,7 +26,8 @@ import {
 } from "../../components/Icons";
 import type { Track } from "../../types";
 import { useCloudStore } from "../../stores/cloudStore";
-import { isTauriRuntime, pickDesktopSingleAudioFile } from "../../services/platform/desktop";
+import { useDesktopAppearanceStore } from "../../stores/desktopAppearanceStore";
+import { isTauriRuntime, pickDesktopSingleAudioFile, revealDesktopAudioFile } from "../../services/platform/desktop";
 import { CloudStorageError } from "../../services/cloud/r2StorageService";
 
 export interface TrackActionsContextValue {
@@ -54,6 +56,7 @@ export function TrackActionsProvider({ children }: { children: ReactNode }) {
  */
 export function useTrackActions() {
   const navigate = useNavigate();
+  const windowsDesktop = useDesktopAppearanceStore((state) => state.supported) && isTauriRuntime();
   const [pendingRemoval, setPendingRemoval] = useState<{ ids: string[]; title?: string } | null>(null);
   const [addToPlaylistFor, setAddToPlaylistFor] = useState<string[] | null>(null);
   const [editMetadataFor, setEditMetadataFor] = useState<Track | null>(null);
@@ -191,6 +194,18 @@ export function useTrackActions() {
         },
       },
     );
+
+    if (windowsDesktop && track.availability === "available" && track.accessMode === "desktop-path" && track.desktopPath) {
+      const path = track.desktopPath;
+      items.push({
+        kind: "action",
+        label: "Open file location",
+        icon: <FolderIcon size={16} />,
+        onSelect: () => {
+          void revealDesktopAudioFile(path).catch(() => toast("error", "The audio file could not be shown in File Explorer."));
+        },
+      });
+    }
 
     if (track.customArtwork) {
       items.push({
