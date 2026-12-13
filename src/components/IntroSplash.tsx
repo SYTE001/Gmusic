@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useSettingsStore } from "../stores/settingsStore";
 import { useLibraryStore } from "../stores/libraryStore";
 import { createIntro } from "./intro/animation";
 import { layout, time } from "./intro/design";
@@ -9,6 +10,7 @@ export const INTRO_EXIT_MS = 300;
 export const INTRO_WATCHDOG_MS = 6000;
 
 function initialPhase() {
+  if (document.documentElement.dataset.introDisabled) return "done";
   try {
     if (sessionStorage.getItem(INTRO_SPLASH_STORAGE_KEY) === "1") return "done";
   } catch {
@@ -19,11 +21,12 @@ function initialPhase() {
 
 export function IntroSplash() {
   const [phase, setPhase] = useState(initialPhase);
+  const disabled = useSettingsStore((state) => state.loaded && state.prefs.showStartupAnimation === false);
   const stage = useRef<SVGGElement>(null);
   const art = useRef<SVGGElement>(null);
 
   useLayoutEffect(() => {
-    if (phase === "done") return;
+    if (phase === "done" || disabled) return;
     if (phase === "exiting") {
       const exit = window.setTimeout(() => setPhase("done"), INTRO_EXIT_MS);
       return () => window.clearTimeout(exit);
@@ -90,9 +93,9 @@ export function IntroSplash() {
       window.removeEventListener("keydown", skip);
       unsubscribe?.();
     };
-  }, [phase]);
+  }, [phase, disabled]);
 
-  if (phase === "done") return null;
+  if (phase === "done" || disabled) return null;
   return (
     <div
       className={phase === "exiting" ? "intro-splash intro-splash--exiting" : "intro-splash"}

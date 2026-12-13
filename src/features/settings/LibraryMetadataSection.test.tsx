@@ -120,6 +120,8 @@ describe("LibraryMetadataSection", () => {
     useLibraryStore.setState({ tracks: [track], status: "ready" });
     render(<MemoryRouter><LibraryPage /></MemoryRouter>);
 
+    const filter = screen.getByRole("searchbox", { name: "Filter songs" });
+    fireEvent.change(filter, { target: { value: "original title" } });
     fireEvent.click(screen.getByRole("button", { name: "More actions for Original Title" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit metadata" }));
     const dialog = within(screen.getByRole("dialog", { name: "Edit metadata" }));
@@ -129,6 +131,10 @@ describe("LibraryMetadataSection", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await repository.getTrack(track.id)).toMatchObject({ title: "Edited Title", album: "Edited Album", fileName: track.fileName });
+    expect(screen.queryByRole("listitem")).toBeNull();
+    fireEvent.change(filter, { target: { value: "edited album" } });
+    expect(screen.getByRole("listitem", { name: /Play Edited Title/ })).toBeTruthy();
+    fireEvent.change(filter, { target: { value: "" } });
   });
 
   it("selects a range with modifiers and confirms batch removal", async () => {

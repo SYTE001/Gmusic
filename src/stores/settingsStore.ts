@@ -12,6 +12,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   shuffle: false,
   repeatMode: "off",
   reducedMotion: "system",
+  showStartupAnimation: true,
   miniPlayerMode: "auto",
   artworkTint: true,
   lyricsStyle: "line",
@@ -51,6 +52,14 @@ const persist = debounce((prefs: AppPreferences) => {
 export const THEME_CACHE_KEY = "lm-theme";
 const MOTION_CACHE_KEY = "lm-motion";
 
+function mirrorStartupAnimation(enabled: boolean) {
+  try {
+    localStorage.setItem("lm-startup-animation", enabled ? "on" : "off");
+  } catch {
+    // The authoritative setting is still available after hydration.
+  }
+}
+
 /** Theme-color meta values for the browser UI chrome, applied per resolved theme. */
 const THEME_COLORS: Record<"dark" | "light", string> = { dark: "#09090b", light: "#f5f5f7" };
 
@@ -89,6 +98,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       const stored = await repository.getPreferences();
       const prefs = stored ? { ...DEFAULT_PREFERENCES, ...stored, schemaVersion: DB_SCHEMA_VERSION } : DEFAULT_PREFERENCES;
       set({ prefs, loaded: true });
+      mirrorStartupAnimation(prefs.showStartupAnimation !== false);
       applyThemeToDocument(prefs.theme, prefs.reducedMotion);
       // Track system theme changes while in "system" mode.
       window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
@@ -107,6 +117,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     if (patch.theme !== undefined || patch.reducedMotion !== undefined) {
       applyThemeToDocument(prefs.theme, prefs.reducedMotion);
     }
+    if (patch.showStartupAnimation !== undefined) mirrorStartupAnimation(patch.showStartupAnimation);
     persist(prefs);
   },
 }));
