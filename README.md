@@ -26,11 +26,21 @@ Open **Your Library**, select **Import music** and choose a local file. Use **Fo
 - **Keyboard search** — Press `Ctrl+K` or `Cmd+K` to find songs, playlists and commands.
 - **Backups** — Export library metadata to JSON. Back up your original audio files separately.
 
-### Web player screenshots
+### Windows desktop screenshots
 
-| Library | Playback queue |
-| --- | --- |
-| [![Library with songs, playlists and import controls](docs/screenshots/gmusic-library.webp)](docs/screenshots/gmusic-library.webp) | [![Playback queue with the current track and upcoming songs](docs/screenshots/gmusic-queue.webp)](docs/screenshots/gmusic-queue.webp) |
+| Home | Library |
+| :---: | :---: |
+| ![GMusic home with recently played music and Soft Ambient appearance](docs/screenshots/gmusic-desktop-home.webp) | ![GMusic song library with import, filtering and sorting controls](docs/screenshots/gmusic-desktop-library.webp) |
+| **Now playing** | **Synchronized lyrics** |
+| ![GMusic full-screen artwork and playback controls](docs/screenshots/gmusic-desktop-now-playing.webp) | ![GMusic synchronized lyrics alongside album artwork](docs/screenshots/gmusic-desktop-lyrics.webp) |
+
+### Notch Island for Windows
+
+A compact top-of-screen player that expands to show track information, seek and playback controls.
+
+![Illustrated comparison of GMusic Notch Island in compact and expanded modes](docs/screenshots/gmusic-island-showcase.webp)
+
+<sub>Presentation illustration based on the actual GMusic widget. [Compact screenshot](docs/screenshots/gmusic-island-compact.webp) · [Expanded screenshot](docs/screenshots/gmusic-island-expanded.webp)</sub>
 
 ## Storage and privacy
 
