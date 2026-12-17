@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useDynamicIslandStore } from "./dynamicIslandStore";
+import { clearMediaNotifications, useDynamicIslandStore } from "./dynamicIslandStore";
 
 describe("dynamic island media lifecycle", () => {
   beforeEach(() => {
@@ -11,6 +11,19 @@ describe("dynamic island media lifecycle", () => {
     useDynamicIslandStore.getState().reset();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it("keeps queued errors when clearing a collapsing media card", () => {
+    const store = useDynamicIslandStore.getState;
+    store().showMediaNotification("a");
+    store().dismissNotification();
+    store().showNotification({ title: "Missing", description: "Relink" });
+    store().showMediaNotification("b");
+    clearMediaNotifications();
+    vi.advanceTimersByTime(300);
+    expect(store().current?.title).toBe("Missing");
+    expect(store().stage).toBe("expanded");
+    expect(store().queue).toEqual([]);
   });
 
   it("shows a media item with the requested track id", () => {

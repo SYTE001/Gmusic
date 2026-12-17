@@ -6,6 +6,8 @@ use tauri::{AppHandle, Manager};
 
 mod artwork;
 mod lyrics;
+#[cfg(windows)]
+mod notch;
 mod persistence;
 
 #[cfg(test)]
@@ -348,6 +350,12 @@ pub fn run() {
 
         let was_minimized = AtomicBool::new(false);
         builder.on_window_event(move |window, event| {
+            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+                if let Some(player) = window.get_webview_window("notch") {
+                    let _ = player.destroy();
+                }
+                return;
+            }
             if window.label() != "main" || !matches!(event, WindowEvent::Resized(_)) {
                 return;
             }
@@ -371,7 +379,15 @@ pub fn run() {
         .manage(artwork::ArtworkEngine::new().expect("create artwork engine"))
         .manage(persistence::PersistenceEngine::new().expect("create persistence engine"))
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(restrict_notch(tauri::generate_handler![
+            #[cfg(windows)]
+            notch::open_notch,
+            #[cfg(windows)]
+            notch::close_notch,
+            #[cfg(windows)]
+            notch::notch_bounds,
+            #[cfg(windows)]
+            notch::notch_dismiss,
             supports_desktop_appearance,
             reveal_desktop_audio_file,
             inspect_audio_paths,
@@ -419,9 +435,24 @@ pub fn run() {
             persistence::sqlite_clear_library,
             persistence::sqlite_replace_library,
             persistence::sqlite_clear_all_data
-        ])
+        ]))
         .run(tauri::generate_context!())
         .expect("error while running Gmusic desktop application");
+}
+
+// App commands are available independently of plugin capabilities by default.
+// The notch has no plugin capability and cannot call library or file commands.
+fn restrict_notch<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |request| {
+        if request.message.webview_ref().label() == "notch"
+            && !matches!(request.message.command(), "notch_bounds" | "notch_dismiss")
+        {
+            return false;
+        }
+        handler(request)
+    }
 }
 
 #[cfg(test)]

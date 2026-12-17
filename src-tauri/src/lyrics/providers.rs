@@ -25,7 +25,7 @@ pub struct NativeProviders {
 impl NativeProviders {
     pub fn new() -> Result<Self, String> {
         let client = Client::builder()
-            .user_agent("Gmusic/1.1.0 (https://github.com/SYTE001/Gmusic)")
+            .user_agent("Gmusic/1.2.0 (https://github.com/SYTE001/Gmusic)")
             .timeout(Duration::from_secs(10))
             .connect_timeout(Duration::from_secs(5))
             // Do not follow a provider-controlled redirect to an arbitrary host.

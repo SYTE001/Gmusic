@@ -1,8 +1,12 @@
 # Gmusic
 
-An offline-first personal music player for the web. Import your own audio files, build a library with playlists and liked songs, and play everything back with synchronized lyrics — no account, no streaming catalog, and no network required.
+GMusic is an offline-first personal music player for Windows and the web. Import your own audio, build playlists and follow synchronized lyrics. Local playback needs no account. Cloud sync is optional. Online artwork and lyrics searches require a connection.
 
-Cloud sync is optional. Without any configuration, Gmusic runs entirely on your device.
+## Windows x64
+
+**1.2.0 is the proposed first Windows release.** See the [release notes](RELEASE_NOTES.md) and [installation and upgrade guide](docs/desktop/INSTALL.md). When published, installers and checksums will be available on [GitHub Releases](https://github.com/SYTE001/Gmusic/releases).
+
+On Windows, choose **Settings > Appearance > Mini Player** to show Notch Island at the top of the screen. Hover to expand the controls. You can also toggle it from the player menu.
 
 ## Features
 
@@ -14,7 +18,7 @@ Cloud sync is optional. Without any configuration, Gmusic runs entirely on your 
 
 - **Honest track states** — Every track shows how it can play: retained file access, a copy stored in the app, re-import required, or cloud. Broken tracks get a dedicated page to restore, relink, or re-import them.
 
-- **Local-first storage** — Library, playlists, lyrics, and settings live in IndexedDB. Export and restore your library metadata as a validated JSON backup.
+- **Local-first storage** — The browser stores your library in IndexedDB. Windows uses SQLite for library records. Export and restore your library metadata as a validated JSON backup.
 
 - **Installable PWA** — Install it like an app. The service worker caches only the app shell, never your audio, so your library keeps working fully offline.
 
@@ -27,7 +31,7 @@ Cloud sync is optional. Without any configuration, Gmusic runs entirely on your 
 | UI | React 19, React Router 7, Tailwind CSS 4 |
 | State | Zustand 5 |
 | Build | TypeScript 5.8 (strict), Vite 6 |
-| Storage | IndexedDB |
+| Storage | IndexedDB on the web, SQLite for the Windows library |
 | Audio | Single shared `HTMLAudioElement` |
 | Tests | Vitest, Testing Library, fake-indexeddb |
 | Cloud (optional) | Supabase, Cloudflare R2, Cloudflare Workers |

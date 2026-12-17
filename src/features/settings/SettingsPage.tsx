@@ -18,7 +18,8 @@ import {
 import { repository } from "../../services/indexeddb/LibraryRepository";
 import { resetPlaybackState } from "../../stores/libraryStore";
 import { fileSystemAccessSupported, isMobileWeb } from "../../services/file-access/FileAccessService";
-import { isTauriRuntime } from "../../services/platform/desktop";
+import { isTauriRuntime, isWindowsDesktop } from "../../services/platform/desktop";
+import { setNotch, useNotchOpen } from "../notch/controller";
 import { humanBytes } from "../../utils/misc";
 import { APP_VERSION, type Track } from "../../types";
 import {
@@ -120,6 +121,7 @@ export function SettingsPage() {
   const update = useSettingsStore((state) => state.update);
   const mode = useVisualModeStore(s => s.mode);
   const appearance = useDesktopAppearanceStore();
+  const notchOpen = useNotchOpen();
   const commandControls = useOutletContext<CommandControls | null>();
   const sections = commandControls
     ? [...SETTINGS_SECTIONS.slice(0, 2), SHORTCUTS_SECTION, ...SETTINGS_SECTIONS.slice(2)]
@@ -377,6 +379,11 @@ export function SettingsPage() {
               <Row label="Artwork background tint" hint="Tint Now Playing with a soft color from the current cover.">
                 <Toggle checked={prefs.artworkTint} onChange={(value) => update({ artworkTint: value })} label="Artwork tint" />
               </Row>
+              {appearance.supported && isWindowsDesktop() && (
+                <Row label="Mini Player" hint="Keep playback controls at the top of your screen.">
+                  <Toggle checked={notchOpen} onChange={value => void setNotch(value)} label="Mini Player" />
+                </Row>
+              )}
               <Row label="Mini player mode" hint="Auto uses Standard on desktop and Compact on narrower screens.">
                 <Select
                   size="sm"

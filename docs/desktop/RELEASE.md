@@ -2,9 +2,11 @@
 
 ## Current status
 
-Phase6A prepares build/CI and **draft-only** release infrastructure. It does not authorize publication. `music-lua` remains open for real desktop performance/runtime certification. Installer creation is not installation, upgrade or audible playback acceptance. No auto-updater or signing trust strategy is enabled.
+The [1.2.0 candidate](../../RELEASE_NOTES.md) uses the existing **draft-only** workflow. See the [installation guide](INSTALL.md) for installer selection and upgrades. It does not authorize publication. `music-lua` remains open for real desktop performance/runtime certification. Installer creation is not installation, upgrade or audible playback acceptance. No auto-updater or signing trust strategy is enabled.
 
-Application identity stays `com.gmusic.desktop`, product `Gmusic`, version `1.1.0`. npm and its lockfile are aligned to the pre-existing Cargo/Tauri version; no release tag is created by this change. MSI upgrade code is explicitly pinned to the existing Tauri-derived `a3fbb68b-561c-5177-b577-1b65d5af5bbc`. Do not change identity, product name, publisher (`gmusic`, preserving the previous identifier-derived default) or upgrade code casually: identity determines data directories and installer discovery.
+Application identity stays `com.gmusic.desktop`, product `Gmusic`, version `1.2.0`. This feature release advances existing 1.1.0 test installations without reusing their version. MSI upgrade code is explicitly pinned to the existing Tauri-derived `a3fbb68b-561c-5177-b577-1b65d5af5bbc`. Do not change identity, product name, publisher (`gmusic`, preserving the previous identifier-derived default) or upgrade code casually: identity determines data directories and installer discovery.
+
+Before enabling drafts, verify the live environment and tag restrictions below. On 2026-12-17 the repository listed no environments or rulesets and the enablement variable was absent. Keep drafting disabled until a maintainer verifies all protections. The workflow creates a short warning as the draft body. During manual review, incorporate the [release notes](../../RELEASE_NOTES.md) and retain outstanding warnings.
 
 ## Reproducible inputs and build commands
 
@@ -33,8 +35,8 @@ node scripts/collect-desktop-artifacts.mjs src-tauri/target/x86_64-pc-windows-ms
 No `--debug` in production build. Collector requires one correctly versioned installer of each format, non-empty files and a **new** staging directory. It streams SHA-256 and creates `SHA256SUMS.txt` + `artifacts.json` (filenames, byte sizes, hashes). Verify hashes after transfer with `Get-FileHash -Algorithm SHA256` or `sha256sum --strict --check SHA256SUMS.txt`. Checksums detect corruption but do not authenticate the publisher.
 
 Expected filenames:
-- `Gmusic_1.1.0_x64_en-US.msi`
-- `Gmusic_1.1.0_x64-setup.exe`
+- `Gmusic_1.2.0_x64_en-US.msi`
+- `Gmusic_1.2.0_x64-setup.exe`
 
 ## Installer behavior
 
@@ -66,9 +68,9 @@ Maintainer setup (human-controlled, not performed by this implementation):
 To prepare a future version, change npm/Cargo/Tauri versions together using npm tooling for its lockfile, update the Cargo lock package via Cargo, run all gates, merge the version commit to main, then **a maintainer** creates/pushes `v<major>.<minor>.<patch>`. No prerelease/build suffix accepted by the strict MSI version gate; limits255/255/65535. Example sequence for the currently configured version (instructions only, no tag created here):
 
 ```bash
-node scripts/validate-desktop-release.mjs v1.1.0
-git tag -a v1.1.0 <reviewed-main-commit> -m "Gmusic1.1.0"
-git push origin v1.1.0
+node scripts/validate-desktop-release.mjs v1.2.0
+git tag -a v1.2.0 <reviewed-main-commit> -m "Gmusic 1.2.0"
+git push origin v1.2.0
 ```
 
 Pipeline validates canonical repository, exact tag/version across config/lockfiles, checkout/event/tag commit equality and reachability from main. Reusable quality gates must pass before release-mode installers and checksum staging. Upload/download actions are commit-pinned; draft job receives only same-run artifacts, checks exact filenames/count/hashes and rechecks live tag/main ancestry. Only **draft job** has `contents:write`, after environment approval. It performs no checkout/npm/cargo/repository script execution with the write token. Existing tag releases cause failure; no clobber/edit/publish fallback.
@@ -77,7 +79,7 @@ Tag controls/environment are essential: workflow code from an untrusted tag cann
 
 ## Signing and secrets
 
-Phase6A builds **unsigned** installers; Windows SmartScreen/Unknown publisher prompts are expected. SHA256 does not replace Authenticode. Publisher metadata is not a verified identity.
+The workflow builds **unsigned** installers; Windows SmartScreen/Unknown publisher prompts are expected. SHA256 does not replace Authenticode. Publisher metadata is not a verified identity.
 
 No certificate/private key/password is stored in git or npm/frontend variables. Optional Authenticode signing must be added through a separately reviewed protected build job using environment GitHub Secrets (for example `WINDOWS_CERTIFICATE_PFX_BASE64`, `WINDOWS_CERTIFICATE_PASSWORD`, or hardware/cloud signing service credentials), ephemeral certificate import/removal and a trusted RFC3161 timestamp service. Tauri supports certificate thumbprint/timestamp/sign-command configuration; do not expose secrets in logs, artifacts, command-line arguments or web bundles. Verify both installers and embedded executables with `Get-AuthenticodeSignature`/`signtool verify`, **then** generate checksums. Current workflow does not claim signing merely because secrets exist. Updater keys (`TAURI_SIGNING_PRIVATE_KEY`) are a different trust model and are not configured.
 

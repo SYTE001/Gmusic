@@ -1,6 +1,6 @@
 [package]
 name = "gmusic"
-version = "1.1.0"
+version = "1.2.0"
 description = "Gmusic offline-first personal music player desktop app"
 authors = ["SYTE"]
 edition = "2021"
@@ -31,3 +31,6 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["net", "io-util", "test-util"] }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_HiDpi"] }
