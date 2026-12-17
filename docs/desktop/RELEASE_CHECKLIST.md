@@ -99,7 +99,7 @@ Manual acceptance run sheet: [WINDOWS_ACCEPTANCE_CHECKLIST.md](WINDOWS_ACCEPTANC
 | Acceptance gate | Status |
 |---|---|
 | Configure main/tag rulesets and restrict tag creation/mutation | Not changed by this implementation |
-| Protect `desktop-release` with non-self reviewers/no admin bypass/single `v*` tag policy | Not configured; pipeline fails closed |
+| Require owner-only approval for `desktop-release`, allow self-review, disable admin bypass and restrict deployments to `v*` tags | Verified via GitHub API on 2026-12-17. Recheck before enabling drafts |
 | Explicitly enable `DESKTOP_DRAFT_RELEASE_ENABLED` | Not enabled |
 | Review exact tag/version/main commit and successful quality jobs | Required for every candidate |
 | Authenticode signing and timestamp validation (MSI, NSIS, app EXE) | Unverified; Phase6A installers unsigned |
