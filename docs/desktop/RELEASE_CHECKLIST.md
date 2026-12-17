@@ -94,15 +94,19 @@ Raw manifest: [pr13-main-artifacts.json](benchmarks/pr13-main-artifacts.json). S
 
 Manual acceptance run sheet: [WINDOWS_ACCEPTANCE_CHECKLIST.md](WINDOWS_ACCEPTANCE_CHECKLIST.md). All human trials (fresh install, launch/WebView2/SQLite, audible playback, lyrics, upgrade, uninstall, one-hour soak) remain **NOT RUN**; no manual gate was marked complete on the strength of this rebuild.
 
+## Publication review
+
+The downloaded v1.2.0 installers matched GitHub asset digests, `SHA256SUMS.txt` and `artifacts.json`. See the [verified hashes](../../RELEASE_NOTES.md#sha-256-checksums). If signing changes either file, regenerate and recheck all hashes before publication.
+
 ## Required human gates before public publication
 
 | Acceptance gate | Status |
 |---|---|
 | Configure main/tag rulesets and restrict tag creation/mutation | Not changed by this implementation |
 | Require owner-only approval for `desktop-release`, allow self-review, disable admin bypass and restrict deployments to `v*` tags | Verified via GitHub API on 2026-12-17. Recheck before enabling drafts |
-| Explicitly enable `DESKTOP_DRAFT_RELEASE_ENABLED` | Not enabled |
-| Review exact tag/version/main commit and successful quality jobs | Required for every candidate |
-| Authenticode signing and timestamp validation (MSI, NSIS, app EXE) | Unverified; Phase6A installers unsigned |
+| Explicitly enable `DESKTOP_DRAFT_RELEASE_ENABLED` | Verified enabled on 2026-12-17 |
+| Review exact tag/version/main commit and successful quality jobs | [v1.2.0](https://github.com/SYTE001/Gmusic/actions/runs/50053378044) passed all five jobs at `c13cfc4`, including owner approval |
+| Authenticode signing and timestamp validation (MSI, NSIS, app EXE) | Both v1.2.0 installers returned `NotSigned`. Signing and timestamp acceptance remain open |
 | Verify SHA256 against exact signed artifacts and downloaded copies | Required; checksums are not signatures |
 | Third-party redistribution notices/license review | Required before publication |
 | Resolve/triage dependency audit findings | RESOLVED 2026-11-21: all 8 moderate/2 critical dev-tooling findings fixed (typescript-eslint ^8.73.0, vitest ^4.1.12); `npm audit` now reports 0 vulnerabilities. Re-run `npm audit` before publication |

@@ -76,7 +76,7 @@ git push origin v1.2.0
 
 Pipeline validates canonical repository, exact tag/version across config/lockfiles, checkout/event/tag commit equality and reachability from main. Reusable quality gates must pass before release-mode installers and checksum staging. Upload/download actions are commit-pinned; draft job receives only same-run artifacts, checks exact filenames/count/hashes and rechecks live tag/main ancestry. Only **draft job** has `contents:write`, after environment approval. It performs no checkout/npm/cargo/repository script execution with the write token. Existing tag releases cause failure; no clobber/edit/publish fallback.
 
-Tag controls/environment are essential: workflow code from an untrusted tag cannot be made trustworthy solely by a script inside that tag. Never allow arbitrary users to push release tags. Before enabling, audit workflow SHAs and protection settings. GitHub-hosted approval/release path remains unexecuted until an approved real release candidate; do not create a dummy public release to test it.
+Tag controls/environment are essential: workflow code from an untrusted tag cannot be made trustworthy solely by a script inside that tag. Never allow arbitrary users to push release tags. Before enabling, audit workflow SHAs and protection settings. The [v1.2.0 run](https://github.com/SYTE001/Gmusic/actions/runs/50053378044) completed owner approval and draft creation. Publication remains manual.
 
 ## Signing and secrets
 
