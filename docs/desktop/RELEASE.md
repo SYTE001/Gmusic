@@ -6,7 +6,7 @@ The [1.2.0 candidate](../../RELEASE_NOTES.md) uses the existing **draft-only** w
 
 Application identity stays `com.gmusic.desktop`, product `Gmusic`, version `1.2.0`. This feature release advances existing 1.1.0 test installations without reusing their version. MSI upgrade code is explicitly pinned to the existing Tauri-derived `a3fbb68b-561c-5177-b577-1b65d5af5bbc`. Do not change identity, product name, publisher (`gmusic`, preserving the previous identifier-derived default) or upgrade code casually: identity determines data directories and installer discovery.
 
-Before enabling drafts, verify the live environment and tag restrictions below. On 2026-12-17 the repository listed no environments or rulesets and the enablement variable was absent. Keep drafting disabled until a maintainer verifies all protections. The workflow creates a short warning as the draft body. During manual review, incorporate the [release notes](../../RELEASE_NOTES.md) and retain outstanding warnings.
+Before enabling drafts, verify the live environment and tag restrictions below. Keep drafting disabled until a maintainer verifies all protections. The workflow creates a short warning as the draft body. During manual review, incorporate the [release notes](../../RELEASE_NOTES.md) and retain outstanding warnings.
 
 ## Reproducible inputs and build commands
 
@@ -59,11 +59,12 @@ Before enabling branch protection, require **Web quality** and **Windows native 
 
 `.github/workflows/release.yml` listens for `v*` tag pushes, but it **fails closed** unless repository variable `DESKTOP_DRAFT_RELEASE_ENABLED` equals `true`. There is no `workflow_dispatch`, release-publication event, `pull_request_target`, auto-tag creation or update mechanism.
 
-Maintainer setup (human-controlled, not performed by this implementation):
+Maintainer setup:
 1. Protect `main`, require CI/reviews and restrict who can create/update/delete version tags (GitHub tag rulesets). Prefer immutable annotated/signed tags; never move a shipped tag.
-2. Create environment **desktop-release**, require one or more maintainer reviewers, prevent self-review, disable administrator bypass, and allow a single custom deployment policy of type **tag**, name **v***. Workflow explicitly inspects these protections and fails if absent/misconfigured or API permission cannot verify them.
+2. In **Settings > Environments > desktop-release**, set the repository owner (`SYTE001`) as the only required reviewer. Leave **Prevent self-review** unchecked so the owner can approve a run they started. Disable administrator bypass and allow exactly one deployment policy, a tag pattern of `v*`. Validation checks the reviewer's numeric user ID against the repository owner and fails closed if GitHub cannot confirm the protections.
 3. Only after protection and QA readiness, set repository variable `DESKTOP_DRAFT_RELEASE_ENABLED=true`.
-4. Keep publication a separate manual owner action after [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), signing/acceptance and `music-lua` certification. The draft workflow never publishes.
+4. After packaging, inspect the candidate and checksums in Actions. Use **Review deployments** to approve the waiting `desktop-release` job. Approval permits draft creation only.
+5. Keep publication a separate manual owner action after [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), signing/acceptance and `music-lua` certification. The draft workflow never publishes.
 
 To prepare a future version, change npm/Cargo/Tauri versions together using npm tooling for its lockfile, update the Cargo lock package via Cargo, run all gates, merge the version commit to main, then **a maintainer** creates/pushes `v<major>.<minor>.<patch>`. No prerelease/build suffix accepted by the strict MSI version gate; limits255/255/65535. Example sequence for the currently configured version (instructions only, no tag created here):
 
