@@ -21,6 +21,10 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+export function isWindowsDesktop(): boolean {
+  return isTauriRuntime() && navigator.platform.startsWith("Win");
+}
+
 export async function inspectDesktopAudioPaths(paths: string[], includeFolders = false): Promise<DesktopImportItem[]> {
   const infos = await invoke<DesktopAudioFileInfo[]>("inspect_audio_paths", { paths, ...(includeFolders ? { includeFolders } : {}) });
   return infos.map((info) => ({ ...info, kind: "desktop-file" }));

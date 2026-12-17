@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-pub const GMUSIC_USER_AGENT: &str = "Gmusic/1.1.0 ( https://github.com/SYTE001/Gmusic )";
+pub const GMUSIC_USER_AGENT: &str = "Gmusic/1.2.0 ( https://github.com/SYTE001/Gmusic )";
 const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 

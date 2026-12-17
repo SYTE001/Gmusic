@@ -207,6 +207,10 @@ export class HtmlAudioEngine implements AudioEngine {
     }
     if (this.audio.src !== url) {
       this.audio.src = url;
+    } else {
+      // startTrack cleared the previous duration and position. Re-selecting
+      // the same file still needs a fresh metadata event and playback clock.
+      this.audio.load();
     }
   }
 

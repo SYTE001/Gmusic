@@ -2,6 +2,7 @@ import { summarizePlaybackError } from "../services/errors/summarizePlaybackErro
 import { create } from "zustand";
 import type { BrokenCategory, PlaybackContext, RepeatMode, Track } from "../types";
 import { clamp } from "../utils/misc";
+import { useNotchOpen } from "../features/notch/controller";
 import { useDynamicIslandStore } from "./dynamicIslandStore";
 import {
   appendToQueue,
@@ -219,6 +220,7 @@ function publishMediaTrack(track: Track, token: number): void {
 }
 
 function showMediaNotification(): void {
+  if (useNotchOpen.getState()) return;
   const state = usePlaybackStore.getState();
   if (state.currentTrackId && state.status === "ready") {
     useDynamicIslandStore.getState().showMediaNotification(state.currentTrackId);

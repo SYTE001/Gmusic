@@ -86,6 +86,20 @@ describe("HtmlAudioEngine error pipeline", () => {
     expect(playing).toBe(false);
   });
 
+  it("reloads an identical desktop URL so a new playback generation gets metadata again", () => {
+    const { engine, element } = makeEngine();
+    const load = vi.spyOn(element, "load").mockImplementation(() => {});
+    try {
+      const url = "http://asset.localhost/music/song.wav";
+      engine.setSource(url);
+      expect(load).not.toHaveBeenCalled();
+      engine.setSource(url);
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      engine.dispose();
+    }
+  });
+
   it("advances the source generation on setSource and dispose", () => {
     const { engine } = makeEngine();
     expect(engine.sourceGeneration).toBe(0);

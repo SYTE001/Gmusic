@@ -15,6 +15,7 @@ export default defineConfig({
     sourcemap: false,
     target: "es2020",
     rollupOptions: {
+      input: { main: "index.html", notch: "notch.html" },
       output: {
         // Stable vendor chunks: the framework and the optional cloud SDK
         // cache independently of app code, and the browser fetches them in

@@ -24,7 +24,7 @@ import {
  */
 
 export const MUSICBRAINZ_WS_BASE = "https://musicbrainz.org/ws/2";
-export const GMUSIC_USER_AGENT = "Gmusic/1.1.0 ( https://github.com/SYTE001/Gmusic )";
+export const GMUSIC_USER_AGENT = "Gmusic/1.2.0 ( https://github.com/SYTE001/Gmusic )";
 const MUSICBRAINZ_FETCH_TIMEOUT_MS = 12_500;
 
 const MBID_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

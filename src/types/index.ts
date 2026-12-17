@@ -227,7 +227,7 @@ export type PendingMetadataSync = {
 };
 
 export const APP_NAME = "Gmusic";
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";
 export const DB_NAME = "local-music";
 export const DB_SCHEMA_VERSION = 2;
 export const BACKUP_SCHEMA_VERSION = 1;

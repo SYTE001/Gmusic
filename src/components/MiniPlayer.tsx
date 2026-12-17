@@ -14,6 +14,8 @@ import { SeekBar } from "./SeekBar";
 import { CompactWindowContext } from "../features/appearance/CompactWindow";
 import { TransportToggle } from "./TransportToggle";
 import { Menu, type MenuItemSpec } from "./Menu";
+import { isWindowsDesktop } from "../services/platform/desktop";
+import { toggleNotch, useNotchOpen } from "../features/notch/controller";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -32,6 +34,7 @@ import {
   VolumeIcon,
   VolumeLowIcon,
   VolumeMuteIcon,
+  WindowRestoreIcon,
 } from "./Icons";
 
 export const DESKTOP_MINI_PLAYER_BREAKPOINT_PX = 900;
@@ -516,6 +519,7 @@ function DesktopMiniPlayer({
   const openCompact = useContext(CompactWindowContext);
   const isDesktop = true;
   const resolvedMode = resolveMiniPlayerMode(miniPlayerMode, isDesktop);
+  const notchOpen = useNotchOpen();
 
   if (!track && status === "idle") return null;
 
@@ -584,6 +588,14 @@ function DesktopMiniPlayer({
       );
     }
 
+    if (isWindowsDesktop()) {
+      items.push({
+        kind: "action",
+        label: notchOpen ? "Close Mini Player" : "Open Mini Player",
+        icon: <WindowRestoreIcon size={15} />,
+        onSelect: () => void toggleNotch(),
+      }, { kind: "separator" });
+    }
     items.push(
       { kind: "heading", label: "Mini Player Mode" },
       ...(["auto", "compact", "standard", "expanded"] as const).map(

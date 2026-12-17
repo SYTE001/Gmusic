@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useNotchOpen } from "../features/notch/controller";
+import { useDynamicIslandStore } from "./dynamicIslandStore";
 import { writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { usePlaybackStore, bindPlaybackHelpers, refreshPreparedTrack, resetPlaybackRuntime } from "./playbackStore";
@@ -168,6 +170,30 @@ describe("playback store", () => {
       error: null,
       autoplayBlocked: false,
     });
+  });
+
+  it("suppresses legacy playback cards only while the Windows Island is open", async () => {
+    const player = usePlaybackStore.getState();
+    const notifications = useDynamicIslandStore.getState;
+    notifications().reset();
+    useNotchOpen.setState(true);
+    try {
+      player.playContext(["a", "b"], 0, { type: "library", label: "Library" });
+      await waitForStore(() => engine.playing);
+      player.pause();
+      player.seek(5000);
+      expect(engine.time).toBe(5);
+      player.play();
+      await waitForStore(() => engine.playing);
+      await player.startTrack("b", { autoplay: true });
+      expect(notifications()).toMatchObject({ current: null, queue: [], stage: "idle" });
+      useNotchOpen.setState(false);
+      player.pause();
+      expect(notifications().current).toMatchObject({ kind: "media", trackId: "b" });
+    } finally {
+      useNotchOpen.setState(false);
+      notifications().reset();
+    }
   });
 
   it("plays a context starting at the chosen index", async () => {

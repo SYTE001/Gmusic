@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { LocalLibraryCard, SidebarContent, focusVisibleSearch } from "./Sidebar";
+import { useSidebarMagnification } from "../hooks/useSidebarMagnification";
 import { CloudBadge, MobileTopBar, OfflineBadge } from "./TopBar";
 import { MiniPlayer } from "./MiniPlayer";
 import { QueuePanel } from "./QueuePanel";
@@ -40,6 +41,7 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
+  const sidebarRef = useSidebarMagnification();
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const toggleQueue = useCallback(() => setQueueOpen((open) => !open), []);
   const openCreatePlaylist = useCallback(() => setCreatingPlaylist(true), []);
@@ -87,6 +89,7 @@ export function AppShell() {
       <div className="flex min-h-0 flex-1">
         {/* Desktop sidebar (collapsible to an icon rail) */}
         <aside
+          ref={sidebarRef}
           data-windows-sidebar={windowsDesktop ? "" : undefined}
           className={`hidden min-h-0 shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-surface transition-[width] duration-200 ease-out min-[900px]:block ${
             sidebarCollapsed ? "w-[76px]" : "w-54"

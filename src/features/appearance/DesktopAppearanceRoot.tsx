@@ -5,6 +5,7 @@ import { useMatch } from "react-router-dom";
 import { CompactWindowProvider } from "./CompactWindow";
 import { usePlaybackStore } from "../../stores/playbackStore";
 import { TitleBar } from "../../components/TitleBar";
+import { setNotch } from "../notch/controller";
 
 export function DesktopAppearanceRoot({ children }: { children: ReactNode }) {
   const onPlayerRoute = useMatch("/now-playing") !== null;
@@ -13,6 +14,15 @@ export function DesktopAppearanceRoot({ children }: { children: ReactNode }) {
   const windowsDesktop = useDesktopAppearanceStore((state) => state.supported) && isTauriRuntime();
   const [Backdrop, setBackdrop] = useState<ComponentType>();
   useEffect(() => { void useDesktopAppearanceStore.getState().init(); }, []);
+  useEffect(() => {
+    if (!windowsDesktop) return;
+    const close = () => { void setNotch(false); };
+    window.addEventListener("pagehide", close);
+    return () => {
+      window.removeEventListener("pagehide", close);
+      close();
+    };
+  }, [windowsDesktop]);
   useEffect(() => {
     if (!ambient || Backdrop) return;
 

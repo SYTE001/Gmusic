@@ -85,6 +85,30 @@ function scheduleAutoDismiss(onDismiss: () => void, delayMs: number) {
   }, delayMs);
 }
 
+function promoteNext(queue: NotificationItem[]) {
+  const [next, ...rest] = queue;
+  if (!next) {
+    useDynamicIslandStore.setState({ current: null, stage: "idle", queue: [] });
+    return;
+  }
+  useDynamicIslandStore.setState({ current: next, queue: rest, stage: "initial" });
+  expandTimeout = setTimeout(() => {
+    useDynamicIslandStore.setState({ stage: "expanded" });
+    scheduleAutoDismiss(() => useDynamicIslandStore.getState().dismissNotification(), AUTO_DISMISS_DELAY_MS);
+  }, EXPAND_DELAY_MS);
+}
+
+export function clearMediaNotifications() {
+  const { current, queue } = useDynamicIslandStore.getState();
+  const errors = queue.filter(item => item.kind !== "media");
+  if (current?.kind === "media") {
+    clearAllTimers();
+    promoteNext(errors);
+  } else if (errors.length !== queue.length) {
+    useDynamicIslandStore.setState({ queue: errors });
+  }
+}
+
 export const useDynamicIslandStore = create<DynamicIslandStore>((set, get) => ({
   current: null,
   stage: "idle",
@@ -196,19 +220,7 @@ export const useDynamicIslandStore = create<DynamicIslandStore>((set, get) => ({
     clearAllTimers();
     set({ stage: "collapsing" });
 
-    collapseTimeout = setTimeout(() => {
-      const latest = get();
-      if (latest.queue.length > 0) {
-        const [next, ...rest] = latest.queue;
-        set({ current: next, queue: rest, stage: "initial" });
-        expandTimeout = setTimeout(() => {
-          set({ stage: "expanded" });
-          scheduleAutoDismiss(() => get().dismissNotification(), AUTO_DISMISS_DELAY_MS);
-        }, EXPAND_DELAY_MS);
-      } else {
-        set({ current: null, stage: "idle" });
-      }
-    }, COLLAPSE_DURATION_MS);
+    collapseTimeout = setTimeout(() => promoteNext(get().queue), COLLAPSE_DURATION_MS);
   },
 
   pauseAutoDismiss: () => {
