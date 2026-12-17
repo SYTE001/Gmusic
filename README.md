@@ -4,8 +4,6 @@ An offline-first music player for Windows and the web. Bring your own audio file
 
 [Windows downloads](https://github.com/SYTE001/Gmusic/releases) · [Open the web player](https://gmusic-tawny.vercel.app/) · [Release notes](RELEASE_NOTES.md) · [Report an issue](https://github.com/SYTE001/Gmusic/issues/new)
 
-![GMusic web player showing synchronized lyrics with the current line highlighted](docs/screenshots/gmusic-lyrics.webp)
-
 ## Get started
 
 | Platform | How to start |
