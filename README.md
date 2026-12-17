@@ -1,28 +1,42 @@
-# Gmusic
+# GMusic
 
-GMusic is an offline-first personal music player for Windows and the web. Import your own audio, build playlists and follow synchronized lyrics. Local playback needs no account. Cloud sync is optional. Online artwork and lyrics searches require a connection.
+An offline-first music player for Windows and the web. Bring your own audio files, build playlists and follow synchronized lyrics. Local playback works without an account.
 
-## Windows x64
+[Windows downloads](https://github.com/SYTE001/Gmusic/releases) · [Open the web player](https://gmusic-tawny.vercel.app/) · [Release notes](RELEASE_NOTES.md) · [Report an issue](https://github.com/SYTE001/Gmusic/issues/new)
 
-**1.2.0 is the proposed first Windows release.** See the [release notes](RELEASE_NOTES.md) and [installation and upgrade guide](docs/desktop/INSTALL.md). When published, installers and checksums will be available on [GitHub Releases](https://github.com/SYTE001/Gmusic/releases).
+![GMusic web player showing synchronized lyrics with the current line highlighted](docs/screenshots/gmusic-lyrics.webp)
 
-On Windows, choose **Settings > Appearance > Mini Player** to show Notch Island at the top of the screen. Hover to expand the controls. You can also toggle it from the player menu.
+## Get started
+
+| Platform | How to start |
+| --- | --- |
+| Windows x64 | Open [GitHub Releases](https://github.com/SYTE001/Gmusic/releases) and choose the EXE for your account or the MSI for all users. See the [installation guide](docs/desktop/INSTALL.md) for requirements and checksum verification. |
+| Web | Open the [web player](https://gmusic-tawny.vercel.app/) in a modern browser. Install it as a progressive web app where supported. |
+
+Windows installers appear under **Assets** after publication. Both v1.2.0 installers are unsigned. Windows may display an unknown publisher warning.
+
+Open **Your Library**, select **Import music** and choose a local file. Use **Folder** to add a collection where folder access is supported.
 
 ## Features
 
-- **Local library** — Import files or whole folders. Metadata is parsed locally for MP3, M4A, FLAC, and Ogg/Opus (ID3, MP4, FLAC, and Vorbis tags), with filename fallbacks and duplicate detection.
+- **Library** — Browse by song, album or artist. Edit titles and artists, choose cover art and organize multiple tracks at once. Relink files if you move them.
+- **Playback** — Reorder the queue, play a song next, shuffle, repeat or set a sleep timer. Resume your previous session when you return.
+- **Lyrics** — Import LRC or TXT files or search online. Select a timed line to seek. Word highlighting appears only when the source includes word timings.
+- **Windows controls** — Open a floating player or enable Notch Island under **Settings > Appearance > Mini Player**. Hover at the top of the screen to expand its controls.
+- **Keyboard search** — Press `Ctrl+K` or `Cmd+K` to find songs, playlists and commands.
+- **Backups** — Export library metadata to JSON. Back up your original audio files separately.
 
-- **Full playback engine** — Queue with drag and keyboard reordering, shuffle, repeat off/all/one, play next, and session restore. Queue and playback position survive a reload.
+### Web player screenshots
 
-- **Synced lyrics** — Automatic lookup from multiple providers, plus manual `.lrc` / `.txt` import. Plain, line-synced, and word-by-word lyrics are supported — word highlighting is only shown when the lyrics data actually contains word timing.
+| Library | Playback queue |
+| --- | --- |
+| [![Library with songs, playlists and import controls](docs/screenshots/gmusic-library.webp)](docs/screenshots/gmusic-library.webp) | [![Playback queue with the current track and upcoming songs](docs/screenshots/gmusic-queue.webp)](docs/screenshots/gmusic-queue.webp) |
 
-- **Honest track states** — Every track shows how it can play: retained file access, a copy stored in the app, re-import required, or cloud. Broken tracks get a dedicated page to restore, relink, or re-import them.
+## Storage and privacy
 
-- **Local-first storage** — The browser stores your library in IndexedDB. Windows uses SQLite for library records. Export and restore your library metadata as a validated JSON backup.
+Windows stores library records in SQLite. The web player uses IndexedDB and caches the application shell for offline use. File access and available codecs depend on the browser or WebView2 runtime. Keep original files accessible when playing from their location.
 
-- **Installable PWA** — Install it like an app. The service worker caches only the app shell, never your audio, so your library keeps working fully offline.
-
-- **Command palette** — Press `Ctrl+K` / `Cmd+K` to search songs and playlists and trigger playback actions without leaving the keyboard.
+Online artwork and lyrics searches can send track details to external providers. Cloud sync is optional. GMusic has no analytics or advertising.
 
 ## Tech stack
 
@@ -37,18 +51,18 @@ On Windows, choose **Settings > Appearance > Mini Player** to show Notch Island 
 | Cloud (optional) | Supabase, Cloudflare R2, Cloudflare Workers |
 | Desktop (optional) | Tauri 2 |
 
-## Quick start
+## Run from source
 
-Requirements: Node.js 20+ and npm.
+Use Node.js and npm. CI uses Node.js 26.13.1. For Windows builds, see the [desktop build instructions](docs/desktop/RELEASE.md#reproducible-inputs-and-build-commands).
 
 ```bash
 git clone https://github.com/SYTE001/Gmusic.git
 cd Gmusic
-npm install
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5173, import some audio files, and press play. That is the whole setup — local mode needs no environment variables.
+Open http://localhost:5173. Local playback requires no environment variables.
 
 | Command | What it does |
 | --- | --- |
@@ -59,29 +73,6 @@ Open http://localhost:5173, import some audio files, and press play. That is the
 | `npm run lint` | ESLint |
 | `npm test` | Run the Vitest suite |
 | `npm run desktop:dev` | Run the optional Tauri desktop build |
-
-## How it works
-
-Playback timing never goes through React state. One shared `HTMLAudioElement`, owned by the audio engine, is the single clock for progress, queue transitions, and lyric synchronization.
-
-When a track plays, sources resolve locally first — session file, stored copy, retained file handle, then cloud — so a local track never waits on the network.
-
-On Windows Desktop, imports keep valid embedded titles and artists. When a tag is
-missing, GMusic can read either filename order using a matching tag, a known local
-artist, or a clear version suffix. If the order is unclear, the filename stays
-as the title and a missing artist displays as Unknown Artist.
-
-To correct a previously imported track, open **Settings → Library Metadata**,
-choose **Edit**, update **Track Title** and **Track Artist**, and save. This updates
-the library entry in place and preserves the audio file, playlists, likes, playback
-history, and attached lyrics.
-
-```text
-UI (pages and components)
-  -> Zustand stores (playback, library, lyrics, settings, cloud)
-    -> Services (audio engine, import, lyrics, backup, IndexedDB)
-      -> IndexedDB / File System Access / optional cloud clients
-```
 
 ## Optional cloud mode
 
@@ -103,12 +94,6 @@ To enable it, copy `.env.example` to `.env.local` and fill in the browser-safe v
 
 Never put a service-role key, JWT secret, or R2 credential in a `VITE_*` variable — everything with that prefix ships in the public bundle. Full setup for Supabase, R2, and the Workers is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 
-## Limitations
-
-- There is no music catalog. Gmusic plays files you already own; it does not stream from any service.
-- Persistent access to your original files works best in Chromium-based browsers via the File System Access API. In other browsers, Gmusic stores its own copy of imported files instead.
-- Playback depends on the audio codecs your browser supports.
-
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md) — layers, playback engine, and source resolution
@@ -117,10 +102,6 @@ Never put a service-role key, JWT secret, or R2 credential in a `VITE_*` variabl
 - [Environment](docs/ENVIRONMENT.md) — every variable and Worker secret
 - [Security](docs/SECURITY.md) — what stays on-device and how cloud access is enforced
 
-## Privacy
-
-Your audio, artwork, and library metadata never leave your device unless you explicitly enable a cloud operation. There is no analytics, telemetry, or tracking. Online lyrics lookups send track metadata only (title, artist, album, duration) — never audio.
-
 ## License
 
-MIT
+[MIT](LICENSE)
