@@ -1,3 +1,11 @@
+# Phase 2 ? Rust library and optional cloud integration
+
+Reused the tagged Rust repository/schema, parser, matching, provider, cache and image modules via source paths with ordinary Rust adapters. Added bounded DB worker, incremental blob reads, history, edits, session repair, folder import and relink. Opt-in cloud uses GMUSIC_SUPABASE_URL, GMUSIC_SUPABASE_ANON_KEY and GMUSIC_WORKER_URL. Credentials and signed URLs are memory-only. Sync covers metadata, playlists and lyrics. Audio upload is separate and explicit. Playback resolves file, managed copy then refreshable 256 KiB remote ranges.
+
+Passed cargo test --release --locked -j 2 --lib -- --skip audio:: --skip queue:: --skip decode:: --test-threads=2 (85), then --lib cloud:: (14 including new loopback cases), cargo check --release --locked -j 2, cargo fmt -- --check and git diff --check. No live account or R2 verification. Conflicting changes, destructive remote deletion and membership removals are not applied. Remote artwork bytes are not transferred. Failed metadata writes after a verified upload may need recovery. Keep v1 available for these gaps.
+
+Next step is Phase 3 Slint UI connected to these workers.
+
 # Phase 1 ? streaming audio and playback state
 
 One controller owns a Rodio default sink, packet decoding worker, generation-specific PCM pipes (16,384 frames each), gain, queue, shuffle/repeat, sleep and retry. Reopenable Input supports remote sources. Device callback errors or stalled output require Play to reconnect. Windows release smoke showed session peaks 0.023747 / 0 / 0.022697 on play, pause and resume and a 26.54 MiB working-set spot sample. No audible or long-run certification.
