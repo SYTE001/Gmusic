@@ -59,6 +59,7 @@ fn image(p: Picture) -> Image {
     )
 }
 enum Reply {
+    ImportAborted,
     History(Box<gmusic_probe::persistence::models::TrackDto>),
     Library(Catalog, Vec<PlaylistDto>, HashMap<String, Input>),
     Init(Session, serde_json::Value),
@@ -74,6 +75,9 @@ struct App {
     lyrics: Option<TrackLyricsDto>,
     group: Option<(String, String)>,
     transport: Transport,
+    // The DB can be ahead of the controller during startup or import.
+    // Only acknowledgements in transport FIFO order can enable writes.
+    pending_restores: std::cell::Cell<usize>,
     queue: Vec<String>,
     db: Worker,
     ops: Arc<Mutex<Ops>>,
@@ -128,6 +132,7 @@ impl App {
             lyrics: None,
             group: None,
             transport: Transport::new(),
+            pending_restores: std::cell::Cell::new(1),
             queue: vec![],
         })
     }
@@ -245,6 +250,7 @@ impl App {
         f: [String; 3],
         paths: Vec<PathBuf>,
     ) -> Result<(), String> {
+        let importing = a == "import-confirm";
         let (ops, tx, art) = (self.ops.clone(), self.tx.clone(), self.art.clone());
         self.db.submit(move |l| {
             let mut ops = ops.lock().unwrap();
@@ -315,6 +321,9 @@ impl App {
                         if a == "logout" && outcome.is_err() {
                             snapshot(l, &ops, &tx)?;
                         }
+                        if importing && outcome.is_err() {
+                            let _ = tx.send(Reply::ImportAborted);
+                        }
                         let msg = outcome?;
                         if !matches!(a.as_str(), "lookup" | "backup" | "export") {
                             art.lock().unwrap().invalidate(&id);
@@ -335,11 +344,16 @@ impl App {
             })();
             let _ = tx.send(Reply::Done(a, result));
             Ok(())
-        })
+        })?;
+        if importing {
+            self.pending_restores.update(|n| n + 1);
+        }
+        Ok(())
     }
 
     fn reply(&mut self, u: &Main, r: Reply) -> Result<(), String> {
         match r {
+            Reply::ImportAborted => self.pending_restores.update(|n| n.saturating_sub(1)),
             Reply::History(t) => {
                 if let Some(&i) = self.catalog.by_id.get(&t.id) {
                     self.catalog
@@ -451,7 +465,8 @@ impl App {
                     self.view(u)
                 }
             }
-            Update::Save(s) => self.db.submit(move |l| l.save_session(&s))?,
+            Update::Restored => self.pending_restores.update(|n| n.saturating_sub(1)),
+            Update::Save(s) => self.save_if_restored(s)?,
             Update::Played(id) => self.history(id, true)?,
             Update::Error(id, f) => {
                 if matches!(f, Failure::Missing) {
@@ -494,6 +509,18 @@ impl App {
             let _ = tx.send(Reply::History(Box::new(l.track(&id)?)));
             Ok(())
         })
+    }
+    fn save_if_restored(&self, session: Session) -> Result<(), String> {
+        if self.pending_restores.get() == 0 {
+            self.db.submit(move |l| l.save_session(&session))?;
+        }
+        Ok(())
+    }
+    fn shutdown(&mut self) -> Result<(), String> {
+        if let Some(s) = self.transport.finish() {
+            self.save_if_restored(s)?
+        }
+        Ok(())
     }
     fn pump(&mut self, u: &Main) {
         while let Ok(r) = self.transport.updates.try_recv() {
@@ -719,10 +746,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     slint::run_event_loop()?;
     timer.stop();
     panel.borrow_mut().take();
-    let mut c = app.borrow_mut();
-    if let Some(s) = c.transport.finish() {
-        c.db.submit(move |l| l.save_session(&s))?
-    }
+    app.borrow_mut().shutdown()?;
     Ok(())
 }
 fn main() {
@@ -739,5 +763,57 @@ fn main() {
                 MB_ICONERROR,
             );
         }
+    }
+}
+#[cfg(test)]
+mod shutdown_tests {
+    use super::*;
+    #[test]
+    fn close_during_confirm_does_not_erase_imported_volume() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("preview");
+        let source = temp.path().join("backup.json");
+        std::fs::write(&source,r#"{"app":"local-music","schemaVersion":1,"tracks":[],"lyrics":[],"playlists":[],"preferences":{"volume":0.25}}"#).unwrap();
+        let mut app = App::new(folder.clone(), vec![]).unwrap();
+        while !matches!(
+            app.rx.recv_timeout(Duration::from_secs(3)).unwrap(),
+            Reply::Init(..)
+        ) {}
+        app.pending_restores.set(0); // Startup restore already acknowledged.
+        app.dispatch(
+            "backup".into(),
+            String::new(),
+            Default::default(),
+            vec![source],
+        )
+        .unwrap();
+        app.dispatch(
+            "import-confirm".into(),
+            String::new(),
+            Default::default(),
+            vec![],
+        )
+        .unwrap();
+        app.shutdown().unwrap();
+        drop(app);
+        let l = Library::open(&folder).unwrap();
+        assert_eq!(l.session().unwrap().volume, Some(0.25));
+    }
+    #[test]
+    fn exit_before_initial_reply_preserves_checkpoint() {
+        let temp = tempfile::tempdir().unwrap();
+        let l = Library::open(temp.path()).unwrap();
+        let prior = serde_json::json!({"ids":["saved"],"index":0,"position_ms":4567,"volume":0.2});
+        let mut l = l;
+        repo::put_pref_json(&mut l.db, "native-session", &prior).unwrap();
+        drop(l);
+        let mut app = App::new(temp.path().to_owned(), vec![]).unwrap();
+        app.shutdown().unwrap();
+        drop(app);
+        let l = Library::open(temp.path()).unwrap();
+        assert_eq!(
+            repo::get_pref_json(&l.db, "native-session").unwrap(),
+            Some(prior)
+        );
     }
 }

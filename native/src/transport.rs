@@ -34,6 +34,7 @@ pub enum Cmd {
 }
 
 pub enum Update {
+    Restored,
     Tick(Tick),
     Queue(Vec<String>, usize),
     Save(Session),
@@ -386,7 +387,11 @@ impl Controller {
             if matches!(cmd, Some(Cmd::Stop)) {
                 break;
             }
+            let restoring = matches!(cmd, Some(Cmd::Restore(_)));
             let mut publish = cmd.is_some_and(|cmd| self.command(cmd));
+            if restoring && tx.send(Update::Restored).is_err() {
+                break;
+            }
             let p = &self.player;
             let index = p.queue.index;
             let before = p.queue.current().unwrap_or_default().to_owned();
