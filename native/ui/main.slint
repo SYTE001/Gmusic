@@ -1,0 +1,389 @@
+import { Slider, ListView, ScrollView, LineEdit, TextEdit, AboutSlint, Palette } from "std-widgets.slint";
+
+export struct Song { id:string, title:string, artist:string, album:string, time:string, liked:bool, art:image, group:bool, selected:bool }
+export struct Verse { text:string, timed:bool }
+export global Theme {
+    in-out property <bool> light;
+    in-out property <bool> ambient;
+    in-out property <color> tint: #52688d;
+    out property <color> paper: light ? #f5f5f7 : #09090b;
+    out property <color> surface: light ? #ffffff : #111113;
+    out property <color> over: light ? #e8e8ec : #202024;
+    out property <color> ink: light ? #171719 : #f5f5f7;
+    out property <color> faint: light ? #64646b : #a1a1aa;
+    out property <color> rule: light ? #e4e4e7 : #26262b;
+}
+export component Label inherits Text {
+    color: Theme.ink; font-size: 14px;
+    overflow: elide; vertical-alignment: center;
+}
+export component Click inherits Rectangle {
+    in property <string> name;
+    in property <bool> selected;
+    callback hit();
+    height: 34px; border-radius: 7px;
+    background: area.has-hover || selected ? Theme.over : transparent;
+    border-color: focus.has-focus ? Theme.faint : transparent; border-width: 1px;
+    accessible-role: button; accessible-label: name;
+    accessible-action-default => {root.hit();}
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {root.hit();return accept;} return reject;
+        }
+    }
+    @children
+    area := TouchArea { mouse-cursor: pointer; clicked => {focus.focus();root.hit();} }
+}
+export component Tool inherits Click {
+    in property <image> icon;
+    in property <color> ink: self.selected ? Theme.ink : Theme.faint;
+    width: 34px;
+    Image {width:19px;height:19px;source:root.icon;colorize:root.ink;image-fit:contain;}
+}
+export component Action inherits Click {
+    in property <bool> primary;
+    min-width: txt.preferred-width + 26px;
+    background: primary ? Theme.ink : self.selected ? Theme.over : Theme.surface;
+    border-color: self.selected ? Theme.faint : Theme.rule;
+    txt := Label {text:root.name;horizontal-alignment:center;color: root.primary ? Theme.paper : Theme.ink;font-size:13px;font-weight:600;}
+}
+component Nav inherits Click {
+    in property <image> icon;
+    height: 38px;
+    HorizontalLayout {
+        padding-left: 12px; spacing: 12px; padding-right:8px;
+        Rectangle {width:19px; Image {width:19px;height:19px;source:root.icon;colorize:root.selected ? Theme.ink : Theme.faint;}}
+        Label {text:root.name; font-weight: root.selected ? 650 : 500;}
+    }
+}
+component Cover inherits Rectangle {
+    in property <image> picture;
+    border-radius:6px;clip:true;background:Theme.over;
+    if root.picture.width == 0 : Image {width:40%;height:40%;source:@image-url("icons/MusicNote.svg");colorize:Theme.faint;}
+    if root.picture.width > 0 : Image {source:root.picture;image-fit:cover;}
+}
+export component Main inherits Window {
+    title:"GMusic Native Preview";no-frame:true;
+    preferred-width:1120px;preferred-height:700px;min-width:860px;min-height:560px;
+    background:Theme.paper;default-font-family:"Segoe UI";default-font-size:14px;
+    icon:@image-url("../../public/brand/logo-mark.png");
+    in-out property <bool> light <=> Theme.light;
+    in-out property <bool> ambient <=> Theme.ambient;
+    in-out property <color> tint <=> Theme.tint;
+    in-out property <bool> reduced;
+    in-out property <bool> centered;
+    in-out property <int> lyric-size:24;
+    in-out property <string> page:"Home";
+    in-out property <string> heading:"Home";
+    in-out property <string> query;
+    in-out property <string> sort:"Added";
+    in-out property <string> message;
+    in-out property <[Song]> rows;
+    in-out property <[string]> playlists;
+    in-out property <int> selection-count;
+    in-out property <int> queue-index:-1;
+    in-out property <int> playlist:-1;
+    in-out property <string> track;
+    in-out property <string> title-text:"Nothing playing";
+    in-out property <string> artist;
+    in-out property <string> album;
+    in-out property <string> state;
+    in-out property <bool> liked;
+    in-out property <image> cover;
+    in-out property <bool> playing;
+    in-out property <bool> shuffle;
+    in-out property <int> repeat-mode;
+    in-out property <float> volume:1;
+    in-out property <bool> muted;
+    in-out property <float> position;
+    in-out property <float> duration;
+    in-out property <string> elapsed:"0:00";
+    in-out property <string> length-text:"–:–";
+    in-out property <string> sleep;
+    in-out property <[Verse]> lines;
+    in-out property <int> active-line:-1;
+    in-out property <string> word;
+    in-out property <int> offset;
+    in-out property <bool> signed-in;
+    in-out property <string> modal;
+    in-out property <string> target;
+    in-out property <string> field;
+    in-out property <string> second;
+    in-out property <string> third;
+    in-out property <[string]> choices;
+    in-out property <bool> busy;
+    callback action(string,int);
+    callback navigate(string);
+    callback thumbnail(int);
+    callback seek(float);
+    callback gain(float);
+    callback chrome(string);
+    public function find() {search.focus();search.select-all();}
+    public function dismiss() {root.modal="";root.field="";root.second="";root.third="";}
+    private property <bool> now: page=="Now Playing" || page=="Lyrics";
+    forward-focus: keys;
+    keys := FocusScope { enabled:root.modal=="";x:0;y:0;width:100%;height:100%;
+        key-pressed(e) => {
+            if e.text==Key.Escape {if root.modal!="" {root.dismiss();} else {root.query="";root.navigate("Songs");}return accept;}
+            if root.modal!="" {return reject;}
+            if e.modifiers.control && (e.text=="f" || e.text=="k"){root.find();return accept;}
+            if e.modifiers.control && e.text=="o"{root.action("audio",0);return accept;}
+            if !search.has-focus && e.text==" "{root.action("toggle",0);return accept;}
+            return reject;
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                height:38px; padding-left:18px;
+                Rectangle {
+                    Label {text:"GMusic";font-size:12px;font-weight:600;color:Theme.faint;}
+                    TouchArea {pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {root.chrome("drag");}} double-clicked=>{root.chrome("maximize");}}
+                }
+                Click {name:"About";width:68px;Label{text:"About";font-size:12px;horizontal-alignment:center;color:Theme.faint;} hit=>{root.modal="About";}}
+                Tool {name:"Minimize";icon:@image-url("icons/WindowMinimize.svg");hit=>{root.chrome("minimize");}}
+                Tool {name:"Maximize or restore";icon:@image-url("icons/WindowMaximize.svg");hit=>{root.chrome("maximize");}}
+                Tool {name:"Close";icon:@image-url("icons/Close.svg");hit=>{root.chrome("close");}}
+            }
+            HorizontalLayout {
+                enabled-area := Rectangle {
+                    width:root.width > 950px ? 222px : 186px;
+                    background:Theme.surface;
+                    VerticalLayout {
+                        padding:14px;spacing:5px;
+                        Image {height:52px;source:root.light ? @image-url("../../public/brand/logo-full-light.png") : @image-url("../../public/brand/logo-full.png");image-fit:contain;}
+                        search := LineEdit {placeholder-text:"Search   Ctrl+K";text <=> root.query;edited(t)=>{root.action("search",0);} accepted(t)=>{root.action("search",0);}}
+                        Rectangle {height:7px;}
+                        Nav {name:"Home";icon:@image-url("icons/Home.svg");selected:root.page=="Home";hit=>{root.navigate("Home");}}
+                        Nav {name:"Your Library";icon:@image-url("icons/Library.svg");selected:root.page=="Songs"||root.page=="Artists"||root.page=="Albums"||root.page=="Broken";hit=>{root.navigate("Songs");}}
+                        Nav {name:"Liked Songs";icon:@image-url("icons/Heart.svg");selected:root.page=="Liked Songs";hit=>{root.navigate("Liked Songs");}}
+                        Nav {name:"Recent";icon:@image-url("icons/Clock.svg");selected:root.page=="Recent";hit=>{root.navigate("Recent");}}
+                        Rectangle {height:1px;background:Theme.rule;}
+                        Nav {name:"New playlist";icon:@image-url("icons/Plus.svg");hit=>{root.field="";root.modal="New playlist";}}
+                        ListView {
+                            for item[i] in root.playlists: Nav {name:item;icon:@image-url("icons/Playlist.svg");selected:root.page=="Playlist"&&root.playlist==i;hit=>{root.action("playlist",i);}}
+                        }
+                        Nav {name:"Settings";icon:@image-url("icons/Settings.svg");selected:root.page=="Settings";hit=>{root.navigate("Settings");}}
+                    }
+                }
+                Rectangle {
+                    background:root.ambient ? Theme.paper.mix(root.tint,0.12) : Theme.paper;
+                    VerticalLayout {
+                        padding-left:26px;padding-right:26px;padding-top:16px;padding-bottom:10px;spacing:14px;
+                        HorizontalLayout {
+                            height:44px;spacing:8px;
+                            Label {text:root.heading;font-weight:700;font-size:28px;horizontal-stretch:1;}
+                            if root.page=="Playlist": Tool {name:"Rename playlist";icon:@image-url("icons/More.svg");hit=>{root.action("rename-playlist",0);}}
+                            if root.page=="Playlist": Action {name:"Delete";hit=>{root.action("delete-playlist",0);}}
+                            if root.page=="Queue": Action {name:"Clear upcoming";hit=>{root.action("clear",0);}}
+                            if !root.now && root.page!="Settings" && root.page!="Queue": Action {name:"Add folder";hit=>{root.action("folder",0);}}
+                            if !root.now && root.page!="Settings" && root.page!="Queue": Action {name:"Import music";primary:true;hit=>{root.action("audio",0);}}
+                            if root.now: Action {name:root.page=="Lyrics"?"Now Playing":"Lyrics";hit=>{root.navigate(self.name);}}
+                        }
+                        if root.page=="Songs"||root.page=="Artists"||root.page=="Albums"||root.page=="Broken": HorizontalLayout {
+                            height:34px;spacing:6px;
+                            for tab in ["Songs","Albums","Artists","Broken"]: Action {name:tab;selected:root.page==tab;hit=>{root.navigate(tab);}}
+                            Rectangle {}
+                            if root.selection-count>0: Action {name:root.selection-count+" selected";hit=>{root.action("batch",0);}}
+                            Action {name:root.sort;hit=>{root.action("sort",0);}}
+                        }
+                        if root.page=="Home" && root.rows.length>0: Rectangle {
+                            height:120px;background:Theme.surface;border-radius:12px;
+                            HorizontalLayout {padding:14px;spacing:18px;
+                                Cover {picture:root.cover;width:92px;height:92px;}
+                                VerticalLayout {alignment:center;spacing:5px;
+                                    Label {text:root.track==""?"Your music":root.title-text;font-size:21px;font-weight:700;}
+                                    Label {text:root.track==""?root.rows.length+" local library tracks":root.artist;color:Theme.faint;}
+                                }
+                                Action {name:root.track==""?"Play library":"Now Playing";primary:true;hit=>{if root.track=="" {root.action("play",0);} else {root.navigate("Now Playing");}}}
+                            }
+                        }
+                        if !root.now && root.page!="Settings" && root.rows.length==0: VerticalLayout {
+                            alignment:center;spacing:12px;
+                            Image {source:@image-url("icons/MusicNote.svg");colorize:Theme.faint;height:50px;width:50px;}
+                            Label {text:root.query!=""?"No matches":root.page=="Home"||root.page=="Songs"?"Add your first song":"Nothing here yet";horizontal-alignment:center;font-size:20px;font-weight:600;}
+                            Label {text:root.query!=""?"Try another title, album or artist.":root.page=="Queue"?"Play a song or add one to the queue.":"Import audio files or choose a folder from your computer.";horizontal-alignment:center;color:Theme.faint;}
+                        }
+                        if !root.now && root.page!="Settings" && root.rows.length>0: VerticalLayout {
+                            spacing:6px;
+                            Label {height:24px;text:root.page=="Home"?"Recently added":root.rows.length+" items";font-size:13px;color:Theme.faint;}
+                            ListView {
+                                for row[i] in root.rows: Rectangle {
+                                    height:54px;border-radius:7px;
+                                    background:(root.page=="Queue" ? root.queue-index==i : row.id==root.track && !row.group) || row.selected ? Theme.over : transparent;
+                                    HorizontalLayout {
+                                        padding-left:4px;padding-right:4px;spacing:8px;
+                                        if root.page=="Songs": Click {width:24px;name:row.selected?"Deselect":"Select";selected:row.selected;hit=>{root.action("select",i);}
+                                            Label {text:row.selected?"☑":"☐";horizontal-alignment:center;color:Theme.faint;}
+                                        }
+                                        Click {name:"Play "+row.title;horizontal-stretch:1;height:52px;
+                                            hit=>{root.action("play",i);}
+                                            HorizontalLayout {padding-left:5px;spacing:12px;
+                                                Cover {width:38px;height:38px;picture:row.art;}
+                                                VerticalLayout {alignment:center;spacing:2px;
+                                                    Label {text:row.title;font-weight:600;}
+                                                    Label {text:row.artist;font-size:12px;color:Theme.faint;}
+                                                }
+                                                if root.width>970px: Label {width:150px;text:row.album;font-size:13px;color:Theme.faint;}
+                                                Label {width:54px;text:row.time;font-size:12px;color:Theme.faint;}
+                                            }
+                                        }
+                                        if !row.group && root.page!="Queue": Tool {name:row.liked?"Unlike":"Like";icon:@image-url("icons/Heart.svg");ink:row.liked?#ea5272:Theme.faint;hit=>{root.action("like",i);}}
+                                        if root.page=="Queue": Action {name:"Up";hit=>{root.action("up",i);}}
+                                        if root.page=="Queue": Action {name:"Down";hit=>{root.action("down",i);}}
+                                        if root.page=="Queue": Tool {name:"Remove from queue";icon:@image-url("icons/Close.svg");hit=>{root.action("dequeue",i);}}
+                                        if !row.group && root.page!="Queue": Tool {name:"Track options";icon:@image-url("icons/More.svg");hit=>{root.action("options",i);}}
+                                    }
+                                    init => {root.thumbnail(i);}
+                                }
+                            }
+                        }
+                        if root.now: HorizontalLayout {
+                            spacing:26px;
+                            VerticalLayout {alignment:center;spacing:10px;
+                                width:root.page=="Lyrics" ? min(245px,root.width * 0.22) : min(350px,root.height * 0.41);
+                                Cover {picture:root.cover;height:self.width;border-radius:14px;}
+                                Label {text:root.title-text;font-size:22px;font-weight:650;}
+                                Label {text:root.artist;color:Theme.faint;}
+                                Label {text:root.album;color:Theme.faint;}
+                            }
+                            if root.page=="Now Playing": VerticalLayout {
+                                spacing:12px;alignment:center;
+                                Label {text:root.state;color:Theme.faint;}
+                                Action {name:root.liked?"Remove from liked":"Like song";hit=>{root.action("current-like",0);}}
+                                Action {name:"Track options";hit=>{root.action("current-options",0);}}
+                                Action {name:"Open queue";hit=>{root.navigate("Queue");}}
+                                Action {name:root.sleep==""?"Sleep timer":root.sleep;hit=>{root.action("sleep-menu",0);}}
+                            }
+                            if root.page=="Lyrics": VerticalLayout {
+                                spacing:12px;
+                                HorizontalLayout {spacing:5px;height:34px;
+                                    Action {name:"Import";hit=>{root.action("lyrics",0);}}
+                                    Action {name:"Edit";hit=>{root.action("edit-lyrics",0);}}
+                                    Action {name:"Search online";hit=>{root.action("lookup",0);}}
+                                    Rectangle {}
+                                }
+                                if root.lines.length==0: Label {text:"No lyrics attached";color:Theme.faint;}
+                                list := ListView {
+                                    property <int> active:root.active-line;
+                                    changed active => {if self.active>=0 {self.ensure-row-visible(self.active,root.reduced ? ScrollBehavior.instant : ScrollBehavior.smooth);}}
+                                    for verse[i] in root.lines: Click {
+                                        name:verse.text;
+                                        height:max(48px,verse-text.preferred-height + 18px);
+                                        hit=>{if verse.timed {root.action("line",i);}}
+                                        verse-text := Label {text:verse.text;wrap:word-wrap;font-size:root.lyric-size * 1px;font-weight:650;color:root.active-line==i ? Theme.ink : Theme.faint;horizontal-alignment: root.centered ? center : left;}
+                                    }
+                                }
+                                Label {text:root.word;font-size:18px;font-weight:700;height:26px;}
+                                HorizontalLayout {height:34px;spacing:6px;
+                                    Action {name:"−100 ms";hit=>{root.action("offset",-100);}}
+                                    Label {text:root.offset+" ms";horizontal-alignment:center;}
+                                    Action {name:"+100 ms";hit=>{root.action("offset",100);}}
+                                }
+                            }
+                        }
+                        if root.page=="Settings": ScrollView {
+                            VerticalLayout {spacing:14px;padding:4px;
+                                Label {text:"Appearance";font-size:18px;font-weight:650;}
+                                HorizontalLayout {spacing:8px;
+                                    Action {name:"Dark";selected:!root.light;hit=>{root.light=false;root.action("prefs",0);}}
+                                    Action {name:"Light";selected:root.light;hit=>{root.light=true;root.action("prefs",0);}}
+                                    Action {name:"Classic";selected:!root.ambient;hit=>{root.ambient=false;root.action("prefs",0);}}
+                                    Action {name:"Soft Ambient";selected:root.ambient;hit=>{root.ambient=true;root.action("prefs",0);}}
+                                }
+                                HorizontalLayout {spacing:8px;
+                                    Action {name:root.reduced?"Reduced motion":"Full motion";hit=>{root.reduced=!root.reduced;root.action("prefs",0);}}
+                                    Action {name:root.centered?"Centered lyrics":"Left lyrics";hit=>{root.centered=!root.centered;root.action("prefs",0);}}
+                                    Action {name:"Lyrics "+root.lyric-size+" px";hit=>{root.lyric-size=root.lyric-size>=32 ? 18 : root.lyric-size + 2;root.action("prefs",0);}}
+                                }
+                                Label {text:"Playback";font-size:18px;font-weight:650;}
+                                Action {name:root.sleep==""?"Sleep timer":root.sleep;hit=>{root.action("sleep-menu",0);}}
+                                Label {text:"Cloud";font-size:18px;font-weight:650;}
+                                Label {text:root.signed-in?"Sync shares metadata, playlists and lyrics. Upload audio per song.":"Optional. Local playback works without an account.";color:Theme.faint;}
+                                HorizontalLayout {spacing:8px;
+                                    if !root.signed-in: Action {name:"Sign in";hit=>{root.dismiss();root.modal="Sign in";}}
+                                    if !root.signed-in: Action {name:"Create account";hit=>{root.dismiss();root.modal="Create account";}}
+                                    if root.signed-in: Action {name:"Sync now";hit=>{root.action("sync",0);}}
+                                    if root.signed-in: Action {name:"Sign out";hit=>{root.action("logout",0);}}
+                                }
+                                Label {text:"Keyboard shortcuts";font-size:18px;font-weight:650;}
+                                Label {text:"Ctrl+K  Search     Ctrl+O  Import     Space  Play or pause     Esc  Back";color:Theme.faint;}
+                            }
+                        }
+                        if root.message!="": Label {text:root.message;color:Theme.ink;height:38px;wrap:word-wrap;font-size:13px;}
+                    }
+                }
+            }
+            Rectangle {height:1px;background:Theme.rule;}
+            Rectangle {height:94px;background:Theme.surface;
+                HorizontalLayout {padding:16px;spacing:14px;
+                    Click {name:"Now Playing";width:parent.width * 0.26;height:62px;
+                        hit=>{root.navigate("Now Playing");}
+                        HorizontalLayout {spacing:12px;
+                            Cover {width:56px;height:56px;picture:root.cover;}
+                            VerticalLayout {alignment:center;spacing:4px;
+                                Label {text:root.title-text;font-weight:650;}
+                                Label {text:root.artist;color:Theme.faint;font-size:12px;}
+                            }
+                        }
+                    }
+                    VerticalLayout {alignment:center;spacing:4px;
+                        HorizontalLayout {spacing:9px;alignment:center;
+                            Tool {name:"Shuffle";icon:@image-url("icons/Shuffle.svg");selected:root.shuffle;hit=>{root.action("shuffle",0);}}
+                            Tool {name:"Previous";icon:@image-url("icons/Prev.svg");ink:Theme.ink;hit=>{root.action("previous",0);}}
+                            Tool {name:root.playing?"Pause":"Play";icon:root.playing?@image-url("icons/Pause.svg"):@image-url("icons/Play.svg");background:Theme.ink;ink:Theme.paper;width:40px;height:40px;border-radius:20px;hit=>{root.action("toggle",0);}}
+                            Tool {name:"Next";icon:@image-url("icons/Next.svg");ink:Theme.ink;hit=>{root.action("next",0);}}
+                            Tool {name:"Repeat";icon:root.repeat-mode==2?@image-url("icons/RepeatOne.svg"):@image-url("icons/Repeat.svg");selected:root.repeat-mode>0;hit=>{root.action("repeat",0);}}
+                        }
+                        HorizontalLayout {height:22px;spacing:8px;
+                            Label {text:root.elapsed;color:Theme.faint;font-size:12px;width:46px;horizontal-alignment:right;}
+                            Slider {accessible-label:"Seek";maximum:max(1,root.duration);value:root.position;enabled:root.duration>0;released(v)=>{root.seek(v);}}
+                            Label {text:root.length-text;color:Theme.faint;font-size:12px;width:46px;}
+                        }
+                    }
+                    HorizontalLayout {width:parent.width * 0.26;spacing:5px;alignment:end;
+                        Tool {name:"Lyrics";icon:@image-url("icons/Lyrics.svg");selected:root.page=="Lyrics";hit=>{root.navigate("Lyrics");}}
+                        Tool {name:"Queue";icon:@image-url("icons/Queue.svg");selected:root.page=="Queue";hit=>{root.navigate("Queue");}}
+                        Tool {name:"Mute";icon:root.muted?@image-url("icons/VolumeMute.svg"):@image-url("icons/Volume.svg");hit=>{root.action("mute",0);}}
+                        Slider {accessible-label:"Volume";width:root.width>970px?110px:80px;maximum:1;value:root.volume;changed(v)=>{root.gain(v);}}
+                    }
+                }
+            }
+        }
+    }
+    if root.modal!="": Rectangle {
+        background:#00000088;TouchArea {clicked=>{if !root.busy {root.dismiss();}}}
+        Rectangle {
+            width:500px;height:min(root.height - 54px,root.modal=="Edit lyrics"?530px:425px);
+            background:Theme.surface;border-radius:16px;border-width:1px;border-color:Theme.rule;
+            TouchArea {}
+            VerticalLayout {padding:22px;spacing:12px;
+                HorizontalLayout {height:36px;
+                    Label {text:root.modal;font-weight:700;font-size:20px;}
+                    Tool {name:"Dismiss";icon:@image-url("icons/Close.svg");hit=>{root.dismiss();}}
+                }
+                if root.modal=="About": VerticalLayout {
+                    Label {text:"GMusic Native Preview   •   Windows x64";font-weight:600;}
+                    AboutSlint {}
+                }
+                if root.modal=="Edit lyrics": TextEdit {text <=> root.field;placeholder-text:"Paste LRC or plain lyrics";wrap:word-wrap;}
+                if root.modal=="Edit track" || root.modal=="New playlist" || root.modal=="Rename playlist" || root.modal=="Sign in" || root.modal=="Create account": LineEdit {text <=> root.field;placeholder-text:root.modal=="Edit track"?"Title":root.modal=="Sign in"||root.modal=="Create account"?"Email":"Name";}
+                if root.modal=="Edit track": LineEdit {text <=> root.second;placeholder-text:"Artist";}
+                if root.modal=="Edit track": LineEdit {text <=> root.third;placeholder-text:"Album";}
+                if root.modal=="Sign in"||root.modal=="Create account": LineEdit {text <=> root.second;input-type:password;placeholder-text:"Password";}
+                if root.modal=="Remove selected songs": Label {text:"Remove "+root.selection-count+" selected songs from the library and playlists? Original files stay on disk.";wrap:word-wrap;}
+                if root.modal=="Remove song": Label {text:"Remove this song from your library and playlists? The original file will stay on disk.";wrap:word-wrap;}
+                if root.modal=="Delete playlist": Label {text:"Delete this playlist? Its songs will stay in your library.";wrap:word-wrap;}
+                if root.modal=="Upload audio": Label {text:"Upload this song to your private cloud storage?";wrap:word-wrap;}
+                if root.modal=="Track options"||root.modal=="Add to playlist"||root.modal=="Lyrics matches"||root.modal=="Sleep timer": ListView {
+                    for option[i] in root.choices: Click {height:38px;name:option;
+                        Label {text:option;x:10px;width:parent.width - 20px;}
+                        hit=>{root.action("choose",i);}
+                    }
+                }
+                if root.modal!="About"&&root.modal!="Edit lyrics": Rectangle {}
+                Label {text:root.message;font-size:13px;color:Theme.faint;wrap:word-wrap;}
+                if root.modal!="About"&&root.modal!="Track options"&&root.modal!="Lyrics matches"&&root.modal!="Add to playlist"&&root.modal!="Sleep timer": Action {name:root.busy?"Working…":"Confirm";primary:true;hit=>{if !root.busy {root.action("confirm",0);}}}
+            }
+        }
+    }
+}

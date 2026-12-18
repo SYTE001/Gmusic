@@ -1,0 +1,462 @@
+//! Translate Slint callbacks into transport commands and DB jobs. Keep the
+//! dialog target independent of the playing track and the visible row order.
+use crate::{App, Main, transport::Cmd, visual};
+use slint::{Model, ModelRc, SharedString};
+
+const SLEEP: &[(&str, i32)] = &[
+    ("End of this song", -1),
+    ("15 minutes", 15),
+    ("30 minutes", 30),
+    ("45 minutes", 45),
+    ("1 hour", 60),
+    ("Cancel sleep timer", 0),
+];
+
+fn menu(u: &Main, title: &str, items: impl IntoIterator<Item = impl Into<SharedString>>) {
+    u.set_choices(ModelRc::from(
+        items
+            .into_iter()
+            .map(Into::into)
+            .collect::<Vec<SharedString>>()
+            .as_slice(),
+    ));
+    u.set_modal(title.into());
+}
+
+fn one(value: impl Into<String>) -> [String; 3] {
+    [value.into(), String::new(), String::new()]
+}
+
+// Swap the two visible neighbors in the full playlist. Hidden tracks keep
+// their exact positions even when the user reorders a filtered view.
+fn reordered(all: &[String], id: &str, neighbor: &str) -> Result<String, String> {
+    let position = |key: &str| {
+        all.iter()
+            .position(|item| item == key)
+            .ok_or("Playlist changed. Reopen it.")
+    };
+    let mut ordered = all.iter().collect::<Vec<_>>();
+    ordered.swap(position(id)?, position(neighbor)?);
+    serde_json::to_string(&ordered).map_err(|e| e.to_string())
+}
+
+impl App {
+    fn selected_batch(&self, u: &Main) -> Result<Vec<String>, String> {
+        let selected = self.rows.selected_ids();
+        if selected.is_empty()
+            || serde_json::to_string(&selected).map_err(|e| e.to_string())?
+                != u.get_field().as_str()
+        {
+            return Err("Selection changed. Select the songs again.".into());
+        }
+        Ok(selected)
+    }
+
+    pub fn action(&mut self, u: &Main, a: &str, i: i32) -> Result<(), String> {
+        let index = i as usize;
+        let page = u.get_page();
+        if page.as_str() == "Queue"
+            && matches!(a, "up" | "down" | "dequeue" | "play")
+            && self.rows.row_count() != self.queue.len()
+        {
+            return Err("The queue is changing. Try again.".into());
+        }
+        let current = u.get_track().to_string();
+        let send = |cmd| self.transport.send(cmd);
+        match a {
+            "select" => u.set_selection_count(self.rows.toggle_selected(index)? as i32),
+            "batch" => {
+                let ids = self.rows.selected_ids();
+                if ids.is_empty() {
+                    return Err("Select songs first.".into());
+                }
+                u.invoke_dismiss();
+                // An empty target distinguishes a batch from any valid track.
+                u.set_target(Default::default());
+                u.set_field(
+                    serde_json::to_string(&ids)
+                        .map_err(|e| e.to_string())?
+                        .into(),
+                );
+                menu(
+                    u,
+                    "Track options",
+                    [
+                        "Play selection",
+                        "Add to playlist",
+                        "Clear selection",
+                        "Remove selected songs",
+                    ],
+                );
+            }
+            "toggle" => return send(Cmd::Toggle),
+            "next" => return send(Cmd::Next),
+            "previous" => return send(Cmd::Previous),
+            "mute" => return send(Cmd::Mute),
+            "shuffle" => return send(Cmd::Shuffle),
+            "repeat" => return send(Cmd::Repeat),
+            "clear" => return send(Cmd::ClearUpcoming),
+            "up" | "down" | "dequeue" => {
+                if page.as_str() != "Queue"
+                    || !u.get_query().is_empty()
+                    || self.rows.at(index).is_none()
+                {
+                    return Err("Reopen the queue to change its order.".into());
+                }
+                match a {
+                    "up" if index > 0 => return send(Cmd::Move(index, index - 1)),
+                    "down" if index + 1 < self.rows.row_count() => {
+                        return send(Cmd::Move(index, index + 1));
+                    }
+                    "dequeue" => return send(Cmd::Remove(index)),
+                    _ => {}
+                }
+            }
+            "play" => {
+                let row = self
+                    .rows
+                    .row_data(index)
+                    .ok_or("Song is no longer available.")?;
+                if row.group {
+                    self.group = Some((page.to_string(), row.title.to_string()));
+                    u.set_page("Songs".into());
+                    u.set_query(Default::default());
+                    self.view(u);
+                } else if page.as_str() == "Queue" {
+                    return send(Cmd::Jump(index));
+                } else {
+                    return send(Cmd::Start(self.rows.ids(), index));
+                }
+            }
+            "sort" => {
+                u.set_sort(
+                    match u.get_sort().as_str() {
+                        "Added" => "Title",
+                        "Title" => "Artist",
+                        "Artist" => "Album",
+                        _ => "Added",
+                    }
+                    .into(),
+                );
+                self.view(u);
+                return self.prefs(u);
+            }
+            "search" => {
+                if matches!(
+                    page.as_str(),
+                    "Settings" | "Queue" | "Lyrics" | "Now Playing"
+                ) {
+                    self.group = None;
+                    u.set_page("Songs".into());
+                }
+                self.view(u);
+            }
+            "playlist" => {
+                self.playlists
+                    .get(index)
+                    .ok_or("Playlist no longer available.")?;
+                u.set_playlist(i);
+                self.navigate(u, "Playlist");
+            }
+            "rename-playlist" | "delete-playlist" => {
+                let p = self
+                    .playlists
+                    .get(u.get_playlist() as usize)
+                    .ok_or("Playlist no longer available.")?;
+                u.invoke_dismiss();
+                u.set_target(p.id.as_str().into());
+                u.set_field(p.name.as_str().into());
+                u.set_modal(
+                    if a == "rename-playlist" {
+                        "Rename playlist"
+                    } else {
+                        "Delete playlist"
+                    }
+                    .into(),
+                );
+            }
+            "prefs" => return self.prefs(u),
+            "audio" | "folder" | "sync" | "logout" => {
+                return self.job(u, a, String::new(), Default::default());
+            }
+            "sleep-menu" => menu(u, "Sleep timer", SLEEP.iter().map(|s| s.0)),
+            "like" | "options" | "current-like" | "current-options" => {
+                let track = if a.starts_with("current-") {
+                    self.catalog.track(&current)
+                } else {
+                    self.rows.at(index)
+                }
+                .ok_or("Select a song first.")?;
+                if a.ends_with("like") {
+                    return self.job(u, "like", track.id.clone(), Default::default());
+                }
+                let mut items = vec!["Play next", "Add to queue", "Add to playlist"];
+                if page.as_str() == "Playlist" {
+                    if index > 0 {
+                        items.push("Move up");
+                    }
+                    if index + 1 < self.rows.row_count() {
+                        items.push("Move down");
+                    }
+                    items.push("Remove from playlist");
+                }
+                items.extend(["Edit track", "Choose cover"]);
+                if track.custom_artwork != Some(true) {
+                    items.push("Refresh cover online");
+                }
+                if track.desktop_path.is_some() {
+                    items.push("Show in Explorer");
+                }
+                items.push("Relink audio");
+                if u.get_signed_in() {
+                    items.push("Upload audio");
+                }
+                items.push("Remove song");
+                u.invoke_dismiss();
+                u.set_target(track.id.as_str().into());
+                if page.as_str() == "Playlist" {
+                    let p = self
+                        .playlists
+                        .get(u.get_playlist() as usize)
+                        .ok_or("Playlist no longer available.")?;
+                    u.set_third(p.id.as_str().into());
+                }
+                menu(u, "Track options", items);
+            }
+            "line" | "offset" | "edit-lyrics" | "lookup" | "lyrics" => {
+                self.catalog.track(&current).ok_or("Select a song first.")?;
+                let lyrics = self.lyrics.as_ref().filter(|l| l.track_id == current);
+                match a {
+                    "line" => {
+                        let ms = lyrics
+                            .and_then(|l| visual::seek_line(l, index))
+                            .ok_or("Line has no timing.")?;
+                        return send(Cmd::Seek(ms));
+                    }
+                    "offset" => {
+                        let l = lyrics.ok_or("Attach lyrics first.")?;
+                        let ms = l.offset_ms.saturating_add(i.into()).clamp(-10000, 10000);
+                        return self.job(u, a, current, one(ms.to_string()));
+                    }
+                    "edit-lyrics" => {
+                        if lyrics.is_some_and(|l| {
+                            l.lines.iter().any(|line| line.time_ms.is_none())
+                                && l.lines.iter().any(|line| line.time_ms.is_some())
+                        }) {
+                            return Err("This song mixes timed and plain lines. Import a complete replacement to avoid losing plain lines.".into());
+                        }
+                        let contents = lyrics.map(visual::lyrics_text).unwrap_or_default();
+                        u.invoke_dismiss();
+                        u.set_target(current.into());
+                        u.set_field(contents.into());
+                        u.set_modal("Edit lyrics".into());
+                    }
+                    _ => {
+                        u.set_target(current.as_str().into());
+                        return self.job(u, a, current, Default::default());
+                    }
+                }
+            }
+            "choose" if !u.get_busy() => return self.choose_option(u, index),
+            "confirm" if !u.get_busy() => return self.confirm_dialog(u),
+            "choose" | "confirm" => {}
+            _ => return Err(format!("Unknown action: {a}")),
+        }
+        Ok(())
+    }
+
+    fn choose_option(&mut self, u: &Main, index: usize) -> Result<(), String> {
+        let choice = u
+            .get_choices()
+            .row_data(index)
+            .ok_or("Selection no longer available.")?;
+        let id = u.get_target().to_string();
+        match u.get_modal().as_str() {
+            "Sleep timer" => {
+                let &(_, minutes) = SLEEP.get(index).ok_or("Invalid sleep timer.")?;
+                self.transport.send(Cmd::Sleep(minutes))?;
+                u.invoke_dismiss();
+                return Ok(());
+            }
+            "Lyrics matches" => return self.job(u, "select", id, one(index.to_string())),
+            "Add to playlist" => {
+                // IDs were captured when this list opened, before any reload.
+                let ids: Vec<String> = serde_json::from_str(u.get_third().as_str())
+                    .map_err(|_| "Reopen the playlist picker.")?;
+                let playlist = ids.get(index).ok_or("Playlist no longer available.")?;
+                if id.is_empty() {
+                    self.selected_batch(u)?;
+                    return self.job(
+                        u,
+                        "add-batch",
+                        playlist.clone(),
+                        one(u.get_field().to_string()),
+                    );
+                }
+                return self.job(u, "add-member", id, one(playlist.clone()));
+            }
+            "Track options" => {}
+            _ => return Err("Reopen the menu.".into()),
+        }
+        if id.is_empty() {
+            let selected = self.selected_batch(u)?;
+            match choice.as_str() {
+                "Play selection" => {
+                    self.transport.send(Cmd::Start(selected, 0))?;
+                    u.invoke_dismiss();
+                    return Ok(());
+                }
+                "Clear selection" => {
+                    self.rows.clear_selection();
+                    u.set_selection_count(0);
+                    u.invoke_dismiss();
+                    return Ok(());
+                }
+                "Remove selected songs" => {
+                    u.set_modal(choice);
+                    return Ok(());
+                }
+                "Add to playlist" => {}
+                _ => return Err("Reopen the selection menu.".into()),
+            }
+        }
+        let track = self.catalog.track(&id);
+        if !id.is_empty() && track.is_none() {
+            return Err("Song no longer available.".into());
+        }
+        match choice.as_str() {
+            "Play next" | "Add to queue" => {
+                self.transport.send(if choice.as_str() == "Play next" {
+                    Cmd::PlayNext(id)
+                } else {
+                    Cmd::Append(id)
+                })?;
+                u.invoke_dismiss();
+            }
+            "Edit track" => {
+                let track = track.ok_or("Song no longer available.")?;
+                u.set_field(track.title.as_str().into());
+                u.set_second(track.artist.as_str().into());
+                u.set_third(track.album.as_str().into());
+                u.set_modal(choice);
+            }
+            "Add to playlist" => {
+                if self.playlists.is_empty() {
+                    return Err("Create a playlist first.".into());
+                }
+                let ids = self.playlists.iter().map(|p| &p.id).collect::<Vec<_>>();
+                u.set_third(
+                    serde_json::to_string(&ids)
+                        .map_err(|e| e.to_string())?
+                        .into(),
+                );
+                menu(
+                    u,
+                    "Add to playlist",
+                    self.playlists.iter().map(|p| p.name.as_str()),
+                );
+            }
+            "Move up" | "Move down" => {
+                let playlist = self
+                    .playlists
+                    .iter()
+                    .find(|p| p.id == u.get_third().as_str())
+                    .ok_or("Playlist no longer available.")?;
+                let index = (0..self.rows.row_count())
+                    .find(|&n| self.rows.at(n).is_some_and(|item| item.id == id))
+                    .ok_or("Song no longer in this playlist.")?;
+                let next = if choice.as_str() == "Move up" {
+                    index.checked_sub(1)
+                } else {
+                    Some(index + 1)
+                };
+                let neighbor = next
+                    .and_then(|n| self.rows.at(n))
+                    .ok_or("Song is already at the edge of the playlist.")?;
+                let order = reordered(&playlist.track_ids, &id, &neighbor.id)?;
+                return self.job(u, "order", playlist.id.clone(), one(order));
+            }
+            "Remove from playlist" => {
+                return self.job(u, "remove-member", id, one(u.get_third().to_string()));
+            }
+            "Upload audio" | "Remove song" => u.set_modal(choice),
+            other => {
+                let job = match other {
+                    "Choose cover" => "cover",
+                    "Refresh cover online" => "refresh",
+                    "Relink audio" => "relink",
+                    "Show in Explorer" => "reveal",
+                    _ => return Err("Reopen track options.".into()),
+                };
+                return self.job(u, job, id, Default::default());
+            }
+        }
+        Ok(())
+    }
+
+    fn confirm_dialog(&mut self, u: &Main) -> Result<(), String> {
+        let target = u.get_target().to_string();
+        let field = u.get_field().to_string();
+        let (job, id, fields) = match u.get_modal().as_str() {
+            "Edit lyrics" => ("edit-lyrics", target, one(field)),
+            "Edit track" => (
+                "edit",
+                target,
+                [field, u.get_second().to_string(), u.get_third().to_string()],
+            ),
+            "Remove selected songs" => {
+                self.selected_batch(u)?;
+                ("remove-batch", String::new(), one(field))
+            }
+            "Remove song" => ("remove", target, Default::default()),
+            "Upload audio" => ("upload", target, Default::default()),
+            "New playlist" => ("create", String::new(), one(field)),
+            "Rename playlist" | "Delete playlist" => {
+                let p = self
+                    .playlists
+                    .get(u.get_playlist() as usize)
+                    .ok_or("Playlist no longer available.")?;
+                if target != p.id {
+                    return Err("Playlist changed. Reopen this dialog.".into());
+                }
+                if u.get_modal().as_str() == "Rename playlist" {
+                    ("rename", p.id.clone(), one(field))
+                } else {
+                    ("delete", p.id.clone(), Default::default())
+                }
+            }
+            "Sign in" | "Create account" => {
+                let job = if u.get_modal().as_str() == "Sign in" {
+                    "login"
+                } else {
+                    "signup"
+                };
+                (
+                    job,
+                    String::new(),
+                    [
+                        field.trim().into(),
+                        u.get_second().to_string(),
+                        String::new(),
+                    ],
+                )
+            }
+            _ => return Err("Reopen the dialog.".into()),
+        };
+        self.job(u, job, id, fields)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn move_in_filtered_playlist_preserves_hidden_members() {
+        let all = ["a", "hidden", "b", "c"].map(String::from);
+        assert_eq!(
+            reordered(&all, "b", "a").unwrap(),
+            r#"["b","hidden","a","c"]"#
+        );
+        assert!(reordered(&all, "missing", "a").is_err());
+    }
+}
