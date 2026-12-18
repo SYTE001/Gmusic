@@ -4,7 +4,7 @@ Implement isolated native Windows GMusic 2.0 in phases 0–7, following `GMUSIC_
 
 ## Repository state
 Development branch `dev/native-v2`, based on `experiment/native-v2` at c13cfc4. Run `git log -6 --oneline` for current commits.
-Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 6.
+Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 7.
 ## Approved decisions
 - Slint royalty-free 2.0, AboutSlint in top-level About dialog; GMusic remains MIT.
 - Preserve optional cloud sync and remote playback parity. Keep v1/web available for cloud-only libraries.
@@ -47,7 +47,11 @@ Phase 4 7c522c4. See MIGRATION.md. Closed SQLite copies or portable JSON staged 
 Phase 5 d90b617 is the runtime source. Run powershell -NoProfile -File .\package.ps1 from native. Local unsigned artifacts under target/preview (ignored) include GMusicNative.exe, GMusic-Native-Preview-2.0.0-x64-setup.exe, GMusic-Native-Preview-2.0.0-x64.msi, NOTICE.txt, manifest.json and SHA256SUMS.txt. Use PERFORMANCE.md for checksums, launch commands, measurement protocol, compatibility and outstanding QA.
 - Windows 11 EXE installed, launched with disposable playback fixture and uninstalled. MSI extracted and verified only. No release approval. Rebuilt notices with MPL-2.0 and Slint royalty-free text. AboutSlint preserved. CI is portable-only and not locally certified.
 - python -B tests/measure.py target/preview/GMusicNative.exe passed after fixing benchmark reader cleanup. Visible HWND median 163 ms, mean working set 36.15 MiB idle and 39.96 playing. No comparison to installed v1.2.0. cargo test --release --offline --locked -j 2 with --lib (103 passed, one ignored), --lib cloud:: (14 passed, included), --test codecs (13 passed). No live cloud credentials.
-Next: Phase 7 isolated static preparation, then final review and draft PR. No production cutover.
+
+## Phase 7 checkpoint
+Phase 6 afd9006. Static review page in native/landing only, real native screenshots with synthetic fixture tracks. Open index.html locally. Headless Chrome offline at 360, 768 and 1366 px verified image load, no horizontal overflow and Tab focus. Current web homepage returned HTTP 200. gh release list and gh release view v1.2.0 showed draft-only assets. Do not advertise a public download or touch the draft. See landing/README.md for origin, worker, staging and rollback constraints.
+- Additional Windows check passed with generated silent 90s MP3 via PROBE_MP3 and cargo test --release --offline --locked -j 2 --lib windows_playback -- --ignored --nocapture. All 104 library cases exercised across two commands. No human audibility claim.
+Next: Phase implementations are for review only. Inspect git log and gh pr list --head dev/native-v2 for review state. Run remaining acceptance in PERFORMANCE.md and MIGRATION.md before any separate release decision. Preserve the worktree and ignored target/preview installers. Do not merge, tag, publish or deploy.
 ## Constraints
 No Sandbox, unnecessary rebuilds, Phase skipping/merging, real user data in migration tests, v1 production edits, main merges, release tags, publication/deployment, or production website changes. Owner deferred physical/manual checks stay unverified. Preserve stable v1.2.0 and all pre-existing work. Do not expose secrets. Latest root status must be reviewed before every new session.
 ## Historical Phase 0 details
