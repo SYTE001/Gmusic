@@ -25,7 +25,7 @@ Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 7.
 - Earlier binding-loop warnings were absent in the latest release build. GPU renderer, physical DPI, Alt+Tab, screen reader, real audio perception remain unverified.
 ## Stack and commands
 - Rust edition 2024; pinned Slint 1.19.1, Rodio 0.23.0, Symphonia 0.5.5, CPAL 0.18.2, Winit 0.30.13, rusqlite 0.32.1, raw-window-handle 0.6.2, windows-sys 0.61.2, windows 0.62.2. Slint enables software/FemtoVG, accessibility, raw handle and public unstable winit 0.30 hook for Explorer drop.
-- Isolated crate `native/Cargo.toml`, bin `gmusic-probe` pending rename to preview app. No Tauri/WebView in native runtime.
+- Isolated crate `native/Cargo.toml`, internal bin `gmusic-probe`, packaged as `GMusicNative.exe`. No Tauri/WebView in native runtime.
 - In native PowerShell: `cargo fmt -- --check`; `cargo check --offline --locked --release -j 2`; `cargo test --offline --locked --release -j 2 --bin gmusic-probe`; `cargo build --offline --locked --release -j 2`; `git diff --check`.
 - Launch with `native\target\release\gmusic-probe.exe --profile <disposable-root> [audio paths...]`. Profile appends `com.gmusic.native.preview`. Default profile is LocalAppData. Always use unique Temp root for tests.
 ## Phase 3 checkpoint
@@ -53,6 +53,7 @@ Phase 6 afd9006. Static review page in native/landing only, real native screensh
 - Additional Windows check passed with generated silent 90s MP3 via PROBE_MP3 and cargo test --release --offline --locked -j 2 --lib windows_playback -- --ignored --nocapture. All 104 library cases exercised across two commands. No human audibility claim.
 ## Final review
 Draft PR #49 against experiment/native-v2. Review found an early-exit race while loading or importing. Two regression tests reproduced lost session data, then passed with restore acknowledgements gating periodic and shutdown saves. Phase 7 commit 37dbf97 preceded this fix. cargo check/test --release --locked --offline -j 2, cargo fmt -- --check and git diff --check passed. 103 library, 26 binary, 13 codecs, five migration tests plus the separately exercised Windows output test. The initial git push triggered an automatic Vercel preview of the existing web app. Both native branch names are now excluded from Vercel Git deployments. Existing rewrites unchanged.
+Final local package built from 26597bf including session fix 83ca8b9. See PERFORMANCE.md for final SHA-256. Reran Island smoke, checked EXE install, playback state and uninstall, and verified WiX-extracted player and notices. Performance samples are from d90b617. Check hosted CI with gh pr checks 49.
 Next: Phase implementations are for review only. Inspect git log and gh pr list --head dev/native-v2 for review state. Run remaining acceptance in PERFORMANCE.md and MIGRATION.md before any separate release decision. Preserve the worktree and ignored target/preview installers. Do not merge, tag, publish or deploy.
 ## Constraints
 No Sandbox, unnecessary rebuilds, Phase skipping/merging, real user data in migration tests, v1 production edits, main merges, release tags, publication/deployment, or production website changes. Owner deferred physical/manual checks stay unverified. Preserve stable v1.2.0 and all pre-existing work. Do not expose secrets. Latest root status must be reviewed before every new session.

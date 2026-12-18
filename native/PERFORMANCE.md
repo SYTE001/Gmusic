@@ -1,6 +1,6 @@
 # Windows x64 preview verification, 19 December 2026
 
-Application source d90b617, Rust 1.100.0 x86_64-pc-windows-msvc, release profile and locked dependencies. Windows 11 Pro build 26200, Intel Core i5-6300U (4 logical processors), Intel HD 520, 8,260,544 KiB visible memory, Balanced power plan, 1366×768 at 96 DPI. Slint 1.19.1 software renderer. System audio output and volume were left unchanged. No personal library or cloud credentials used.
+Benchmark source d90b617, Rust 1.100.0 x86_64-pc-windows-msvc, release profile and locked dependencies. Windows 11 Pro build 26200, Intel Core i5-6300U (4 logical processors), Intel HD 520, 8,260,544 KiB visible memory, Balanced power plan, 1366×768 at 96 DPI. Slint 1.19.1 software renderer. System audio output and volume were left unchanged. No personal library or cloud credentials used.
 
 ## Measurements
 
@@ -21,7 +21,7 @@ The software feasibility probe at 66918e4 reported median working sets of 33.68 
 
 ## Packaging
 
-Run `powershell -NoProfile -File .\package.ps1` from native with x64 MSVC Rust, Python 3 and the local NSIS 3.13 / WiX 3.14.1 tool paths, or supply -Nsis and -Wix. The Cargo target retains the internal name gmusic-probe to preserve existing crate imports. Packaging copies it byte-for-byte to GMusicNative.exe. The manifest identifies the application source commit before packaging. The CI workflow builds the portable preview and notices only. It cannot sign, publish releases or deploy the site.
+Run `powershell -NoProfile -File .\package.ps1` from native with x64 MSVC Rust, Python 3 and the local NSIS 3.13 / WiX 3.14.1 tool paths, or supply -Nsis and -Wix. The Cargo target retains the internal name gmusic-probe to preserve existing crate imports. Packaging copies it byte-for-byte to GMusicNative.exe. The manifest identifies the packaged source commit. The CI workflow builds the portable preview and notices only. It cannot sign, publish releases or deploy the site.
 
 - Portable launch from native with `target\preview\GMusicNative.exe --profile "$env:TEMP\GMusicTrial1"`. The default profile is %LOCALAPPDATA%\com.gmusic.native.preview. No automatic import.
 - User setup is `target\preview\GMusic-Native-Preview-2.0.0-x64-setup.exe`. After install launch `& "$env:LOCALAPPDATA\Programs\GMusic Native Preview\GMusicNative.exe"`.
@@ -38,12 +38,12 @@ Run `powershell -NoProfile -File .\package.ps1` from native with x64 MSVC Rust, 
 
 ## Local artifact acceptance
 
-19 December 2026. NSIS installed the final EXE under the unused per-user preview identity. Verified the installed executable hash, shortcut and uninstall registration. In a disposable profile a generated WAV advanced the play count to one. Minimize, restore and exit succeeded. The uninstaller removed the install directory, shortcut and registration. WiX dark.exe extracted the MSI and the player and notice hashes matched. No machine-wide installation performed.
+19 December 2026. Final package source 26597bf includes the early-exit fix at 83ca8b9. The 60-second samples above predate the fix. The final build passed the Island smoke again. NSIS installed the final EXE under the unused per-user preview identity. Verified the installed executable hash, shortcut and uninstall registration. In a disposable profile a generated WAV advanced the play count to one. Minimize, restore and exit succeeded. The uninstaller removed the install directory, shortcut and registration. WiX dark.exe extracted the MSI and the player and notice hashes matched. No machine-wide installation performed.
 
 | Unsigned preview file | Bytes | SHA-256 |
 |---|---:|---|
-| GMusicNative.exe | 32,591,872 | 8f2a194bbb1257acf85f5e7aa21c9a613f1f0752cdc15829c4e5569b7cd6df73 |
-| GMusic-Native-Preview-2.0.0-x64-setup.exe | 10,226,632 | 5fc367d8ef020f7e4c9c656b4edf86c571a59ba498b24917c61cc8caa1719e74 |
-| GMusic-Native-Preview-2.0.0-x64.msi | 11,059,200 | 992dddfb25d55908a7489c8be849b8debc86c8a77d0c03a5430b50f0bede545c |
+| GMusicNative.exe | 32,595,968 | a50ef065a3a88b1133302aadc721192d5aa06e99024f2f70bb9ec2633ce84da0 |
+| GMusic-Native-Preview-2.0.0-x64-setup.exe | 10,228,814 | 04b2300c610cb40151407e8206b4106195cb8977532c36c84efc9923411145a7 |
+| GMusic-Native-Preview-2.0.0-x64.msi | 11,063,296 | 9b49af0d46af31e18a6f46ebf510b8554e6c026cc072718b5231e83a5734b2f3 |
 
 These hashes identify this local build. Repackaging may change timestamps and installer identifiers. Do not use these hashes for later artifacts.
