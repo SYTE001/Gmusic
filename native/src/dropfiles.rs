@@ -10,7 +10,9 @@ pub fn listen(
     panel: Rc<RefCell<Option<Rc<crate::island::Panel>>>>,
     on_files: impl Fn(Vec<PathBuf>) + 'static,
 ) {
+    use slint::winit_030::winit::window::Theme;
     let window = u.window();
+    window.with_winit_window(|w| u.set_system_light(w.theme() == Some(Theme::Light)));
     // Windows delivers one DroppedFile per item in a single shell drop.
     // Coalesce the burst before dispatching one import to the worker.
     let pending = Rc::new(RefCell::new(Vec::new()));
@@ -19,6 +21,9 @@ pub fn listen(
     let weak = u.as_weak();
     window.on_winit_window_event(move |_, event| {
         if let Some(m) = weak.upgrade() {
+            if let WindowEvent::ThemeChanged(theme) = event {
+                m.set_system_light(*theme == Theme::Light);
+            }
             if m.get_island_open() && m.get_modal().is_empty() && crate::island::escape(event) {
                 m.set_island_open(false);
                 return EventResult::PreventDefault;

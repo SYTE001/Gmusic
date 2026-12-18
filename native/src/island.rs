@@ -230,6 +230,12 @@ impl Panel {
         if self.mode.get() == Mode::Strip {
             return;
         }
+        if self.ui.get_artwork() != m.get_cover() {
+            self.ui.set_artwork(m.get_cover());
+        }
+        if self.ui.get_reduced() != m.get_reduced() {
+            self.ui.set_reduced(m.get_reduced());
+        }
         if self.ui.get_song() != m.get_title_text() {
             self.ui.set_song(m.get_title_text())
         }
@@ -240,8 +246,11 @@ impl Panel {
             if self.ui.get_artist() != m.get_artist() {
                 self.ui.set_artist(m.get_artist())
             }
-            if self.ui.get_artwork() != m.get_cover() {
-                self.ui.set_artwork(m.get_cover())
+            if self.ui.get_elapsed() != m.get_elapsed()
+                || self.ui.get_duration() != m.get_duration()
+            {
+                self.ui.set_elapsed(m.get_elapsed());
+                self.ui.set_length_text(m.get_length_text());
             }
             if self.ui.get_duration() != m.get_duration() {
                 self.ui.set_duration(m.get_duration())

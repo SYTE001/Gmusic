@@ -27,6 +27,7 @@ pub enum Cmd {
     Sleep(i32),
     PlayNext(String),
     Append(String),
+    AppendAll(Vec<String>),
     Move(usize, usize),
     Remove(usize),
     ClearUpcoming,
@@ -225,7 +226,7 @@ impl Controller {
             Cmd::Restore(s) => {
                 self.player.unload();
                 self.reset_history();
-                self.player.set_gain(s.volume.unwrap_or(1.), s.muted);
+                self.player.set_gain(s.volume.unwrap_or(0.9), s.muted);
                 self.player.queue.repeat = match s.repeat.as_str() {
                     "all" => Repeat::All,
                     "one" => Repeat::One,
@@ -319,6 +320,14 @@ impl Controller {
             }
             Cmd::PlayNext(id) => self.player.queue.play_next(id),
             Cmd::Append(id) => self.player.queue.append(id),
+            Cmd::AppendAll(ids) => {
+                if self.player.queue.current().is_none() {
+                    return self.command(Cmd::Start(ids, 0));
+                }
+                for id in ids {
+                    self.player.queue.append(id)
+                }
+            }
             Cmd::Move(from, to) => self.player.queue.move_item(from, to),
             Cmd::Remove(index) => {
                 if index >= self.player.queue.ids.len() {
@@ -482,6 +491,18 @@ mod tests {
             })
             .collect()
     }
+    #[test]
+    fn album_append_preserves_playing_occurrence_and_order() {
+        let mut t = Transport::new();
+        t.send(Cmd::Restore(session())).unwrap();
+        t.send(Cmd::AppendAll(vec!["one".into(), "two".into()]))
+            .unwrap();
+        let saved = t.finish().unwrap();
+        assert_eq!(saved.index, 1);
+        assert_eq!(saved.position_ms, 4321);
+        assert_eq!(saved.ids, ["a", "b", "c", "b", "one", "two"]);
+    }
+
     #[test]
     fn restoring_never_opens_media_or_scrambles_the_saved_order() {
         let mut t = Transport::new();

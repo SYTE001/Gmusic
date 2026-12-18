@@ -112,16 +112,18 @@ impl App {
                     _ => {}
                 }
             }
+            "enqueue-album" if page == "Albums" => {
+                let ids = self.rows.collection(index).ok_or("Album changed.")?;
+                return send(Cmd::AppendAll(ids));
+            }
             "play" => {
                 let row = self
                     .rows
                     .row_data(index)
                     .ok_or("Song is no longer available.")?;
                 if row.group {
-                    self.group = Some((page.to_string(), row.title.to_string()));
-                    u.set_page("Songs".into());
-                    u.set_query(Default::default());
-                    self.view(u);
+                    let ids = self.rows.collection(index).ok_or("Collection changed.")?;
+                    return send(Cmd::Start(ids, 0));
                 } else if page.as_str() == "Queue" {
                     return send(Cmd::Jump(index));
                 } else {
@@ -144,9 +146,8 @@ impl App {
             "search" => {
                 if matches!(
                     page.as_str(),
-                    "Settings" | "Queue" | "Lyrics" | "Now Playing"
+                    "Settings" | "Queue" | "Lyrics" | "Now Playing" | "Home"
                 ) {
-                    self.group = None;
                     u.set_page("Songs".into());
                 }
                 self.view(u);
@@ -175,7 +176,38 @@ impl App {
                     .into(),
                 );
             }
-            "prefs" => return self.prefs(u),
+            "prefs" => {
+                if !u.get_auto_lyrics() {
+                    self.discovery.lyrics.send_replace(None);
+                    u.set_discovery_status(Default::default());
+                }
+                if self.auto_art != u.get_auto_art() {
+                    self.auto_art = u.get_auto_art();
+                    self.discovery.art_enabled.send_replace(self.auto_art);
+                    self.cover_attempts.borrow_mut().clear();
+                }
+                self.prefs(u)?;
+                if !current.is_empty() {
+                    self.details(u, current)?;
+                }
+            }
+            "recent" if index < self.recent.row_count() => {
+                return send(Cmd::Start(self.recent.ids(), index));
+            }
+            "queue-play" | "queue-up" | "queue-down" | "queue-remove" => {
+                if self.queue.len() != self.upcoming.row_count() || index >= self.queue.len() {
+                    return Err("Queue changed.".into());
+                }
+                return match a {
+                    "queue-play" => send(Cmd::Jump(index)),
+                    "queue-up" if index > 0 => send(Cmd::Move(index, index - 1)),
+                    "queue-down" if index + 1 < self.queue.len() => {
+                        send(Cmd::Move(index, index + 1))
+                    }
+                    "queue-remove" => send(Cmd::Remove(index)),
+                    _ => Ok(()),
+                };
+            }
             "backup" | "export" | "audio" | "folder" | "sync" | "logout" => {
                 return self.job(u, a, String::new(), Default::default());
             }

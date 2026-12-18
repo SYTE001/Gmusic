@@ -82,7 +82,7 @@ pub fn set_offset(conn: &mut Connection, id: &str, ms: i64) -> Result<TrackLyric
     save(conn, current)
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct LyricsLookup {
     query: TrackQuery,
     added_at: i64,
@@ -141,7 +141,22 @@ impl LyricsMatches {
         &self.result
     }
 
-    /// Call only for an explicit picker selection, never on search completion.
+    /// Only the ranked, unambiguous first result may fill an empty slot.
+    /// select rechecks the snapshot on the DB worker before writing.
+    pub fn attach_missing(&self, conn: &mut Connection) -> Result<bool, String> {
+        if self.lookup.previous.is_some()
+            || !self
+                .result
+                .candidates
+                .first()
+                .is_some_and(|c| c.auto_acceptable)
+        {
+            return Ok(false);
+        }
+        self.select(conn, 0).map(|_| true)
+    }
+
+    /// Explicit picker selections may also replace existing lyrics.
     pub fn select(&self, conn: &mut Connection, index: usize) -> Result<TrackLyricsDto, String> {
         let id = &self.lookup.query.id;
         if prepare_lyrics(conn, id)? != self.lookup {
@@ -212,6 +227,21 @@ pub fn set_cover(
 
 pub struct CoverLookup(ArtworkWriteCondition);
 
+/// Provider matching can discard a channel-like artist such as "River
+/// Studio" and return a title-only candidate for another recording.
+/// Compare to the original identity before promoting a disposable hit.
+fn cover_identity_matches(artist: &str, candidate: Option<&str>) -> bool {
+    use artwork::matching::{
+        extract_primary_artist, is_placeholder_artist, normalize_for_matching,
+    };
+    let Some(other) = candidate.filter(|s| !is_placeholder_artist(s)) else {
+        return false;
+    };
+    let key = |s: &str| normalize_for_matching(&extract_primary_artist(s));
+    let expected = key(artist);
+    !is_placeholder_artist(artist) && !expected.is_empty() && expected == key(other)
+}
+
 pub fn prepare_cover(conn: &Connection, art: &Path, id: &str) -> Result<CoverLookup, String> {
     let current = track(conn, id)?;
     if current.custom_artwork == Some(true) {
@@ -237,6 +267,24 @@ impl CoverLookup {
         engine: &ArtworkEngine,
         cache: &Path,
     ) -> Result<CoverUpdate, String> {
+        self.resolve(engine, cache, true).await
+    }
+
+    pub async fn missing(
+        mut self,
+        engine: &ArtworkEngine,
+        cache: &Path,
+    ) -> Result<CoverUpdate, String> {
+        self.0.only_if_missing = true;
+        self.resolve(engine, cache, false).await
+    }
+
+    async fn resolve(
+        self,
+        engine: &ArtworkEngine,
+        cache: &Path,
+        force_refresh: bool,
+    ) -> Result<CoverUpdate, String> {
         let t = self
             .0
             .expected_track
@@ -254,7 +302,7 @@ impl CoverLookup {
                         album: t.album.clone(),
                         duration_ms: t.duration_ms,
                     },
-                    force_refresh: true,
+                    force_refresh,
                     download_and_cache: true,
                     size: Some("full".into()),
                     ..Default::default()
@@ -263,6 +311,11 @@ impl CoverLookup {
             .await?;
         if result.transient_failure {
             return Err("Cover lookup temporarily unavailable.".into());
+        }
+        if result.original_path.is_some() || result.cached_path.is_some() {
+            if !cover_identity_matches(&t.artist, result.artist.as_deref()) {
+                return Err("No verified cover for this artist. Choose a cover manually.".into());
+            }
         }
         let path = result
             .original_path
@@ -281,7 +334,21 @@ impl CoverLookup {
 }
 
 impl CoverUpdate {
-    pub fn apply(self, conn: &mut Connection, art: &Path) -> Result<(), String> {
+    pub fn apply(mut self, conn: &mut Connection, art: &Path) -> Result<(), String> {
+        // Starting playback updates the history timestamp during a download.
+        // Refresh just that revision for a missing cover. The transaction still
+        // compares identity, tags, source key, version and custom-art status.
+        if self.condition.only_if_missing
+            && let Some(expected) = self.condition.expected_track.as_mut()
+        {
+            let current = track(conn, &expected.id)?;
+            if current.play_count > expected.play_count
+                && current.last_played_at != expected.last_played_at
+                && current.metadata_edited == expected.metadata_edited
+            {
+                expected.updated_at = current.updated_at;
+            }
+        }
         let t = self
             .condition
             .expected_track
@@ -383,7 +450,14 @@ mod tests {
         assert!(found.result().from_cache && found.result().offline);
         assert!(db::get_lyrics(&conn, "a").unwrap().is_none());
         assert!(found.select(&mut conn, 1).is_err());
-        let song = found.select(&mut conn, 0).unwrap();
+        let mut found = found;
+        assert!(found.result.candidates[0].auto_acceptable);
+        found.result.candidates[0].auto_acceptable = false;
+        assert!(!found.attach_missing(&mut conn).unwrap());
+        found.result.candidates[0].auto_acceptable = true;
+        assert!(found.attach_missing(&mut conn).unwrap());
+        let song = db::get_lyrics(&conn, "a").unwrap().unwrap();
+        assert!(found.attach_missing(&mut conn).is_err());
         assert!(song.lines[0].words.is_empty());
         set_offset(&mut conn, "a", 123).unwrap();
         let late = prepare_lyrics(&conn, "a")
@@ -392,9 +466,47 @@ mod tests {
             .await
             .unwrap();
         let manual = edit_lyrics(&mut conn, "a", "edit", "mine").unwrap();
+        assert!(!late.attach_missing(&mut conn).unwrap());
         assert!(late.select(&mut conn, 0).is_err());
         assert_eq!(manual.offset_ms, 123);
         assert_eq!(db::get_lyrics(&conn, "a").unwrap(), Some(manual));
+    }
+
+    #[test]
+    fn title_only_result_for_another_artist_stays_out_of_the_library() {
+        assert!(!cover_identity_matches("River Studio", Some("MIKA STUDIO")));
+        assert!(!cover_identity_matches("Unknown Artist", Some("Blue")));
+        assert!(!cover_identity_matches("Blue", None));
+        assert!(cover_identity_matches("Muse", Some("MUSE")));
+    }
+
+    #[test]
+    fn cover_can_follow_play_history_but_not_a_metadata_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let art = &dir.path().join("art");
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(64, 64)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        for edited in [true, false] {
+            let mut conn = library(dir.path());
+            let mut condition = prepare_cover(&conn, art, "a").unwrap().0;
+            condition.only_if_missing = true;
+            let mut song = track(&conn, "a").unwrap();
+            song.play_count += 1;
+            song.last_played_at = Some(321);
+            song.updated_at = Some(322);
+            if edited {
+                song.title = "Different song".into();
+            }
+            db::put_tracks(&mut conn, &[song]).unwrap();
+            let update = CoverUpdate {
+                condition,
+                bytes: png.get_ref().clone(),
+            };
+            assert_eq!(update.apply(&mut conn, art).is_ok(), !edited);
+            assert_eq!(db::get_artwork(&conn, art, "a").unwrap().is_some(), !edited);
+        }
     }
 
     #[test]

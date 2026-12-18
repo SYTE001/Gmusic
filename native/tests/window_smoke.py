@@ -95,9 +95,9 @@ def island_smoke(pid, hwnd):
     # Settings and playback controls at 100 percent scale.
     if user.GetDpiForWindow(hwnd) != 96:
         raise RuntimeError("This interaction fixture requires a 96 DPI display")
-    click(hwnd, 70, 570)
+    click(hwnd, 70, 470)
     before = user.GetForegroundWindow()
-    click(hwnd, 890, 307)
+    click(hwnd, 1046, 457)
 
     def island():
         for other in windows(pid):
@@ -130,9 +130,9 @@ def island_smoke(pid, hwnd):
     finally:
         user.SetCursorPos(saved.x, saved.y)
     user.ShowWindow(hwnd, 9)
-    click(hwnd, 890, 307)
+    click(hwnd, 1046, 457)
     wait_for(lambda: strip not in windows(pid))
-    click(hwnd, 890, 307)
+    click(hwnd, 1046, 457)
     wait_for(island)
 
 

@@ -1,3 +1,19 @@
+# Native parity review — acceptance reopened
+
+Manual review failed on draft PR #49. Phases 2, 3 and 4 are open again under music-9az, music-4j4 and music-6ux. No release approval. Earlier phase, installer and benchmark results below describe older revisions. The reference is v1.2.0 (c13cfc4). See [the comparison report](PARITY.md) for scope and evidence.
+
+The recovery pass includes 15 pairs of running Windows captures, a repeatable six-file fixture generator, the native renderer probe and the revised Rust and Slint implementation. The matching and timing checks passed for the tested fixtures. Fullscreen effects, exact motion and layout, search, menus, settings coverage and physical DPI acceptance remain open.
+
+The release-mode suite passed 153 tests (105 library, 30 binary, 13 codecs and five migration). The separate Windows playback test and 96 DPI Island smoke passed. The portable EXE is local only, SHA-256 `6e1961a3193f46b02d7e5c2d1fecaa5a39b7c0cf827b812a7a6714e867e37aa3`. Earlier installers are stale.
+
+### Validation from native
+
+- `cargo fmt -- --check`, `cargo check --release --offline --locked -j 2`, `cargo test --release --offline --locked -j 2` and `cargo build --release --offline --locked -j 2` passed.
+- `cargo test --release --offline --locked -j 2 --lib windows_playback -- --ignored --nocapture` passed with PROBE_MP3 pointing to a generated 90-second silent file.
+- `python -B tests/parity_fixtures.py target/parity/regenerated` generated six files matching the original test inputs byte for byte.
+- `python -B tests/window_smoke.py target/parity-review/GMusicNative.exe --island` passed. The local review folder and ZIP live under target and are excluded from Git.
+- `cargo run --release --offline --locked -j 2 --example software_probe` reproduced the software backend limitation. See PARITY.md for the results and unresolved acceptance criteria.
+
 # GMusic Native Edition — handoff checkpoint
 ## Objective and source
 Implement isolated native Windows GMusic 2.0 in phases 0–7, following `GMUSIC_V2_NATIVE_PRD.md` at repository root. Keep stable v1.2.0/web available; prepare review only, no production cutover.

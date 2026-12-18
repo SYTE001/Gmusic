@@ -42,7 +42,6 @@ impl Catalog {
         sort: &str,
         query: &str,
         context: &[String],
-        group: Option<(&str, &str)>,
     ) -> Rc<Rows> {
         let mut indices = if matches!(page, "Playlist" | "Queue") {
             context
@@ -62,10 +61,18 @@ impl Catalog {
         };
         indices.retain(|&i| {
             let t = &self.songs[i];
-            (query.is_empty() || self.search[i].contains(&query))
+            (query.is_empty()
+                || match page {
+                    "Albums" => {
+                        group_name(t, page).to_lowercase().contains(&query)
+                            || t.artist.to_lowercase().contains(&query)
+                    }
+                    "Artists" => group_name(t, page).to_lowercase().contains(&query),
+                    _ => self.search[i].contains(&query),
+                })
                 && match page {
                     "Liked Songs" => t.is_liked,
-                    "Recent" => last(i).is_some(),
+                    "Recent" | "HomeRecent" => last(i).is_some(),
                     "Broken" => history.get(&i).map(|x| x.1).unwrap_or(
                         t.broken.is_some()
                             || matches!(
@@ -73,13 +80,13 @@ impl Catalog {
                                 "broken" | "missing" | "unsupported" | "permission-required"
                             ),
                     ),
-                    _ => group.is_none_or(|(kind, name)| group_name(t, kind) == name),
+                    _ => true,
                 }
         });
         if !matches!(page, "Playlist" | "Queue") {
             indices.sort_by(|&a, &b| {
                 let (x, y) = (&self.songs[a], &self.songs[b]);
-                if page == "Recent" {
+                if matches!(page, "Recent" | "HomeRecent") {
                     last(b).cmp(&last(a))
                 } else if page == "Home" {
                     y.added_at.cmp(&x.added_at)
@@ -98,13 +105,33 @@ impl Catalog {
         }
         let mut groups = HashMap::new();
         if matches!(page, "Albums" | "Artists") {
+            let mut first = HashMap::new();
             indices.retain(|&i| {
-                let name = group_name(&self.songs[i], page);
-                let count = groups.entry(name.to_string()).or_insert(0usize);
-                *count += 1;
-                *count == 1
+                let track = &self.songs[i];
+                let key = (
+                    group_name(track, page),
+                    if page == "Albums" {
+                        track.artist.as_str()
+                    } else {
+                        ""
+                    },
+                );
+                let representative = *first.entry(key).or_insert(i);
+                groups
+                    .entry(representative)
+                    .or_insert_with(Vec::new)
+                    .push(i);
+                representative == i
             });
-            indices.sort_by_key(|&i| group_name(&self.songs[i], page));
+            indices.sort_by_key(|&i| group_name(&self.songs[i], page).to_lowercase());
+            if page == "Albums" {
+                for members in groups.values_mut() {
+                    members.sort_by_key(|&i| self.songs[i].track_number.unwrap_or(i64::MAX));
+                }
+            }
+        }
+        if matches!(page, "Home" | "HomeRecent") {
+            indices.truncate(8);
         }
         Rc::new(Rows {
             catalog: self.clone(),
@@ -123,13 +150,19 @@ fn group_name<'a>(t: &'a TrackDto, kind: &str) -> &'a str {
     } else {
         &t.artist
     };
-    if s.trim().is_empty() { "Unknown" } else { s }
+    if !s.trim().is_empty() {
+        s
+    } else if kind == "Albums" {
+        "Unknown album"
+    } else {
+        "Unknown artist"
+    }
 }
 pub struct Rows {
     catalog: Rc<Catalog>,
     indices: Vec<usize>,
-    groups: HashMap<String, usize>,
-    page: String,
+    groups: HashMap<usize, Vec<usize>>,
+    pub page: String,
     notify: ModelNotify,
     // A Rows instance has immutable ordering. Keys therefore stay valid
     // until the view changes and keep the playback order of visible rows.
@@ -137,8 +170,21 @@ pub struct Rows {
     pictures: std::cell::RefCell<std::collections::VecDeque<(usize, slint::Image)>>,
 }
 impl Rows {
+    pub fn index_of(&self, id: &str) -> Option<usize> {
+        let song = self.catalog.by_id.get(id)?;
+        self.indices.iter().position(|i| i == song)
+    }
     pub fn at(&self, i: usize) -> Option<&TrackDto> {
         self.indices.get(i).map(|&i| &self.catalog.songs[i])
+    }
+    pub fn collection(&self, index: usize) -> Option<Vec<String>> {
+        Some(
+            self.groups
+                .get(self.indices.get(index)?)?
+                .iter()
+                .map(|&i| self.catalog.songs[i].id.clone())
+                .collect(),
+        )
     }
     pub fn ids(&self) -> Vec<String> {
         self.indices
@@ -205,9 +251,22 @@ impl Model for Rows {
             .unwrap_or_default();
         if !self.groups.is_empty() {
             let name = group_name(t, &self.page);
+            let members = &self.groups[&self.indices[i]];
+            let count = members.len();
+            let mut subtitle = format!("{count} song{}", if count == 1 { "" } else { "s" });
+            if self.page == "Albums" {
+                let total: i64 = members
+                    .iter()
+                    .filter_map(|&n| self.catalog.songs[n].duration_ms)
+                    .sum();
+                if total > 0 {
+                    subtitle.push_str(&format!(" · {}", clock(total as u64)))
+                }
+            }
             return Some(Song {
                 title: name.into(),
-                artist: format!("{} songs", self.groups[name]).into(),
+                artist: subtitle.into(),
+                album: t.artist.as_str().into(),
                 group: true,
                 art,
                 ..Default::default()
@@ -246,7 +305,7 @@ mod tests {
                 })
                 .collect(),
         ));
-        let rows = catalog.view("Songs", "Title", "song", &[], None);
+        let rows = catalog.view("Songs", "Title", "song", &[]);
         assert_eq!(rows.toggle_selected(2), Ok(1));
         assert_eq!(rows.toggle_selected(0), Ok(2));
         assert!(rows.row_data(0).unwrap().selected);
@@ -254,15 +313,35 @@ mod tests {
         assert_eq!(rows.toggle_selected(2), Ok(1));
         assert!(!rows.row_data(2).unwrap().selected);
         assert!(rows.toggle_selected(3).is_err());
-        assert!(
-            catalog
-                .view("Songs", "", "", &[], None)
-                .selected_ids()
-                .is_empty()
-        );
+        assert!(catalog.view("Songs", "", "", &[]).selected_ids().is_empty());
         rows.clear_selection();
         assert!(rows.selected_ids().is_empty());
     }
+    #[test]
+    fn album_identity_includes_artist_and_search_keeps_collections_intact() {
+        let c = Rc::new(Catalog::new(
+            ["First", "Second", "First"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, artist)| TrackDto {
+                    id: i.to_string(),
+                    title: format!("Track {i}"),
+                    artist: artist.into(),
+                    album: "Live".into(),
+                    track_number: Some(3 - i as i64),
+                    ..Default::default()
+                })
+                .collect(),
+        ));
+        assert_eq!(c.view("Albums", "", "", &[]).row_count(), 2);
+        assert_eq!(
+            c.view("Albums", "", "", &[]).collection(0).unwrap(),
+            ["2", "0"]
+        );
+        assert_eq!(c.view("Albums", "", "Track 1", &[]).row_count(), 0);
+        assert_eq!(c.view("Artists", "", "Live", &[]).row_count(), 0);
+    }
+
     #[test]
     fn search_and_group_keep_identity() {
         let c = Rc::new(Catalog::new(
@@ -275,16 +354,17 @@ mod tests {
                 })
                 .collect(),
         ));
-        assert_eq!(c.view("Albums", "", "", &[], None).row_count(), 100);
-        assert_eq!(c.view("Songs", "", "SONG 9999", &[], None).ids(), ["9999"]);
+        assert_eq!(c.view("Albums", "", "", &[]).row_count(), 100);
+        assert_eq!(c.view("Songs", "", "SONG 9999", &[]).ids(), ["9999"]);
         assert_eq!(
-            c.view("Songs", "", "", &[], Some(("Albums", "Album 33")))
-                .row_count(),
+            c.view("Albums", "", "Album 33", &[])
+                .collection(0)
+                .unwrap()
+                .len(),
             100
         );
         assert_eq!(
-            c.view("Queue", "", "", &["21".into(), "21".into()], None)
-                .ids(),
+            c.view("Queue", "", "", &["21".into(), "21".into()]).ids(),
             ["21", "21"]
         );
     }

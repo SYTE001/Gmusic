@@ -173,7 +173,7 @@ impl Ops {
                         &lib.root,
                         providers,
                         false,
-                        false,
+                        true,
                     ),
                 )?;
                 let result = found.result();

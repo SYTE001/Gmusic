@@ -14,6 +14,46 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub tint: [u8; 3],
+    pub backdrop: Option<image::RgbaImage>,
+}
+
+/// The Windows page backdrop crops the center of a cover to a wide
+/// strip, blurs it, and fades the lower edge into the page. Work on
+/// premultiplied pixels so hidden RGB cannot bleed into the result.
+fn backdrop(src: &image::RgbaImage) -> image::RgbaImage {
+    use image::imageops::{FilterType, blur, crop_imm, resize};
+    const W: u32 = 160;
+    const H: u32 = 48;
+    let (w, h) = src.dimensions();
+    let cw = w.min((h * W / H).max(1));
+    let ch = h.min((w * H / W).max(1));
+    let mut crop = crop_imm(src, (w - cw) / 2, (h - ch) / 2, cw, ch).to_image();
+    for p in crop.pixels_mut() {
+        let a = u16::from(p[3]);
+        for channel in &mut p.0[..3] {
+            *channel = (u16::from(*channel) * a / 255) as u8;
+        }
+    }
+    let mut layer = blur(&resize(&crop, W, H, FilterType::Triangle), 7.5);
+    for (_, y, p) in layer.enumerate_pixels_mut() {
+        let a = f32::from(p[3]);
+        if a == 0. {
+            continue;
+        }
+        let grey = (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.;
+        for channel in &mut p.0[..3] {
+            *channel =
+                ((grey + (f32::from(*channel) - grey) * 1.3) * 255. / a).clamp(0., 255.) as u8;
+        }
+        let t = y as f32 / (H - 1) as f32;
+        let fade = if t < 0.45 {
+            1. - t * 0.1 / 0.45
+        } else {
+            0.9 * (1. - t) / 0.55
+        };
+        p[3] = (a * fade) as u8;
+    }
+    layer
 }
 
 impl Picture {
@@ -48,6 +88,7 @@ impl Picture {
         Ok(Self {
             width,
             height,
+            backdrop: (size >= 600 && alpha > 0).then(|| backdrop(&image)),
             bytes: image.into_raw(),
             tint: total.map(|sum| (sum / alpha.max(1)) as u8),
         })
@@ -62,7 +103,9 @@ struct Entry {
 
 impl Entry {
     fn bytes(&self) -> usize {
-        self.picture.as_ref().map_or(0, |p| p.bytes.capacity())
+        self.picture.as_ref().map_or(0, |p| {
+            p.bytes.capacity() + p.backdrop.as_ref().map_or(0, |b| b.as_raw().capacity())
+        })
     }
 }
 
@@ -201,6 +244,47 @@ fn lyricsfile(l: &TrackLyricsDto) -> String {
     text
 }
 
+pub fn greeting() -> &'static str {
+    // Read local civil time only when opening Home.
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocalTime(time: *mut windows_sys::Win32::Foundation::SYSTEMTIME);
+    }
+    let mut time = windows_sys::Win32::Foundation::SYSTEMTIME::default();
+    // SAFETY: GetLocalTime initializes one caller-owned SYSTEMTIME.
+    unsafe {
+        GetLocalTime(&mut time);
+    }
+    match time.wHour {
+        0..5 => "Late night listening",
+        5..12 => "Good morning",
+        12..18 => "Good afternoon",
+        _ => "Good evening",
+    }
+}
+
+/// Map the original word index to the exact UTF-8 span, including repeats.
+/// Mismatched provider text falls back to the unmodified line.
+pub fn word_parts(line: &gmusic_probe::lyrics::Line, index: usize) -> Option<(&str, &str, &str)> {
+    let mut cursor = 0;
+    for (i, word) in line.words.iter().enumerate() {
+        let token = word.text.trim();
+        if token.is_empty() {
+            continue;
+        }
+        let start = cursor + line.text.get(cursor..)?.find(token)?;
+        cursor = start + token.len();
+        if i == index {
+            return Some((
+                &line.text[..start],
+                &line.text[start..cursor],
+                &line.text[cursor..],
+            ));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +298,14 @@ mod tests {
             offset_ms: 250,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn repeated_words_highlight_the_correct_occurrence() {
+        let l = parse("[00:01]Intro <00:01>été <00:02>été<00:03>");
+        assert_eq!(word_parts(&l.lines[0], 1), Some(("Intro été ", "été", "")));
+        assert_eq!(word_parts(&l.lines[0], 2), None);
+        assert_eq!(word_parts(&parse("[00:01]plain").lines[0], 0), None);
     }
 
     #[test]
@@ -247,6 +339,22 @@ mod tests {
         assert_eq!(seek_line(&l, 0), Some(0));
         assert_eq!(active(&l, 0), Some((1, Some(0))));
         assert_eq!(active(&l, 1800), Some((2, None)));
+    }
+
+    #[test]
+    fn page_backdrop_uses_only_visible_art_and_fades_to_neutral() {
+        let mut art = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 0, 0, 0]));
+        assert!(backdrop(&art).pixels().all(|p| p[3] == 0));
+        for y in 0..100 {
+            for x in 20..80 {
+                art.put_pixel(x, y, image::Rgba([0, 0, 255, 255]));
+            }
+        }
+        let strip = backdrop(&art);
+        assert_eq!(strip.dimensions(), (160, 48));
+        assert!(strip.get_pixel(80, 0)[3] > 220);
+        assert!(strip.pixels().all(|p| p[0] == 0));
+        assert!(strip.rows().last().unwrap().all(|p| p[3] == 0));
     }
 
     #[test]
