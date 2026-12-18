@@ -19,7 +19,7 @@ from urllib.request import urlopen
 
 import psutil
 from PIL import Image
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 PRESET = "gm-desktop-appearance-v1"
 ACCESS = "com.gmusic.ambientqa"
@@ -62,7 +62,7 @@ def find_window(pid):
 
 
 @contextmanager
-def launch(pw, exe, profile, dpi=1):
+def launch(pw, exe, profile, dpi=1, *, shell_timeout=8000):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -94,7 +94,10 @@ def launch(pw, exe, profile, dpi=1):
         context = browser.contexts[0]
         page = context.pages[0] if context.pages else context.wait_for_event("page")
         page.set_default_timeout(8000)
-        page.wait_for_selector("#main-content")
+        try:
+            page.wait_for_selector("#main-content", timeout=shell_timeout)
+        except PlaywrightTimeoutError as error:
+            raise RuntimeError(f"Shell unavailable at {page.url}. Body: {page.locator('body').inner_text(timeout=1000)[:300]}") from error
         observed = round(1000 * (time.monotonic() - start), 2)
         assert invoke(page, "plugin:app|identifier") == ACCESS, "Use the isolated QA build"
         hwnd = find_window(process.pid)
