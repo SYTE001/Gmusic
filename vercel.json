@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "dev/native-v2": false,
+      "experiment/native-v2": false
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!assets/|icons/|brand/|manifest.webmanifest|service-worker.js).*)",
