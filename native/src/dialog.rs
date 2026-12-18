@@ -77,7 +77,11 @@ fn filter(kind: &str) -> Result<Option<COMDLG_FILTERSPEC>, String> {
             w!("Cover images"),
             w!("*.jpg;*.jpeg;*.png;*.webp;*.gif;*.bmp"),
         ),
-        "backup" | "export" => (w!("GMusic backup"), w!("*.json")),
+        "backup" => (
+            w!("GMusic offline copy or portable export"),
+            w!("*.sqlite3;*.db;*.json"),
+        ),
+        "export" => (w!("GMusic backup"), w!("*.json")),
         "folder" | "profile" => return Ok(None),
         _ => return Err("Unknown file picker".into()),
     };

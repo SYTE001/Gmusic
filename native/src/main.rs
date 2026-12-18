@@ -13,6 +13,7 @@ mod visual;
 mod windows_media;
 
 mod actions;
+mod migration;
 mod model;
 mod operations;
 use gmusic_probe::{
@@ -223,7 +224,10 @@ impl App {
         }
         u.set_message("Working…".into());
         u.set_busy(true);
-        if matches!(a, "audio" | "folder" | "relink" | "lyrics" | "cover") {
+        if matches!(
+            a,
+            "backup" | "export" | "audio" | "folder" | "relink" | "lyrics" | "cover"
+        ) {
             let (owner, tx, a) = (hwnd(u), self.tx.clone(), a.to_owned());
             std::thread::spawn(move || {
                 let paths = dialog::pick(owner, &a);
@@ -312,9 +316,16 @@ impl App {
                             snapshot(l, &ops, &tx)?;
                         }
                         let msg = outcome?;
-                        if a != "lookup" {
+                        if !matches!(a.as_str(), "lookup" | "backup" | "export") {
                             art.lock().unwrap().invalidate(&id);
                             snapshot(l, &ops, &tx)?;
+                            if a == "import-confirm" {
+                                let _ = tx.send(Reply::Init(
+                                    l.session()?,
+                                    repo::get_pref_json(&l.db, "nativeAppearance")?
+                                        .unwrap_or_default(),
+                                ));
+                            }
                         }
                         return Ok(msg);
                     }
@@ -403,7 +414,11 @@ impl App {
                     u.set_signed_in(false)
                 }
                 let msg = result?;
-                if a == "lookup" {
+                if a == "backup" {
+                    u.set_message("".into());
+                    u.set_field(msg.into());
+                    u.set_modal("Import library".into());
+                } else if a == "lookup" {
                     u.set_message("".into());
                     u.set_choices(list(msg.lines().map(SharedString::from).collect()));
                     u.set_modal("Lyrics matches".into());
@@ -532,12 +547,15 @@ fn fit_window(u: &Main) -> bool {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut profile =
         PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("No local data directory")?);
+    let mut review = None;
     let mut gpu = false;
     let mut files = vec![];
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         if a == "--profile" {
             profile = PathBuf::from(args.next().ok_or("Missing profile root")?)
+        } else if a == "--review-import" {
+            review = Some(PathBuf::from(args.next().ok_or("Missing backup file")?));
         } else if a == "--gpu" {
             gpu = true
         } else {
@@ -558,6 +576,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let u = Main::new()?;
     let app = Rc::new(RefCell::new(App::new(profile, files)?));
+    if let Some(source) = review {
+        app.borrow().dispatch(
+            "backup".into(),
+            String::new(),
+            Default::default(),
+            vec![source],
+        )?;
+        u.set_busy(true);
+    }
     let (w, c) = (u.as_weak(), app.clone());
     u.on_action(move |a, i| {
         if let Some(u) = w.upgrade() {
@@ -585,6 +612,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let (w, c) = (u.as_weak(), app.clone());
+    let cancel = app.clone();
+    u.on_discard_preview(move || {
+        if let Ok(app) = cancel.try_borrow() {
+            let ops = app.ops.clone();
+            if let Err(e) = app.db.submit(move |_| {
+                ops.lock().unwrap().preview = None;
+                Ok(())
+            }) {
+                eprintln!("{e}")
+            }
+        }
+    });
     u.on_gain(move |v| {
         if let Err(e) = c.borrow().transport.send(Cmd::Gain(v)) {
             w.unwrap().set_message(e.into())

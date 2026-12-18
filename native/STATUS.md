@@ -4,7 +4,7 @@ Implement isolated native Windows GMusic 2.0 in phases 0–7, following `GMUSIC_
 
 ## Repository state
 Development branch `dev/native-v2`, based on `experiment/native-v2` at c13cfc4. Run `git log -6 --oneline` for current commits.
-Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 4.
+Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 5.
 ## Approved decisions
 - Slint royalty-free 2.0, AboutSlint in top-level About dialog; GMusic remains MIT.
 - Preserve optional cloud sync and remote playback parity. Keep v1/web available for cloud-only libraries.
@@ -37,7 +37,12 @@ Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 4.
 Phase 3 b39315d. Mini Player in Settings or Now Playing opens one no-activate Slint window. Fixed 340x126 client, native rounded hit regions, pointer enter/leave and single-shot timers (3000 idle, 250 strip dwell, 120 preview/compact, 350 exit). Wait for Winit HWND availability. Playback commands and Windows SMTC use shared transport. Escape from main or X dismisses. Native region changes are immediate.
 - cargo fmt -- --check, cargo build/check/test --release --locked --offline -j 2 (tests --bin gmusic-probe, 24 passed), git diff --check passed. python tests/window_smoke.py target/release/gmusic-probe.exe --island passed at 96 DPI (moves then restores cursor). Compact 145x34, strip 60 wide y 2-6, expanded 340x126. Focus retained, fast pass/dwell, minimized interaction, reopen, exit tested. Physical media keys, hit-testing against browser tabs, mixed DPI/multiple displays and physical 125% remain QA.
 - Exploratory 15s samples during compilation, generated WAV, psutil process working set mean 36.17 MiB idle vs 37.03 strip, machine-normalized CPU mean 0.027% vs 0.107%. Different pages, no causal conclusion.
-Next: Phase 5 explicit snapshot/portable import. Then Phase 6 packaging and measurement, Phase 7 isolated landing, review PR against experiment/native-v2.
+
+## Phase 5 checkpoint
+Phase 4 7c522c4. See MIGRATION.md. Closed SQLite copies or portable JSON staged on DB worker, transactional empty-target import and metadata export. --review-import <file> opens the confirmation only. Choose a trusted copy. Do not select personal data for tests.
+- cargo test --release --locked --offline -j 2 --test migration -- --nocapture passed 5. Windows fixture created with actual v1.2.0 repository schema 3. Two tracks, one playlist, one lyric, one cover and one managed WAV retained. One missing track relinked. Source bytes unchanged. Native decoder read first managed packet. Tested schema 1, IndexedDB refusal, WAL refusal, Unicode, invalid and duplicate input, JSON round trip, 10k records, SQLite page-limit rollback and successful retry. Rendered JSON confirmation imported one missing record and exited normally.
+- cargo fmt -- --check, cargo build/check/test --release --locked --offline -j 2 (test --bin gmusic-probe 24 passed) and git diff --cached --check passed. Physical disk failure, personal profile migration and human audio perception unverified. Power loss can leave unattached artwork, see recovery instructions.
+Next: Phase 6 measure release binary and package isolated side-by-side preview. Phase 7 landing preparation and review PR only.
 ## Constraints
 No Sandbox, unnecessary rebuilds, Phase skipping/merging, real user data in migration tests, v1 production edits, main merges, release tags, publication/deployment, or production website changes. Owner deferred physical/manual checks stay unverified. Preserve stable v1.2.0 and all pre-existing work. Do not expose secrets. Latest root status must be reviewed before every new session.
 ## Historical Phase 0 details

@@ -176,7 +176,7 @@ impl App {
                 );
             }
             "prefs" => return self.prefs(u),
-            "audio" | "folder" | "sync" | "logout" => {
+            "backup" | "export" | "audio" | "folder" | "sync" | "logout" => {
                 return self.job(u, a, String::new(), Default::default());
             }
             "sleep-menu" => menu(u, "Sleep timer", SLEEP.iter().map(|s| s.0)),
@@ -398,6 +398,7 @@ impl App {
         let target = u.get_target().to_string();
         let field = u.get_field().to_string();
         let (job, id, fields) = match u.get_modal().as_str() {
+            "Import library" => ("import-confirm", String::new(), Default::default()),
             "Edit lyrics" => ("edit-lyrics", target, one(field)),
             "Edit track" => (
                 "edit",

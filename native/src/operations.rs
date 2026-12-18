@@ -24,6 +24,7 @@ use tokio::runtime::{Builder, Runtime};
 
 #[derive(Default)]
 pub struct Ops {
+    pub preview: Option<crate::migration::Preview>,
     cloud: Option<Cloud>,
     matches: Option<(String, LyricsMatches)>,
     lyrics: Option<LyricsEngine>,
@@ -111,6 +112,21 @@ impl Ops {
     ) -> Result<String, String> {
         let [first, second, _] = fields;
         match action {
+            "backup" => {
+                self.preview = None;
+                let preview = crate::migration::Preview::read(lib, single(&paths)?)?;
+                let summary = preview.summary.clone();
+                self.preview = Some(preview);
+                Ok(summary)
+            }
+            "import-confirm" => {
+                self.preview
+                    .take()
+                    .ok_or("Select the backup again.")?
+                    .apply(lib)?;
+                Ok("Library imported. Relink missing files in Broken.".into())
+            }
+            "export" => crate::migration::export(lib, single(&paths)?).map_err(|e| e.to_string()),
             "audio" | "folder" => import::import(&mut lib.db, &lib.art, &paths),
             "relink" => {
                 import::relink(&mut lib.db, id, single(&paths)?)?;

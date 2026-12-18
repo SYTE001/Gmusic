@@ -120,8 +120,9 @@ export component Main inherits Window {
     callback seek(float);
     callback gain(float);
     callback chrome(string);
+    callback discard-preview();
     public function find() {search.focus();search.select-all();}
-    public function dismiss() {root.modal="";root.field="";root.second="";root.third="";}
+    public function dismiss() {if root.modal=="Import library" {if root.busy{return;}root.discard-preview();}root.modal="";root.field="";root.second="";root.third="";}
     private property <bool> now: page=="Now Playing" || page=="Lyrics";
     forward-focus: keys;
     keys := FocusScope { enabled:root.modal=="";x:0;y:0;width:100%;height:100%;
@@ -312,6 +313,12 @@ export component Main inherits Window {
                                     if root.signed-in: Action {name:"Sync now";hit=>{root.action("sync",0);}}
                                     if root.signed-in: Action {name:"Sign out";hit=>{root.action("logout",0);}}
                                 }
+                                Label {text:"Library and backup";font-size:18px;font-weight:650;}
+                                Label {text:"Choose a trusted offline copy or JSON export to stage in an empty profile. Close v1 first. JSON excludes audio and artwork.";wrap:word-wrap;color:Theme.faint;}
+                                HorizontalLayout {spacing:8px;
+                                    Action {name:"Preview import";hit=>{root.action("backup",0);}}
+                                    Action {name:"Export metadata";hit=>{root.action("export",0);}}
+                                }
                                 Label {text:"Keyboard shortcuts";font-size:18px;font-weight:650;}
                                 Label {text:"Ctrl+K  Search     Ctrl+O  Import     Space  Play or pause     Esc  Back";color:Theme.faint;}
                             }
@@ -368,6 +375,11 @@ export component Main inherits Window {
                     Label {text:root.modal;font-weight:700;font-size:20px;}
                     Tool {name:"Dismiss";icon:@image-url("icons/Close.svg");hit=>{root.dismiss();}}
                 }
+                if root.modal=="Import library": ScrollView {
+                    VerticalLayout {
+                        Label {text:root.field+"\nConfirm to import the staged copy and replace playback and appearance preferences.";wrap:char-wrap;overflow:clip;}
+                    }
+                }
                 if root.modal=="About": VerticalLayout {
                     Label {text:"GMusic Native Preview   •   Windows x64";font-weight:600;}
                     AboutSlint {}
@@ -387,7 +399,7 @@ export component Main inherits Window {
                         hit=>{root.action("choose",i);}
                     }
                 }
-                if root.modal!="About"&&root.modal!="Edit lyrics": Rectangle {}
+                if root.modal!="Import library"&&root.modal!="About"&&root.modal!="Edit lyrics": Rectangle {}
                 Label {text:root.message;font-size:13px;color:Theme.faint;wrap:word-wrap;}
                 if root.modal!="About"&&root.modal!="Track options"&&root.modal!="Lyrics matches"&&root.modal!="Add to playlist"&&root.modal!="Sleep timer": Action {name:root.busy?"Working…":"Confirm";primary:true;hit=>{if !root.busy {root.action("confirm",0);}}}
             }
