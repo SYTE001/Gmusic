@@ -1,10 +1,9 @@
+use gmusic_probe::audio::{Input, Playback, State};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use rodio::{Decoder, Player, Source, buffer::SamplesBuffer};
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::{
     error::Error,
-    fs::File,
-    sync::{Arc, mpsc::sync_channel},
+    sync::mpsc::sync_channel,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -16,7 +15,7 @@ slint::slint! {
     #[edition = "1.19"]
     import { Button, ListView, VerticalBox, HorizontalBox } from "std-widgets.slint";
     export component Panel inherits Window {
-        title: "GMusic • Phase 0";
+        title: "GMusic • Phase 1";
         preferred-width: 540px;
         preferred-height: 400px;
         in property <string> status: "Preparing MP3";
@@ -55,19 +54,6 @@ slint::slint! {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-
-// Phase 0 only. Bound memory and keep the decoder and filesystem out of WASAPI.
-fn sample(file: File) -> Result<SamplesBuffer> {
-    let decoder = Decoder::try_from(file)?;
-    let rate = decoder.sample_rate();
-    let channels = decoder.channels();
-    let limit = (rate.get() as usize * channels.get() as usize * 100).min(10_000_000);
-    let pcm: Vec<_> = decoder.take(limit).collect();
-    if pcm.is_empty() {
-        return Err("No decodable samples".into());
-    }
-    Ok(SamplesBuffer::new(channels, rate, pcm))
-}
 
 fn hwnd(window: &slint::Window) -> Result<HWND> {
     match window.window_handle().window_handle()?.as_raw() {
@@ -126,13 +112,6 @@ fn main() -> Result<()> {
     }
     .select()?;
 
-    let source = sample(File::open(path)?)?;
-    let length = source.total_duration().ok_or("Missing sample duration")?;
-    let output = rodio::DeviceSinkBuilder::open_default_sink()?;
-    println!("output={:?} sample={length:?}", output.config());
-    let player = Arc::new(Player::connect_new(output.mixer()));
-    player.pause();
-    player.append(source);
     let panel = Panel::new()?;
     let probe = Probe::new()?;
     let main_window = panel.as_weak();
@@ -144,63 +123,75 @@ fn main() -> Result<()> {
             eprintln!("Probe: {err}");
         }
     });
-    let audio = player.clone();
+    let (commands, rx) = sync_channel(8);
+    let toggle = commands.clone();
     panel.on_toggle(move || {
-        if audio.is_paused() {
-            audio.play();
-        } else {
-            audio.pause();
-        }
-        println!(
-            "paused={} position={:?}",
-            audio.is_paused(),
-            audio.get_pos()
-        );
-    });
-    // Rodio waits for seek feedback. Never wait on the UI thread.
-    let (tx, rx) = sync_channel(1);
-    let audio = player.clone();
-    std::thread::spawn(move || {
-        while rx.recv().is_ok() {
-            match audio.try_seek(Duration::from_secs(5)) {
-                Ok(()) => println!("seek position={:?}", audio.get_pos()),
-                Err(e) => eprintln!("Seek failed: {e}"),
-            }
+        if let Err(e) = toggle.try_send(false) {
+            eprintln!("{e}")
         }
     });
-    let audio_for_display = player.clone();
     panel.on_seek(move || {
-        if length > Duration::from_secs(5) && !player.empty() {
-            if let Err(e) = tx.try_send(()) {
-                eprintln!("Seek unavailable: {e}");
+        if let Err(e) = commands.try_send(true) {
+            eprintln!("{e}")
+        }
+    });
+    let (tx, display) = sync_channel(2);
+    std::thread::spawn(move || {
+        let mut audio = Playback::default();
+        audio
+            .sources
+            .insert("probe".into(), Input::local(path.into()));
+        audio.start(vec!["probe".into()], 0, false);
+        let mut error = None;
+        loop {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(seek) => {
+                    error = None;
+                    if seek {
+                        audio.seek(Duration::from_secs(5))
+                    } else if audio.wants_play() {
+                        audio.pause()
+                    } else {
+                        audio.play()
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                _ => {}
             }
-        } else {
-            eprintln!("Seek outside sample");
+            if let Some(e) = audio.poll() {
+                error = Some(format!("{e:?}"))
+            }
+            let status = error.clone().unwrap_or_else(|| {
+                format!(
+                    "{:?} {:.2} / {} s",
+                    audio.state(),
+                    audio.position().as_secs_f64(),
+                    audio
+                        .duration
+                        .map_or("?".into(), |d| format!("{:.2}", d.as_secs_f64()))
+                )
+            });
+            if let Err(std::sync::mpsc::TrySendError::Disconnected(_)) =
+                tx.try_send((!audio.wants_play(), audio.state() == State::Ended, status))
+            {
+                break;
+            }
         }
     });
     panel.show()?;
     println!(
-        "requested={renderer:?} scale={} shown_ms={}",
-        panel.window().scale_factor(),
+        "requested={renderer:?} shown_ms={}",
         start.elapsed().as_millis()
     );
     let weak = panel.as_weak();
     let timer = Timer::default();
-    let audio = audio_for_display;
-    timer.start(TimerMode::Repeated, Duration::from_millis(150), move || {
+    timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
         if let Some(panel) = weak.upgrade() {
-            panel.set_paused(audio.is_paused());
-            panel.set_ended(audio.empty());
-            panel.set_status(if audio.empty() {
-                "Sample ended".into()
-            } else {
-                format!(
-                    "{:.2} / {:.2} s",
-                    audio.get_pos().as_secs_f64(),
-                    length.as_secs_f64()
-                )
-                .into()
-            });
+            if let Some((paused, ended, status)) = display.try_iter().last() {
+                panel.set_paused(paused);
+                panel.set_ended(ended);
+                panel.set_status(status.into());
+            }
         }
     });
     panel.window().on_close_requested(|| {
@@ -211,27 +202,4 @@ fn main() -> Result<()> {
     });
     slint::run_event_loop()?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn reject_non_audio() {
-        assert!(sample(File::open("Cargo.toml").unwrap()).is_err());
-    }
-    #[test]
-    #[ignore = "requires the generated 90 s MP3"]
-    fn fixture_seek() {
-        let mut src = sample(
-            File::open(std::env::var_os("PROBE_MP3").expect("set PROBE_MP3 to a 90 s MP3"))
-                .unwrap(),
-        )
-        .unwrap();
-        let hz = src.sample_rate().get() as usize * src.channels().get() as usize;
-        assert!((src.total_duration().unwrap().as_secs_f32() - 90.).abs() < 0.2);
-        src.try_seek(Duration::from_secs(5)).unwrap();
-        assert!(src.by_ref().take(hz).map(f32::abs).fold(0.0, f32::max) > 0.001);
-        assert!((src.count() as f64 / hz as f64 - 84.).abs() < 0.2);
-    }
 }

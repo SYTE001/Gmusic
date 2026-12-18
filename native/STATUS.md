@@ -1,8 +1,16 @@
+# Phase 1 ? streaming audio and playback state
+
+One controller owns a Rodio default sink, packet decoding worker, generation-specific PCM pipes (16,384 frames each), gain, queue, shuffle/repeat, sleep and retry. Reopenable Input supports remote sources. Device callback errors or stalled output require Play to reconnect. Windows release smoke showed session peaks 0.023747 / 0 / 0.022697 on play, pause and resume and a 26.54 MiB working-set spot sample. No audible or long-run certification.
+
+Passed cargo fmt -- --check, cargo check and build --release --locked -j 2, cargo test --release --locked -j 2 --lib -- --include-ignored (15, PROBE_MP3 as below), --test codecs (13), git diff --check. FFmpeg fixtures verified VBR MP3, WAV/WAVE PCM, FLAC including hour seek, ADTS AAC, M4A/M4B/MP4 AAC, OGG/OGA Vorbis, Opus/Ogg, WebM/WEBA Vorbis and Opus, unknown duration and rejection of malformed and AC3 inputs. Aliases share containers. Opus limited to mono/stereo. Physical device disconnect, sleep/wake and 30-minute playback remain final QA.
+
+Next step is Phase 2 storage, imports, lyrics, artwork and opt-in cloud integration. Phase 0 below is historical.
+
 # Native Phase 0 • implementation complete, final QA deferred • 18 December 2026
 
 `experiment/native-v2` at v1.2.0 `c13cfc418ef506cd70a303daa3f49eaa4055db3f`, review branch `dev/native-v2`, isolated changes under native only. [Baseline, feature and codec audit](AUDIT.md). No application port, deployment, installer, release, data changes or Phase 1 work.
 
-Next step is Phase 1 streaming audio and queue verification. The owner authorized sequential implementation with final QA pending.
+The owner authorized sequential implementation with final QA pending.
 
 ## Decisions and remaining gates
 
