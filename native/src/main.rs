@@ -1,12 +1,16 @@
 #![windows_subsystem = "windows"]
 slint::slint! {
  #[edition = "1.19"]
+ export { Island } from "../ui/island.slint";
  export { Main, Song, Verse } from "../ui/main.slint";
 }
 mod dialog;
 mod dropfiles;
+mod island;
+mod mode;
 mod transport;
 mod visual;
+mod windows_media;
 
 mod actions;
 mod model;
@@ -38,7 +42,7 @@ use visual::{ArtCache, Picture};
 fn list<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     Rc::new(VecModel::from(v)).into()
 }
-fn hwnd(u: &Main) -> isize {
+fn hwnd(u: &impl ComponentHandle) -> isize {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let h = u.window().window_handle();
     match h.window_handle().map(|x| x.as_raw()) {
@@ -541,7 +545,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     profile.push("com.gmusic.native.preview");
-    let selector = slint::BackendSelector::new().backend_name("winit".into());
+    let selector = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .with_winit_window_attributes_hook(island::attributes);
     if gpu {
         selector
             .renderer_name("femtovg".into())
@@ -594,6 +600,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     });
     let timer = slint::Timer::default();
     let (w, c) = (u.as_weak(), app.clone());
+    let panel: Rc<RefCell<Option<Rc<island::Panel>>>> = Rc::default();
+    let current = panel.clone();
+    let mut media = None;
+    let mut last = None;
     let mut placed = false;
     timer.start(
         slint::TimerMode::Repeated,
@@ -602,17 +612,55 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(u) = w.upgrade() {
                 if !placed {
                     placed = true;
+                    match windows_media::Media::connect(&u) {
+                        Ok(m) => media = Some(m),
+                        Err(_) => u.set_message(
+                            "Windows media controls unavailable. Use the player.".into(),
+                        ),
+                    }
                     if !fit_window(&u) {
                         u.set_message("Window placement unavailable".into());
                     }
                 }
-                c.borrow_mut().pump(&u)
+                c.borrow_mut().pump(&u);
+                if let Some(m) = &media {
+                    let key = (
+                        u.get_track(),
+                        u.get_title_text(),
+                        u.get_artist(),
+                        u.get_playing(),
+                    );
+                    if last.as_ref() != Some(&key) {
+                        if m.update(&u).is_err() {
+                            u.set_message("Could not update Windows media controls.".into())
+                        }
+                        last = Some(key);
+                    }
+                }
+                if u.get_island_open() && current.borrow().is_none() {
+                    match island::Panel::open(&u) {
+                        Ok(p) => *current.borrow_mut() = Some(p),
+                        Err(e) => {
+                            u.set_island_open(false);
+                            u.set_message(e.into())
+                        }
+                    }
+                } else if !u.get_island_open() && current.borrow().is_some() {
+                    current.borrow_mut().take();
+                }
+                if let Some(p) = current.borrow().as_ref() {
+                    p.sync(&u)
+                }
             }
         },
     );
     u.show()?;
     let (w, c) = (u.as_weak(), app.clone());
-    if let Err(e) = dropfiles::listen(&u, move |paths| {
+    u.window().on_close_requested(|| {
+        let _ = slint::quit_event_loop();
+        slint::CloseRequestResponse::HideWindow
+    });
+    dropfiles::listen(&u, panel.clone(), move |paths| {
         let Some(u) = w.upgrade() else { return };
         if u.get_busy() || !u.get_modal().is_empty() {
             u.set_message("Finish this operation before dropping files.".into());
@@ -628,11 +676,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             Err(e) => u.set_message(e.into()),
         }
-    }) {
-        u.set_message(e.into())
-    }
+    });
     slint::run_event_loop()?;
     timer.stop();
+    panel.borrow_mut().take();
     let mut c = app.borrow_mut();
     if let Some(s) = c.transport.finish() {
         c.db.submit(move |l| l.save_session(&s))?

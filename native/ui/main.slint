@@ -57,7 +57,7 @@ component Nav inherits Click {
         Label {text:root.name; font-weight: root.selected ? 650 : 500;}
     }
 }
-component Cover inherits Rectangle {
+export component Cover inherits Rectangle {
     in property <image> picture;
     border-radius:6px;clip:true;background:Theme.over;
     if root.picture.width == 0 : Image {width:40%;height:40%;source:@image-url("icons/MusicNote.svg");colorize:Theme.faint;}
@@ -71,6 +71,7 @@ export component Main inherits Window {
     in-out property <bool> light <=> Theme.light;
     in-out property <bool> ambient <=> Theme.ambient;
     in-out property <color> tint <=> Theme.tint;
+    in-out property <bool> island-open;
     in-out property <bool> reduced;
     in-out property <bool> centered;
     in-out property <int> lyric-size:24;
@@ -252,7 +253,10 @@ export component Main inherits Window {
                                 Action {name:root.liked?"Remove from liked":"Like song";hit=>{root.action("current-like",0);}}
                                 Action {name:"Track options";hit=>{root.action("current-options",0);}}
                                 Action {name:"Open queue";hit=>{root.navigate("Queue");}}
-                                Action {name:root.sleep==""?"Sleep timer":root.sleep;hit=>{root.action("sleep-menu",0);}}
+                                HorizontalLayout {spacing:8px;
+                                    Action {name:root.sleep==""?"Sleep timer":root.sleep;hit=>{root.action("sleep-menu",0);}}
+                                    Action {name:root.island-open?"Close Mini Player":"Mini Player";selected:root.island-open;hit=>{root.island-open=!root.island-open;}}
+                                }
                             }
                             if root.page=="Lyrics": VerticalLayout {
                                 spacing:12px;
@@ -296,7 +300,10 @@ export component Main inherits Window {
                                     Action {name:"Lyrics "+root.lyric-size+" px";hit=>{root.lyric-size=root.lyric-size>=32 ? 18 : root.lyric-size + 2;root.action("prefs",0);}}
                                 }
                                 Label {text:"Playback";font-size:18px;font-weight:650;}
-                                Action {name:root.sleep==""?"Sleep timer":root.sleep;hit=>{root.action("sleep-menu",0);}}
+                                HorizontalLayout {spacing:8px;
+                                    Action {name:root.sleep==""?"Sleep timer":root.sleep;hit=>{root.action("sleep-menu",0);}}
+                                    Action {name:root.island-open?"Close Mini Player":"Mini Player";selected:root.island-open;hit=>{root.island-open=!root.island-open;}}
+                                }
                                 Label {text:"Cloud";font-size:18px;font-weight:650;}
                                 Label {text:root.signed-in?"Sync shares metadata, playlists and lyrics. Upload audio per song.":"Optional. Local playback works without an account.";color:Theme.faint;}
                                 HorizontalLayout {spacing:8px;

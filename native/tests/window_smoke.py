@@ -71,6 +71,71 @@ def check_placement(hwnd):
     assert abs((y - area.top) - (area.bottom - b)) <= 1
 
 
+def click(hwnd, x, y):
+    for message in (512, 513, 514):
+        user.PostMessageW(hwnd, message, int(message == 513), x + (y << 16))
+    time.sleep(.25)
+
+
+def region(hwnd):
+    gdi = c.windll.gdi32
+    gdi.CreateRectRgn.restype = w.HANDLE
+    handle = w.HANDLE(gdi.CreateRectRgn(0, 0, 0, 0))
+    rect = w.RECT()
+    try:
+        if not user.GetWindowRgn(hwnd, handle):
+            return None
+        gdi.GetRgnBox(handle, c.byref(rect))
+        return rect.right - rect.left, rect.bottom
+    finally:
+        gdi.DeleteObject(handle)
+
+
+def island_smoke(pid, hwnd):
+    # Settings and playback controls at 100 percent scale.
+    if user.GetDpiForWindow(hwnd) != 96:
+        raise RuntimeError("This interaction fixture requires a 96 DPI display")
+    click(hwnd, 70, 570)
+    before = user.GetForegroundWindow()
+    click(hwnd, 890, 307)
+
+    def island():
+        for other in windows(pid):
+            if other != hwnd and region(other):
+                return other
+
+    strip = wait_for(island)
+    assert before == user.GetForegroundWindow()
+    assert user.GetWindowLongW(strip, -20) & 0x08000000
+    print("Compact", bounds(strip), region(strip))
+    assert region(strip) == (145, 34)
+    user.ShowWindow(hwnd, 6)
+    wait_for(lambda: region(strip) == (60, 6))
+    print("Strip", region(strip))
+    saved = w.POINT()
+    user.GetCursorPos(c.byref(saved))
+    x, y, _, _ = bounds(strip)
+    try:
+        user.SetCursorPos(x + 170, y + 3)
+        time.sleep(.06)
+        user.SetCursorPos(x + 170, y + 145)
+        time.sleep(.42)
+        assert region(strip) == (60, 6)
+        user.SetCursorPos(x + 170, y + 3)
+        wait_for(lambda: region(strip) == (145, 34), 2)
+        wait_for(lambda: region(strip) == (340, 126), 2)
+        print("Expanded", region(strip))
+        user.SetCursorPos(x + 170, y + 145)
+        wait_for(lambda: region(strip) == (145, 34), 2)
+    finally:
+        user.SetCursorPos(saved.x, saved.y)
+    user.ShowWindow(hwnd, 9)
+    click(hwnd, 890, 307)
+    wait_for(lambda: strip not in windows(pid))
+    click(hwnd, 890, 307)
+    wait_for(island)
+
+
 def smoke(binary):
     with tempfile.TemporaryDirectory(prefix="gmusic-smoke-") as root:
         song = Path(root) / "Native smoke.wav"
@@ -83,6 +148,8 @@ def smoke(binary):
             hwnd = wait_for(lambda: main_window(process.pid))
             time.sleep(.6)
             check_placement(hwnd)
+            if "--island" in sys.argv:
+                island_smoke(process.pid, hwnd)
             user.ShowWindow(hwnd, 6)
             wait_for(lambda: user.IsIconic(hwnd))
             user.ShowWindow(hwnd, 9)

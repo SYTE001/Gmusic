@@ -1,0 +1,40 @@
+import { Slider } from "std-widgets.slint";
+import { Tool, Label, Cover } from "main.slint";
+export component Island inherits Window {
+ title:"GMusic Island"; no-frame:true; always-on-top:true;
+ width:340px; height:126px; background:#101012;
+ in property <bool> expanded;
+ in property <bool> strip;
+ in property <bool> playing;
+ in property <string> song;
+ in property <string> artist;
+ in property <image> artwork;
+ in property <float> position;
+ in property <float> duration;
+ callback command(string);
+ callback seek(float);
+ if root.strip: Rectangle { y:2px; width:60px;height:4px;background:#57575b; }
+ if !root.expanded && !root.strip: HorizontalLayout {
+    y:0px;height:34px;width:135px;spacing:5px;
+    Image {width:20px;height:20px;source:@image-url("../../public/brand/logo-mark.png");}
+    Label {text:root.song;color:white;font-size:12px;}
+    Tool { name:root.playing?"Pause":"Play";icon:root.playing?@image-url("icons/Pause.svg"):@image-url("icons/Play.svg");hit=>{root.command("toggle");} }
+ }
+ if root.expanded: VerticalLayout {
+    padding:12px;spacing:4px;
+    HorizontalLayout {spacing:10px;height:42px;
+        Cover {width:42px;height:42px;picture:root.artwork;}
+        VerticalLayout {
+            Label {text:root.song;color:white;font-weight:600;}
+            Label {text:root.artist;color:#bbbbc0;font-size:12px;}
+        }
+        Tool { name:"Close mini player";icon:@image-url("icons/Close.svg");hit=>{root.command("dismiss");} }
+    }
+    Slider {accessible-label:"Seek";maximum:max(1,root.duration);value:root.position;enabled:root.duration>0;released(v)=>{root.seek(v);}}
+    HorizontalLayout {alignment:center;spacing:20px;
+        Tool { name:"Previous";icon:@image-url("icons/Prev.svg");hit=>{root.command("previous");} }
+        Tool { name:root.playing?"Pause":"Play";ink:white;icon:root.playing?@image-url("icons/Pause.svg"):@image-url("icons/Play.svg");hit=>{root.command("toggle");} }
+        Tool { name:"Next";icon:@image-url("icons/Next.svg");hit=>{root.command("next");} }
+    }
+ }
+}

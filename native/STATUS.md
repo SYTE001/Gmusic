@@ -4,7 +4,7 @@ Implement isolated native Windows GMusic 2.0 in phases 0–7, following `GMUSIC_
 
 ## Repository state
 Development branch `dev/native-v2`, based on `experiment/native-v2` at c13cfc4. Run `git log -6 --oneline` for current commits.
-Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 3.
+Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 4.
 ## Approved decisions
 - Slint royalty-free 2.0, AboutSlint in top-level About dialog; GMusic remains MIT.
 - Preserve optional cloud sync and remote playback parity. Keep v1/web available for cloud-only libraries.
@@ -32,7 +32,12 @@ Phase 0 66918e4, Phase 1 e41983a, Phase 2 550c671. Current milestone: Phase 3.
 19 Dec 2026. Recovered worktree and copied missing root PRD from original checkout (normalized trailing whitespace). The old log confirmed 22 passing tests and a 31,854,592-byte binary. Reproduced bottom clipping at (104,104) on 1366x768. A zero-delay placement still cascaded. One Win32 SetWindowPos on the first UI pump now centers within rcWork. New Windows regression uses a generated silent WAV and a disposable profile.
 - Passed cargo fmt -- --check, cargo build/check/test --release --offline --locked -j 2 (test with --bin gmusic-probe, 22 passed), git diff --cached --check, python tests/window_smoke.py target/release/gmusic-probe.exe. Main (123,34)-(1243,734), minimized/restored, exit 0. Separate capture exercised navigation, playlist dialog, light/dark, play, lyrics, queue, AboutSlint and Escape. First automation attempts closed a helper HWND too and had to kill test PIDs. Main-only close exited cleanly.
 - UI uses native controls, static tint and list rows. No docs/screenshots in this checkout. Physical 125%, GPU, audible output, screen reader, file dialog/drop, full interaction parity, live cloud and v1 comparison remain manual QA. No release certification.
-Next: Phase 4 Notch and media controls, then 5 copy-only migration, 6 preview packaging/metrics and 7 isolated landing. Push dev/native-v2 for review against experiment/native-v2 only.
+
+## Phase 4 checkpoint
+Phase 3 b39315d. Mini Player in Settings or Now Playing opens one no-activate Slint window. Fixed 340x126 client, native rounded hit regions, pointer enter/leave and single-shot timers (3000 idle, 250 strip dwell, 120 preview/compact, 350 exit). Wait for Winit HWND availability. Playback commands and Windows SMTC use shared transport. Escape from main or X dismisses. Native region changes are immediate.
+- cargo fmt -- --check, cargo build/check/test --release --locked --offline -j 2 (tests --bin gmusic-probe, 24 passed), git diff --check passed. python tests/window_smoke.py target/release/gmusic-probe.exe --island passed at 96 DPI (moves then restores cursor). Compact 145x34, strip 60 wide y 2-6, expanded 340x126. Focus retained, fast pass/dwell, minimized interaction, reopen, exit tested. Physical media keys, hit-testing against browser tabs, mixed DPI/multiple displays and physical 125% remain QA.
+- Exploratory 15s samples during compilation, generated WAV, psutil process working set mean 36.17 MiB idle vs 37.03 strip, machine-normalized CPU mean 0.027% vs 0.107%. Different pages, no causal conclusion.
+Next: Phase 5 explicit snapshot/portable import. Then Phase 6 packaging and measurement, Phase 7 isolated landing, review PR against experiment/native-v2.
 ## Constraints
 No Sandbox, unnecessary rebuilds, Phase skipping/merging, real user data in migration tests, v1 production edits, main merges, release tags, publication/deployment, or production website changes. Owner deferred physical/manual checks stay unverified. Preserve stable v1.2.0 and all pre-existing work. Do not expose secrets. Latest root status must be reviewed before every new session.
 ## Historical Phase 0 details

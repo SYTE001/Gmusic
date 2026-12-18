@@ -30,4 +30,4 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 rusqlite = { version = "=0.32.1", features = ["bundled","blob","backup"] }
 lofty = "=0.26.0"
 uuid = {version="1", features=["v4"]}
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "=0.62.2", features = ["Media", "Foundation", "Win32_System_WinRT", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
