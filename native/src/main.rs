@@ -276,8 +276,7 @@ impl App {
         if !self.auto_art || t.custom_artwork == Some(true) {
             return None;
         }
-        if gmusic_probe::artwork::matching::is_placeholder_artist(&t.artist) {
-            // No result could pass cover_identity_matches without an artist.
+        if gmusic_probe::media::discovery_identity(t).is_none() {
             return None;
         }
         let mut attempts = self.cover_attempts.borrow_mut();
@@ -309,6 +308,7 @@ impl App {
             u.set_discovery_status(Default::default());
             u.set_cover_status(Default::default());
             u.set_track(id.as_str().into());
+            u.set_stage(Image::default());
             u.set_backdrop(Image::default());
             u.set_cover(Image::default());
             u.set_tint(slint::Color::default());
@@ -319,7 +319,7 @@ impl App {
             self.lyrics = None;
         }
         let Some(t) = t else { return Ok(()) };
-        if gmusic_probe::artwork::matching::is_placeholder_artist(&t.artist) {
+        if gmusic_probe::media::discovery_identity(t).is_none() {
             u.set_cover_status("Add an artist to find artwork automatically.".into());
         } else {
             u.set_cover_status(Default::default());
@@ -620,6 +620,17 @@ impl App {
                     let [r, g, b] = p.tint;
                     if let Some(layer) = &p.backdrop {
                         u.set_tint(slint::Color::from_rgb_u8(r, g, b));
+                        let [r, g, b] = p.accent;
+                        u.set_cover_accent(slint::Color::from_rgb_u8(r, g, b));
+                        if let Some(field) = &p.stage {
+                            u.set_stage(Image::from_rgba8(slint::SharedPixelBuffer::<
+                                slint::Rgba8Pixel,
+                            >::clone_from_slice(
+                                field.as_raw(),
+                                field.width(),
+                                field.height(),
+                            )));
+                        }
                         u.set_backdrop(Image::from_rgba8(slint::SharedPixelBuffer::<
                             slint::Rgba8Pixel,
                         >::clone_from_slice(
@@ -628,11 +639,13 @@ impl App {
                             layer.height(),
                         )));
                     } else {
+                        u.set_stage(Image::default());
                         u.set_backdrop(Image::default());
                         u.set_tint(slint::Color::default());
                     }
                     u.set_cover(image(p))
                 } else {
+                    u.set_stage(Image::default());
                     u.set_backdrop(Image::default());
                     u.set_cover(Image::default());
                     u.set_tint(slint::Color::default());

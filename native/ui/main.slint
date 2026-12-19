@@ -9,7 +9,8 @@ export global Theme {
     in-out property <bool> reduced;
     in-out property <bool> collapsed;
     out property <color> canvas: ambient && tint.alpha > 0 ? tint.mix(paper, 0.12) : paper;
-    out property <color> accent: light ? #006bcc : #078bff;
+    in-out property <color> cover-accent;
+    out property <color> accent: ambient && tint.alpha>0 ? cover-accent.mix(ink,light?0.55:0.58) : light ? #006bcc : #078bff;
 
     out property <color> paper: light ? #f5f5f7 : #09090b;
     out property <color> surface: light ? #ffffff : #111113;
@@ -178,12 +179,12 @@ component Transport inherits HorizontalLayout {
     in property <int> repeat-mode;
     in property <length> diameter:48px;
     callback command(string);
-    alignment:center;spacing:8px;height:diameter;
-    Rectangle {width:34px;Tool {name:"Shuffle";icon:@image-url("icons/Shuffle.svg");selected:root.shuffle;hit=>{root.command("shuffle");}}}
-    Rectangle {width:34px;Tool {name:"Previous";icon:@image-url("icons/Prev.svg");ink:Theme.ink;hit=>{root.command("previous");}}}
+    alignment:center;spacing:diameter>48px?12px:8px;height:diameter;
+    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Shuffle";icon:@image-url("icons/Shuffle.svg");selected:root.shuffle;hit=>{root.command("shuffle");}}}
+    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Previous";icon:@image-url("icons/Prev.svg");ink:Theme.ink;hit=>{root.command("previous");}}}
     Tool {name:root.playing?"Pause":"Play";icon:root.playing?@image-url("icons/Pause.svg"):@image-url("icons/Play.svg");background:self.hovered?Theme.ink.mix(Theme.faint,0.8):Theme.ink;ink:Theme.paper;width:root.diameter;height:root.diameter;border-radius:root.diameter/2;glyph:22px;hit=>{root.command("toggle");}}
-    Rectangle {width:34px;Tool {name:"Next";icon:@image-url("icons/Next.svg");ink:Theme.ink;hit=>{root.command("next");}}}
-    Rectangle {width:34px;Tool {name:"Repeat";icon:root.repeat-mode==2?@image-url("icons/RepeatOne.svg"):@image-url("icons/Repeat.svg");selected:root.repeat-mode>0;hit=>{root.command("repeat");}}}
+    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Next";icon:@image-url("icons/Next.svg");ink:Theme.ink;hit=>{root.command("next");}}}
+    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Repeat";icon:root.repeat-mode==2?@image-url("icons/RepeatOne.svg"):@image-url("icons/Repeat.svg");selected:root.repeat-mode>0;hit=>{root.command("repeat");}}}
 }
 
 component DockMenu inherits Tool {
@@ -300,7 +301,10 @@ export component Main inherits Window {
     in-out property <string> state;
     in-out property <bool> liked;
     in-out property <image> cover;
+    in-out property <color> cover-accent <=> Theme.cover-accent;
+    in-out property <image> stage;
     in-out property <image> backdrop;
+    private property <image> ambient-field: root.now ? root.stage : root.backdrop;
     in-out property <bool> playing;
     in-out property <bool> shuffle;
     in-out property <int> repeat-mode;
@@ -341,22 +345,22 @@ export component Main inherits Window {
     private property <bool> backdrop-front;
     private property <image> backdrop-a;
     private property <image> backdrop-b;
-    changed backdrop => {
-        if self.backdrop.width==0 {return;}
-        if self.backdrop-front {self.backdrop-b=self.backdrop;}
-        else {self.backdrop-a=self.backdrop;}
+    changed ambient-field => {
+        if self.ambient-field.width==0 {return;}
+        if self.backdrop-front {self.backdrop-b=self.ambient-field;}
+        else {self.backdrop-a=self.ambient-field;}
         self.backdrop-front=!self.backdrop-front;
     }
-    private property <float> backdrop-opacity: root.ambient && root.backdrop.width>0 && root.page!="Lyrics" && (!root.now || root.art-tint) ? (Theme.light?0.14:0.46) : 0;
+    private property <float> backdrop-opacity: root.ambient && root.ambient-field.width>0 && (!root.now || root.art-tint) ? (Theme.light?0.22:root.now?0.65:0.52) : 0;
     Image {
         x:0;y:0;width:100%;height:root.now?100%:50%;source:root.backdrop-a;image-fit:fill;
         opacity: root.backdrop-front ? root.backdrop-opacity : 0;
-        animate opacity {duration:root.reduced?0ms:380ms;easing:ease-out;}
+        animate opacity {duration:root.reduced?0ms:700ms;easing:ease-out;}
     }
     Image {
         x:0;y:0;width:100%;height:root.now?100%:50%;source:root.backdrop-b;image-fit:fill;
         opacity: root.backdrop-front ? 0 : root.backdrop-opacity;
-        animate opacity {duration:root.reduced?0ms:380ms;easing:ease-out;}
+        animate opacity {duration:root.reduced?0ms:700ms;easing:ease-out;}
     }
     forward-focus: keys;
     keys := FocusScope { enabled:root.modal=="";x:0;y:0;width:100%;height:100%;
@@ -430,7 +434,7 @@ export component Main inherits Window {
                 }
                 Rectangle {
                     horizontal-stretch:1;
-                    background:root.page=="Lyrics" && root.cover.width>0 ? root.tint.mix(Theme.paper,0.28) : root.page=="Now Playing" && !root.art-tint ? Theme.paper : transparent;
+                    background:root.page=="Lyrics" && !root.ambient && root.cover.width>0 ? root.tint.mix(Theme.paper,0.28) : root.now && !root.art-tint ? Theme.paper : transparent;
                     animate background {duration:root.reduced?0ms:320ms;}
                     VerticalLayout {
                         padding-left:root.now?24px:32px;padding-right:root.now?24px:32px;padding-top:root.now?10px:28px;padding-bottom:10px;spacing:14px;
@@ -578,30 +582,32 @@ export component Main inherits Window {
                             }
                         }
                         if root.now: HorizontalLayout {height:36px;
-                            Tool {name:"Close Now Playing";icon:@image-url("icons/Close.svg");hit=>{root.navigate(root.return-page);}}
-                            Tool {name:"Queue";icon:@image-url("icons/Queue.svg");selected:root.queue-open;hit=>{root.navigate("Queue");}}
+                            Tool {background:self.pressed?Theme.hover:self.hovered?Theme.over:Theme.paper.with-alpha(0.48);name:"Close Now Playing";icon:@image-url("icons/Close.svg");hit=>{root.navigate(root.return-page);}}
+                            Tool {background:self.pressed?Theme.hover:self.hovered?Theme.over:Theme.paper.with-alpha(0.48);name:"Queue";icon:@image-url("icons/Queue.svg");selected:root.queue-open;hit=>{root.navigate("Queue");}}
                             Label {text:root.title-text;horizontal-alignment:center;font-weight:600;}
-                            Tool {name:"Lyrics";icon:@image-url("icons/Lyrics.svg");selected:root.page=="Lyrics";hit=>{root.navigate(root.page=="Lyrics"?"Now Playing":"Lyrics");}}
-                            Tool {name:"Track options";icon:@image-url("icons/More.svg");hit=>{root.action("current-options",0);}}
+                            Tool {background:self.pressed?Theme.hover:self.hovered?Theme.over:Theme.paper.with-alpha(0.48);name:"Lyrics";icon:@image-url("icons/Lyrics.svg");selected:root.page=="Lyrics";hit=>{root.navigate(root.page=="Lyrics"?"Now Playing":"Lyrics");}}
+                            Tool {background:self.pressed?Theme.hover:self.hovered?Theme.over:Theme.paper.with-alpha(0.48);name:"Track options";icon:@image-url("icons/More.svg");hit=>{root.action("current-options",0);}}
                         }
-                        if root.now: HorizontalLayout {alignment:center;spacing:root.width>960px?60px:22px;
+                        if root.now: HorizontalLayout {alignment:center;spacing:root.width>960px?84px:22px;
                             VerticalLayout {alignment:center;spacing:14px;
-                                width:min(root.page=="Lyrics"?root.width*0.285:400px,root.height - 304px);
-                                Cover {picture:root.cover;height:self.width;border-radius:Theme.tile-radius;
-                                    opacity:root.cover.width>0 ? 1 : 0.65;
-                                    animate opacity {duration:root.reduced?0ms:200ms;easing:ease-out;}
+                                width:min(root.page=="Lyrics"?340px:380px,root.height - 294px);
+                                Rectangle {height:parent.width - 10px;
+                                    Cover {picture:root.cover;width:parent.height;height:parent.height;border-radius:Theme.tile-radius;
+                                        opacity:root.cover.width>0 ? 1 : 0.65;
+                                        animate opacity {duration:root.reduced?0ms:200ms;easing:ease-out;}
+                                    }
                                 }
                                 HorizontalLayout {height:52px;
                                     VerticalLayout {alignment:center;
-                                        Label {text:root.title-text;font-size:24px;font-weight:600;}
+                                        Label {text:root.title-text;font-size:24px;font-weight:700;}
                                         Label {text:root.artist;color:Theme.faint;}
                                     }
-                                    Tool {name:"Like song";icon:@image-url("icons/Heart.svg");ink:root.liked?#ea5272:Theme.faint;hit=>{root.action("current-like",0);}}
+                                    Tool {background:self.pressed?Theme.hover:self.hovered?Theme.over:Theme.paper.with-alpha(0.48);name:"Like song";icon:@image-url("icons/Heart.svg");ink:root.liked?#ea5272:Theme.faint;hit=>{root.action("current-like",0);}}
                                 }
                                 if root.cover-status!="" && root.cover.width==0: Label {text:root.cover-status;height:18px;font-size:Theme.caption;color:Theme.faint;}
                                 HorizontalLayout {height:24px;spacing:10px;
                                     Label {text:root.elapsed;font-size:Theme.caption;width:38px;}
-                                    Seek {position:root.position;duration:root.duration;seek(v)=>{root.seek(v);}}
+                                    Seek {ink:root.ambient && root.art-tint?Theme.accent:Theme.ink;position:root.position;duration:root.duration;seek(v)=>{root.seek(v);}}
                                     Label {text:root.length-text;font-size:Theme.caption;width:38px;}
                                 }
                                 Transport {diameter:56px;playing:root.playing;shuffle:root.shuffle;repeat-mode:root.repeat-mode;command(a)=>{root.action(a,0);}}
@@ -617,6 +623,7 @@ export component Main inherits Window {
                                     Label {text:"Search online, import a file or paste lyrics.";color:Theme.faint;
                                         horizontal-alignment:center;wrap:word-wrap;}
                                 }
+                                if root.lines.length>0: Rectangle {height:clamp((root.height - 680px)*0.36,0px,72px);}
                                 if root.lines.length>0: verses:=ListView {
                                     property <int> active:root.active-line;
                                     function follow() {
@@ -631,15 +638,19 @@ export component Main inherits Window {
                                     init=>{self.follow();}
                                     changed active=>{self.follow();}
                                     for verse[i] in root.lines: Click {
-                                        name:verse.text;enabled:verse.timed;opacity:1;
+                                        name:verse.text;enabled:verse.timed;
+                                        property <bool> current:root.active-line==i;
+                                        opacity:!verse.timed || self.current || self.hovered || root.active-line<0 ? 1 : abs(root.active-line - i)>2 ? 0.18 : 0.34;
+                                        animate opacity {duration:root.reduced?0ms:260ms;easing:ease-out;}
                                         background:self.pressed?Theme.ink.with-alpha(0.09):self.hovered?Theme.ink.with-alpha(0.05):transparent;
                                         height:max(48px,verse-text.preferred-height + root.lyric-size * 1px * (root.lyric-spacing - 1) + 14px);
                                         hit=>{if verse.timed {root.action("line",i);}}
                                         verse-text:=StyledText {
-                                            x:0;width:100%;
+                                            x:parent.current || root.centered || !verse.timed ? 0px : 20px;width:parent.width - self.x;
+                                            animate x {duration:root.reduced?0ms:240ms;easing:ease-out;}
                                             text:!root.line-by-line && root.active-line==i && root.word!="" ? @markdown("**\{root.before}<font color='\{Theme.ink}'>\{root.word}</font>\{root.after}**") : @markdown("**\{verse.text}**");
-                                            default-font-size:root.lyric-size * 1px;
-                                            default-color:(root.active-line==i && (root.word=="" || root.line-by-line)) || !verse.timed ? Theme.ink : Theme.ink.mix(root.tint.mix(Theme.paper,0.28),0.56);
+                                            default-font-size:root.lyric-size * (parent.current?1.1px:1px);
+                                            default-color:parent.current && root.word!="" && !root.line-by-line ? Theme.ink.mix(Theme.accent,0.55) : Theme.ink;
                                             animate default-color {duration:root.reduced?0ms:140ms;easing:ease-out;}
                                             horizontal-alignment:root.centered?center:left;vertical-alignment:center;
                                         }

@@ -14,6 +14,8 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub tint: [u8; 3],
+    pub stage: Option<image::RgbaImage>,
+    pub accent: [u8; 3],
     pub backdrop: Option<image::RgbaImage>,
 }
 
@@ -56,6 +58,56 @@ fn backdrop(src: &image::RgbaImage) -> image::RgbaImage {
     layer
 }
 
+/// Approximate the fullscreen cover field on the decode worker. Sample the
+/// whole cover so the page strip's transparent bottom never reaches lyrics.
+fn ambient_stage(src: &image::RgbaImage) -> (image::RgbaImage, [u8; 3]) {
+    use image::imageops::{FilterType, blur, resize};
+    let mut sample = src.clone();
+    for p in sample.pixels_mut() {
+        let a = u16::from(p[3]);
+        for v in &mut p.0[..3] {
+            *v = (u16::from(*v) * a / 255) as u8;
+        }
+    }
+    let small = resize(&sample, 32, 32, FilterType::Triangle);
+    // Prefer a repeated chromatic tone over white type or dark borders.
+    let mut bins = [[0u32; 4]; 512];
+    for p in small.pixels() {
+        let [r, g, b, a] = p.0;
+        if a < 128 {
+            continue;
+        }
+        let key = usize::from(r >> 5) * 64 + usize::from(g >> 5) * 8 + usize::from(b >> 5);
+        let weight = 1 + u32::from(r.max(g).max(b) - r.min(g).min(b));
+        bins[key][3] += weight;
+        for (sum, v) in bins[key][..3].iter_mut().zip(p.0) {
+            *sum += u32::from(v) * weight;
+        }
+    }
+    let [r, g, b, count] = bins.into_iter().max_by_key(|v| v[3]).unwrap();
+    let accent = [r, g, b].map(|v| (v / count.max(1)) as u8);
+    let blurred = blur(&small, 2.7);
+    let field = image::RgbaImage::from_fn(160, 96, |x, y| {
+        let u = x as f32 / 159. - 0.5;
+        let v = y as f32 / 95. - 0.5;
+        let sx = (0.46 + u * 0.64 + v * 0.52).clamp(0., 1.) * 31.;
+        let sy = (0.45 - v * 0.67 + u * 0.48 - 0.18 * (u * 6.).sin()).clamp(0., 1.) * 31.;
+        let pixel = image::imageops::interpolate_bilinear(&blurred, sx, sy).unwrap();
+        let shade = (1. - 1.5 * (u * u + v * v)).clamp(0.2, 1.);
+        let mut out = image::Rgba([0, 0, 0, 255]);
+        let grey = (pixel[0] as f32 + pixel[1] as f32 + pixel[2] as f32) / 3.;
+        for i in 0..3 {
+            let saturated = grey + (pixel[i] as f32 - grey) * 1.3;
+            // Fill transparent areas from the sampled palette, never hidden RGB.
+            let uncovered = 1. - pixel[3] as f32 / 255.;
+            let channel = saturated + accent[i] as f32 * uncovered;
+            out[i] = (channel * shade) as u8;
+        }
+        out
+    });
+    (field, accent)
+}
+
 impl Picture {
     fn decode(bytes: &[u8], size: u32) -> Result<Self, String> {
         let (_, width, height) = process::inspect_image_header(bytes)?;
@@ -85,7 +137,15 @@ impl Picture {
                 *sum += weight * u64::from(channel);
             }
         }
+        let (stage, accent) = if size >= 600 && alpha > 0 {
+            let (field, tone) = ambient_stage(&image);
+            (Some(field), tone)
+        } else {
+            (None, [0; 3])
+        };
         Ok(Self {
+            stage,
+            accent,
             width,
             height,
             backdrop: (size >= 600 && alpha > 0).then(|| backdrop(&image)),
@@ -104,7 +164,9 @@ struct Entry {
 impl Entry {
     fn bytes(&self) -> usize {
         self.picture.as_ref().map_or(0, |p| {
-            p.bytes.capacity() + p.backdrop.as_ref().map_or(0, |b| b.as_raw().capacity())
+            p.bytes.capacity()
+                + p.stage.as_ref().map_or(0, |b| b.as_raw().capacity())
+                + p.backdrop.as_ref().map_or(0, |b| b.as_raw().capacity())
         })
     }
 }
@@ -350,6 +412,10 @@ mod tests {
                 art.put_pixel(x, y, image::Rgba([0, 0, 255, 255]));
             }
         }
+        let (stage, color) = ambient_stage(&art);
+        assert_eq!(color, [0, 0, 255]);
+        assert!(stage.get_pixel(80, 48)[2] > stage.get_pixel(0, 0)[2]);
+        assert!(stage.pixels().all(|p| p[0] == 0));
         let strip = backdrop(&art);
         assert_eq!(strip.dimensions(), (160, 48));
         assert!(strip.get_pixel(80, 0)[3] > 220);

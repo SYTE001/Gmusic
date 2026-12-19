@@ -85,17 +85,21 @@ pub fn set_offset(conn: &mut Connection, id: &str, ms: i64) -> Result<TrackLyric
 #[derive(Clone, PartialEq)]
 pub struct LyricsLookup {
     query: TrackQuery,
+    original: (String, String, String),
     added_at: i64,
     previous: Option<TrackLyricsDto>,
 }
 
 pub fn prepare_lyrics(conn: &Connection, id: &str) -> Result<LyricsLookup, String> {
     let t = track(conn, id)?;
+    let (title, artist) =
+        discovery_identity(&t).unwrap_or_else(|| (t.title.clone(), String::new()));
     Ok(LyricsLookup {
+        original: (t.title, t.artist, t.file_name),
         query: TrackQuery {
             id: t.id,
-            title: t.title,
-            artist: t.artist,
+            title,
+            artist,
             album: t.album,
             duration_ms: t.duration_ms,
         },
@@ -249,6 +253,59 @@ pub struct CoverLookup(ArtworkWriteCondition);
 /// Provider matching can discard a channel-like artist such as "River
 /// Studio" and return a title-only candidate for another recording.
 /// Compare to the original identity before promoting a disposable hit.
+/// Keep inferred provider metadata separate from displayed tags and DB write guards.
+pub fn discovery_identity(t: &TrackDto) -> Option<(String, String)> {
+    use artwork::matching::{
+        is_placeholder_artist, normalize_for_matching, normalize_metadata_query,
+    };
+    use unicode_normalization::UnicodeNormalization;
+    let clean = |s: &str| {
+        s.nfc()
+            .collect::<String>()
+            .replace('’', "'")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let title = clean(&t.title);
+    let missing = is_placeholder_artist(&t.artist);
+    let stem = clean(
+        Path::new(&t.file_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(""),
+    );
+    for (source, filename) in [(&title, false), (&stem, true)] {
+        let separators = [" - ", " – ", " — ", " | ", " ~ "]
+            .iter()
+            .map(|s| source.matches(*s).count())
+            .sum::<usize>();
+        if separators != 1 {
+            continue;
+        }
+        let q = normalize_metadata_query(&ArtworkQuery {
+            title: source.clone(),
+            ..Default::default()
+        });
+        if q.artist.is_empty() || normalize_for_matching(&q.title).is_empty() {
+            continue;
+        }
+        if filename
+            && !title.is_empty()
+            && normalize_for_matching(&title) != normalize_for_matching(&q.title)
+        {
+            continue;
+        }
+        if missing {
+            return Some((q.title, q.artist));
+        }
+        if cover_identity_matches(&t.artist, Some(&q.artist)) {
+            return Some((q.title, t.artist.clone()));
+        }
+    }
+    (!missing).then(|| (title, t.artist.clone()))
+}
+
 fn cover_identity_matches(artist: &str, candidate: Option<&str>) -> bool {
     use artwork::matching::{
         extract_primary_artist, is_placeholder_artist, normalize_for_matching,
@@ -279,6 +336,13 @@ pub struct CoverUpdate {
 }
 
 impl CoverLookup {
+    pub fn searchable(&self) -> bool {
+        self.0
+            .expected_track
+            .as_ref()
+            .and_then(discovery_identity)
+            .is_some()
+    }
     /// Explicit online refresh. The engine's disposable cache is separate
     /// from the library's persistent cover directory.
     pub async fn refresh(
@@ -309,6 +373,8 @@ impl CoverLookup {
             .expected_track
             .as_ref()
             .ok_or("Missing artwork target.")?;
+        let (title, artist) =
+            discovery_identity(t).ok_or("No verified artist for cover lookup.")?;
         let cache = cache.join("artwork");
         let result = engine
             .resolve(
@@ -316,8 +382,8 @@ impl CoverLookup {
                 NativeArtworkResolveRequest {
                     track: ArtworkQuery {
                         id: t.id.clone(),
-                        title: t.title.clone(),
-                        artist: t.artist.clone(),
+                        title,
+                        artist: artist.clone(),
                         album: t.album.clone(),
                         duration_ms: t.duration_ms,
                     },
@@ -332,7 +398,7 @@ impl CoverLookup {
             return Err("Cover lookup temporarily unavailable.".into());
         }
         if result.original_path.is_some() || result.cached_path.is_some() {
-            if !cover_identity_matches(&t.artist, result.artist.as_deref()) {
+            if !cover_identity_matches(&artist, result.artist.as_deref()) {
                 return Err("No verified cover for this artist. Choose a cover manually.".into());
             }
         }
@@ -434,6 +500,30 @@ mod tests {
         assert_eq!(db::get_lyrics(&reopened, "a").unwrap(), Some(saved));
     }
 
+    #[test]
+    fn inferred_lyrics_require_artist_and_duration_agreement() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = library(dir.path());
+        let mut t = track(&conn, "a").unwrap();
+        t.title = "ADÉLA - Ain't In LA".into();
+        t.artist = "Unknown Artist".into();
+        t.album.clear();
+        db::put_tracks(&mut conn, &[t]).unwrap();
+        let q = prepare_lyrics(&conn, "a").unwrap().query;
+        let mut record = lyrics::Record {
+            track_name: Some("Ain't In LA".into()),
+            artist_name: Some("ADÉLA".into()),
+            duration: Some(180.),
+            ..Default::default()
+        };
+        assert!(lyrics::matching::is_safe_match(&q, &record));
+        record.duration = Some(209.);
+        assert!(!lyrics::matching::is_safe_match(&q, &record));
+        record.duration = Some(180.);
+        record.artist_name = Some("Another singer".into());
+        assert!(!lyrics::matching::is_safe_match(&q, &record));
+    }
+
     #[tokio::test]
     async fn offline_discovery_needs_selection_and_rejects_late_results() {
         let dir = tempfile::tempdir().unwrap();
@@ -494,6 +584,77 @@ mod tests {
         assert!(late.select(&mut conn, 0).is_err());
         assert_eq!(manual.offset_ms, 123);
         assert_eq!(db::get_lyrics(&conn, "a").unwrap(), Some(manual));
+    }
+
+    #[test]
+    fn lookup_separates_display_tags_from_verified_artist() {
+        let mut t = TrackDto {
+            title: "ADÉLA  –  Ain’t In LA".into(),
+            artist: "Unknown Artist".into(),
+            ..Default::default()
+        };
+        let expected = Some(("Ain't In LA".into(), "ADÉLA".into()));
+        assert_eq!(discovery_identity(&t), expected);
+        t.file_name = "ADÉLA - Ain't In LA.mp3".into();
+        t.title = "Ain't In LA".into();
+        assert_eq!(discovery_identity(&t), expected);
+        t.title = "Different song".into();
+        assert_eq!(discovery_identity(&t), None);
+        t.title = "A - B - C".into();
+        assert_eq!(discovery_identity(&t), None);
+        t.artist = "Tagged Artist".into();
+        assert_eq!(discovery_identity(&t).unwrap().1, "Tagged Artist");
+    }
+
+    #[tokio::test]
+    async fn untagged_cover_download_then_warm_cache() {
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = library(dir.path());
+        let mut t = track(&conn, "a").unwrap();
+        t.artist = "Unknown Artist".into();
+        t.title = "ADÉLA - Ain't In LA".into();
+        t.album.clear();
+        db::put_tracks(&mut conn, &[t.clone()]).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let engine = ArtworkEngine::with_test_endpoints(base.clone(), base.clone(), base.clone());
+        let server = tokio::spawn(async move {
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(600, 600)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            let record=serde_json::json!({"resultCount":1,"results":[{"trackName":"Ain't In LA","artistName":"ADÉLA","collectionName":"Synthetic","artworkUrl100":format!("{base}/cover.png"),"trackTimeMillis":180000}]}).to_string();
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0; 4096];
+                let n = socket.read(&mut buf).await.unwrap();
+                let (mime, body) = if buf[..n].starts_with(b"GET /cover.png") {
+                    ("image/png", png.get_ref().as_slice())
+                } else if buf[..n].starts_with(b"GET /search?") {
+                    ("application/json", record.as_bytes())
+                } else {
+                    ("application/json", b"{}".as_slice())
+                };
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                socket.write_all(header.as_bytes()).await.unwrap();
+                socket.write_all(body).await.unwrap();
+            }
+        });
+        let lookup = || prepare_cover(&conn, dir.path(), "a").unwrap();
+        let fresh = lookup().missing(&engine, dir.path()).await.unwrap();
+        server.abort();
+        let _ = server.await;
+        let warm = lookup().missing(&engine, dir.path()).await.unwrap();
+        assert!(!fresh.bytes.is_empty());
+        assert_eq!(fresh.bytes, warm.bytes);
+        assert_eq!(track(&conn, "a").unwrap().artist, "Unknown Artist");
     }
 
     #[test]

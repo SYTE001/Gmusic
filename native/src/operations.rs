@@ -257,17 +257,17 @@ pub fn recover_covers(
 ) -> Result<String, String> {
     // Exclude protected and stored artwork without loading blobs. Backpressure
     // must never make the library wait for the network.
-    const SQL: &str =
-        "SELECT t.id,t.artist FROM tracks t LEFT JOIN artwork_refs a ON t.id=a.track_id
+    const SQL: &str = "SELECT t.id FROM tracks t LEFT JOIN artwork_refs a ON t.id=a.track_id
         WHERE a.track_id IS NULL AND coalesce(t.custom_artwork,0)=0 ORDER BY t.added_at DESC";
     let mut stmt = lib.db.prepare(SQL).map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .query_map([], |r| r.get::<_, String>(0))
         .map_err(|e| e.to_string())?;
     let mut queued = 0;
     for row in rows {
-        let (id, artist) = row.map_err(|e| e.to_string())?;
-        if gmusic_probe::artwork::matching::is_placeholder_artist(&artist) {
+        let id = row.map_err(|e| e.to_string())?;
+        let query = media::prepare_cover(&lib.db, &lib.art, &id)?;
+        if !query.searchable() {
             continue;
         }
         if sender.capacity() == 0 || queued == 24 {
@@ -275,7 +275,6 @@ pub fn recover_covers(
                 "Queued {queued} artwork searches. More tracks remain."
             ));
         }
-        let query = media::prepare_cover(&lib.db, &lib.art, &id)?;
         sender
             .try_send((id, query))
             .map_err(|_| "Artwork queue unavailable. Try again.")?;
