@@ -188,3 +188,39 @@ This checkpoint supersedes the earlier portable paths. See [captured evidence](P
 - From native run `& .\target\ambient-review\GMusicNative.exe --profile "$env:TEMP\GMusicReview-$([guid]::NewGuid())"`. EXE SHA-256 `3561CED4000168FED7C9D4EF02FCA9D820209297E46C1E70873F4A2F56A43E18`. Local ZIP `target/GMusic-Native-Ambient-x64.zip` includes the EXE, notices, migration guide, report and seven comparison images. ZIP SHA-256 `25c2de5f1a9a72d8876d301997e41337cfea739d415a18e5f45760bfe335dd42`. Verified CRCs and exact equality with target/release/gmusic-probe.exe. Build outputs are local.
 - `cargo test --release --offline --locked -j 2 --lib media::tests` passed 7 before the lyrics addition. `cargo test --release --offline --locked -j 2 --lib` passed 108 with one device test ignored. `cargo build --release --offline --locked -j 2`, `cargo fmt -- --check`, `git diff --check` and `cargo test --release --offline --locked -j 2 --bin gmusic-probe` passed, including 32 application tests. Final Windows playback and interaction run exited 0 at 35000 ms. No harness player processes remained.
 - Next under music-e0r compare moving background behavior, long wrapped lyric centering, artwork scaling and actions against the captured reference. Validate light, reduced motion, mixed DPI and Windows 10. Historical personal cache origin and real provider coverage remain unknown. Keep provider testing synthetic, retain the shared ranking rules and never open personal profiles. No production or stable branch changes.
+
+## R0 restoration checkpoint
+
+Starting at 47492be on dev/native-v2, draft PR 49 against experiment/native-v2. Confirmed the v1.2.0 tag is c13cfc4 and tracked src and src-tauri match it. Existing paired running-client captures at 1200x680 and 1366x768, fixture definitions and timed samples in PARITY.md remain the baseline. Reuse the captured V1 client because this run excludes WebView2. R1 next: trace current-track request gating and retry behavior against the stable lyrics store. Keep production data and profiles isolated.
+
+R1: Native manual lyrics search now accepts editable title and artist, keeps the original attachment snapshot for revalidation, shows album and candidate count, and dismisses stale searches on track change. Existing automatic ranking remains shared with V1. Focused native verification pending.
+
+R2 starts with a rendering-context probe on the pinned optional FemtoVG backend. Software notifier rejection already recorded; do not infer hardware support from the enabled Cargo feature.
+
+R2: GPU probe on the actual Intel HD Graphics 520 returned NativeOpenGL 3.3.0, build 31.0.101.2111. Added native BeforeRendering underlay using V1 domain warp and the existing album-derived field; default Winit renderer selection permits software fallback. --software selects the fallback explicitly. Capture and performance still pending. R3 next: suspend auto-follow during manual scrolling.
+
+R3: wheel/touch scroll pauses lyric following for the V1 2500 ms interval and resumes against the current audio-clock line. R4 next: correct native shared shell labels and dialog keyboard behavior.
+
+R4: shared song count now handles one song in the sidebar, Home cards, Songs and playlist headers. R5 next: compare album collection actions with the shipped LibraryPage.
+
+R5: verified the stable album card opens playback. Added its two shipped overflow actions, Play all and Add album to queue, reusing the sorted collection and native transport. V1 Artists uses a generic circular music note. Next R6: restore queue entrance, empty state and drawer actions.
+
+R6: queue panel now enters with a reduced-motion-aware transition, hides Clear upcoming when empty and shows the V1 empty queue message. Existing transport owns move, remove, session and end-of-track operations. Drag reordering remains open. R7 next: compare compact and super-minimized Island to V1 CSS and timings.
+
+R7: super-minimized Island uses the shipped 60x4 rounded strip and 72% alpha on a transparent native window; existing region, dwell timers and no-activate policy retained. Actual compositing and click-through need a desktop check. R8: run offline native release suite, isolated portable and GPU comparison. Live cloud remains gated.
+
+First runtime: GPU underlay launched, played and exited normally. 1200x680 HD 520 preview measured 124.08 MiB / 2.043% playing, 127.38 MiB / 0.292% paused (short samples). Paired reference showed insufficient black-to-blue contrast. Replaced rotated sample with V1 160x160 dark tint and eight Kawase offsets, applied once per cover; GPU output uses wrapper scale and saturation. Final capture required.
+
+Keyboard search now opens a native command palette for navigation, playback, playlist creation and ranked track/playlist results. Arrow keys, Enter and Escape operate on stable targets. Compare result grouping and focus against V1.
+
+Populated timed lyrics now reveal the editing strip on hover or keyboard focus. Empty lyrics keep discovery and import visible.
+
+R7 startup: baked the stable V1 vector painter into a 94,476-byte compressed frame asset using local esbuild/jsdom, with native Slint SVG rendering, the original five-second timeline, reduced-motion hold, Escape and a persisted toggle. No JS runtime is included in the portable.
+
+R6: added a queue drag handle with target feedback using the same native move command as keyboard-accessible buttons. Queue updates cancel an in-flight drag, and dropping cannot move played rows.
+
+R1 reversed filename fixture: a tagged TRIGGER (Slowed) matching the left filename component now supplies direct evidence for dvspair as the search artist. Original display metadata and the 115 s duration are preserved. Untagged ambiguous order remains an explicit search decision.
+
+Fresh review corrected desktop search against AppShell's Windows musicOnly flag: both shortcut and sidebar start empty and search only track title/artist/album and playlists. Playing a ranked result queues those results. Edited manual lyric searches use an isolated cache. Added the existing queue projection guard to drag reorder.
+
+Intro preferences are read before command-line imports and catalog hydration, so a slow startup import cannot trigger a late overlay over the working shell.

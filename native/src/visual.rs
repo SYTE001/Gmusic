@@ -61,7 +61,7 @@ fn backdrop(src: &image::RgbaImage) -> image::RgbaImage {
 /// Approximate the fullscreen cover field on the decode worker. Sample the
 /// whole cover so the page strip's transparent bottom never reaches lyrics.
 fn ambient_stage(src: &image::RgbaImage) -> (image::RgbaImage, [u8; 3]) {
-    use image::imageops::{FilterType, blur, resize};
+    use image::imageops::{FilterType, resize};
     let mut sample = src.clone();
     for p in sample.pixels_mut() {
         let a = u16::from(p[3]);
@@ -86,25 +86,41 @@ fn ambient_stage(src: &image::RgbaImage) -> (image::RgbaImage, [u8; 3]) {
     }
     let [r, g, b, count] = bins.into_iter().max_by_key(|v| v[3]).unwrap();
     let accent = [r, g, b].map(|v| (v / count.max(1)) as u8);
-    let blurred = blur(&small, 2.7);
-    let field = image::RgbaImage::from_fn(160, 96, |x, y| {
-        let u = x as f32 / 159. - 0.5;
-        let v = y as f32 / 95. - 0.5;
-        let sx = (0.46 + u * 0.64 + v * 0.52).clamp(0., 1.) * 31.;
-        let sy = (0.45 - v * 0.67 + u * 0.48 - 0.18 * (u * 6.).sin()).clamp(0., 1.) * 31.;
-        let pixel = image::imageops::interpolate_bilinear(&blurred, sx, sy).unwrap();
-        let shade = (1. - 1.5 * (u * u + v * v)).clamp(0.2, 1.);
-        let mut out = image::Rgba([0, 0, 0, 255]);
-        let grey = (pixel[0] as f32 + pixel[1] as f32 + pixel[2] as f32) / 3.;
-        for i in 0..3 {
-            let saturated = grey + (pixel[i] as f32 - grey) * 1.3;
-            // Fill transparent areas from the sampled palette, never hidden RGB.
-            let uncovered = 1. - pixel[3] as f32 / 255.;
-            let channel = saturated + accent[i] as f32 * uncovered;
-            out[i] = (channel * shade) as u8;
+    // Prepare V1's square tint and eight Kawase passes once per album.
+    let mut field = resize(&sample, 160, 160, FilterType::Triangle);
+    for pixel in field.pixels_mut() {
+        let luma =
+            (0.299 * pixel[0] as f32 + 0.587 * pixel[1] as f32 + 0.114 * pixel[2] as f32) / 255.;
+        let t = (luma * 2.).clamp(0., 1.);
+        let mask = (1. - t * t * (3. - 2. * t)) * 0.15;
+        for (channel, tint) in pixel.0[..3].iter_mut().zip([40., 40., 60.]) {
+            *channel = ((*channel as f32) * (1. - mask) + tint * mask).round() as u8;
         }
-        out
-    });
+        pixel[3] = 255;
+    }
+    let mut scratch = image::RgbaImage::new(160, 160);
+    for pass in 0..8i32 {
+        // Four diagonal bilinear samples factor into two four-tap passes.
+        for vertical in [false, true] {
+            for (x, y, dst) in scratch.enumerate_pixels_mut() {
+                let mut sum = [0u16; 3];
+                for offset in [-pass - 1, -pass, pass, pass + 1] {
+                    let shift = |n: u32| (n as i32 + offset).clamp(0, 159) as u32;
+                    let (sx, sy) = if vertical {
+                        (x, shift(y))
+                    } else {
+                        (shift(x), y)
+                    };
+                    for (total, v) in sum.iter_mut().zip(field.get_pixel(sx, sy).0) {
+                        *total += u16::from(v);
+                    }
+                }
+                let [r, g, b] = sum.map(|v| ((v + 2) / 4) as u8);
+                *dst = image::Rgba([r, g, b, 255]);
+            }
+            std::mem::swap(&mut field, &mut scratch);
+        }
+    }
     (field, accent)
 }
 
@@ -415,7 +431,8 @@ mod tests {
         let (stage, color) = ambient_stage(&art);
         assert_eq!(color, [0, 0, 255]);
         assert!(stage.get_pixel(80, 48)[2] > stage.get_pixel(0, 0)[2]);
-        assert!(stage.pixels().all(|p| p[0] == 0));
+        // Dark samples acquire at most the V1 dark tint, regardless of hidden RGB.
+        assert!(stage.pixels().all(|p| p[0] <= 6));
         let strip = backdrop(&art);
         assert_eq!(strip.dimensions(), (160, 48));
         assert!(strip.get_pixel(80, 0)[3] > 220);

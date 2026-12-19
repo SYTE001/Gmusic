@@ -2,11 +2,12 @@
 slint::slint! {
  #[edition = "1.19"]
  export { Island } from "../ui/island.slint";
- export { Main, Song, Verse } from "../ui/main.slint";
+ export { Main, Song, Verse, Theme } from "../ui/main.slint";
 }
 mod dialog;
 mod discovery;
 mod dropfiles;
+mod intro;
 mod island;
 mod mode;
 mod transport;
@@ -17,6 +18,8 @@ mod actions;
 mod migration;
 mod model;
 mod operations;
+mod palette;
+mod warp;
 use gmusic_probe::{
     audio::{Failure, Input},
     library::{Library, Session, Worker},
@@ -60,6 +63,10 @@ fn image(p: Picture) -> Image {
     )
 }
 enum Reply {
+    Startup {
+        show: bool,
+        reduced: bool,
+    },
     Statistics(String),
     ImportAborted,
     Cover(
@@ -81,6 +88,8 @@ enum Reply {
 }
 struct App {
     catalog: Rc<Catalog>,
+    intro: Option<intro::Intro>,
+    palette: Vec<palette::Entry>,
     rows: Rc<Rows>,
     playlists: Vec<PlaylistDto>,
     lyrics: Option<TrackLyricsDto>,
@@ -124,16 +133,19 @@ impl App {
         let ops = Arc::new(Mutex::new(Ops::default()));
         let (send, worker) = (tx.clone(), ops.clone());
         db.submit(move |lib| {
+            let appearance = repo::get_pref_json(&lib.db, "nativeAppearance")?.unwrap_or_default();
+            send.send(Reply::Startup {
+                show: appearance["startupAnimation"] != false,
+                reduced: appearance["reduced"] == true,
+            })
+            .map_err(|e| e.to_string())?;
             if !files.is_empty() {
                 let result = gmusic_probe::import::import(&mut lib.db, &lib.art, &files);
                 let _ = send.send(Reply::Done("audio".into(), result));
             }
             snapshot(lib, &worker.lock().unwrap(), &send)?;
-            send.send(Reply::Init(
-                lib.session()?,
-                repo::get_pref_json(&lib.db, "nativeAppearance")?.unwrap_or_default(),
-            ))
-            .map_err(|e| e.to_string())
+            send.send(Reply::Init(lib.session()?, appearance))
+                .map_err(|e| e.to_string())
         })?;
         Ok(Self {
             db,
@@ -150,6 +162,8 @@ impl App {
             ops,
             art: Default::default(),
             epoch: Default::default(),
+            intro: None,
+            palette: vec![],
             playlists: vec![],
             lyrics: None,
             transport: Transport::new(),
@@ -160,7 +174,7 @@ impl App {
     fn prefs(&self, u: &Main) -> Result<(), String> {
         let p = serde_json::json!({
             "dockMode":u.get_dock_mode().as_str(), "systemTheme":u.get_system_theme(), "artTint":u.get_art_tint(),
-            "autoArt":u.get_auto_art(), "autoLyrics":u.get_auto_lyrics(),
+            "startupAnimation":u.get_startup_animation(), "autoArt":u.get_auto_art(), "autoLyrics":u.get_auto_lyrics(),
             "collapsed":u.get_collapsed(), "sort":u.get_sort().as_str(),
             "light":u.get_light(), "ambient":u.get_ambient(),
             "reduced":u.get_reduced(), "centered":u.get_centered(), "size":u.get_lyric_size(), "lineByLine":u.get_line_by_line(), "lyricSpacing":u.get_lyric_spacing()
@@ -303,6 +317,9 @@ impl App {
         u.set_liked(t.is_some_and(|t| t.is_liked));
         let changed = id != u.get_track().as_str();
         if changed {
+            if matches!(u.get_modal().as_str(), "Search lyrics" | "Lyrics matches") {
+                u.invoke_dismiss();
+            }
             self.pending_matches = None;
             self.discovery.lyrics.send_replace(None);
             u.set_discovery_status(Default::default());
@@ -498,6 +515,18 @@ impl App {
                     }
                 }
             }
+            Reply::Startup { show, reduced } => {
+                u.set_reduced(reduced);
+                if show {
+                    match intro::Intro::start() {
+                        Ok(intro) => {
+                            self.intro = Some(intro);
+                            u.set_intro_visible(true);
+                        }
+                        Err(e) => u.set_message(e.into()),
+                    }
+                }
+            }
             Reply::Init(s, p) => {
                 u.set_sort(p["sort"].as_str().unwrap_or("Added").into());
                 u.set_light(p["light"] == true);
@@ -510,6 +539,7 @@ impl App {
                 u.set_art_tint(p["artTint"] != false);
                 u.set_ambient(p["ambient"] == true);
                 u.set_reduced(p["reduced"] == true);
+                u.set_startup_animation(p["startupAnimation"] != false);
                 u.set_centered(p["centered"] == true);
                 u.set_line_by_line(p["lineByLine"] == true);
                 u.set_lyric_spacing(
@@ -682,6 +712,12 @@ impl App {
                 if a == "logout" {
                     u.set_signed_in(false)
                 }
+                if a == "lookup"
+                    && (u.get_target() != u.get_track() || u.get_modal() != "Search lyrics")
+                {
+                    u.set_message(Default::default());
+                    return Ok(());
+                }
                 let msg = result?;
                 if a == "edit" || a == "relink" || a == "import-confirm" {
                     self.pending_matches = None;
@@ -733,6 +769,8 @@ impl App {
         u.set_after(after.into());
     }
     fn queue_view(&mut self, u: &Main) {
+        u.set_queue_drag(-1);
+        u.set_queue_drop(-1);
         self.upcoming = self.catalog.view("Queue", "", "", &self.queue);
         u.set_upcoming(self.upcoming.clone().into());
     }
@@ -815,6 +853,18 @@ impl App {
         Ok(())
     }
     fn pump(&mut self, u: &Main) {
+        if let Some(intro) = &mut self.intro {
+            match intro.advance(u) {
+                Ok(true) => {}
+                outcome => {
+                    if let Err(e) = outcome {
+                        u.set_message(e.into());
+                    }
+                    self.intro = None;
+                    u.set_intro_visible(false);
+                }
+            }
+        }
         while let Ok(r) = self.transport.updates.try_recv() {
             if let Err(e) = self.update(u, r) {
                 u.set_message(e.into())
@@ -867,7 +917,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut profile =
         PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("No local data directory")?);
     let mut review = None;
-    let mut gpu = false;
+    let mut gpu = true;
     let mut files = vec![];
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
@@ -875,6 +925,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             profile = PathBuf::from(args.next().ok_or("Missing profile root")?)
         } else if a == "--review-import" {
             review = Some(PathBuf::from(args.next().ok_or("Missing backup file")?));
+        } else if a == "--software" {
+            gpu = false
         } else if a == "--gpu" {
             gpu = true
         } else {
@@ -886,14 +938,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .backend_name("winit".into())
         .with_winit_window_attributes_hook(island::attributes);
     if gpu {
-        selector
-            .renderer_name("femtovg".into())
-            .require_opengl()
-            .select()?
+        selector.select()?
     } else {
         selector.renderer_name("software".into()).select()?
     }
     let u = Main::new()?;
+    if gpu {
+        warp::install(&u);
+    }
     let app = Rc::new(RefCell::new(App::new(profile, files)?));
     if let Some(source) = review {
         app.borrow().dispatch(
@@ -981,6 +1033,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 c.borrow_mut().pump(&u);
+                if u.get_warp_active()
+                    && u.get_playing()
+                    && !u.window().is_minimized()
+                    && u.window().is_visible()
+                {
+                    u.window().request_redraw();
+                }
                 if let Some(m) = &media {
                     let key = (
                         u.get_track(),

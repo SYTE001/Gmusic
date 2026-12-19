@@ -40,6 +40,7 @@ export component Click inherits Rectangle {
     height: Theme.control-height; border-radius: Theme.control-radius;
     out property <bool> hovered: area.has-hover;
     out property <bool> pressed: area.pressed;
+    out property <bool> key-focused: focus.has-focus;
     background: pressed || selected ? Theme.over : hovered ? Theme.hover : transparent;
     opacity: enabled ? 1 : 0.45;
     animate background {duration:Theme.reduced ? 0ms : 130ms;easing:ease-out;}
@@ -250,6 +251,9 @@ export component Main inherits Window {
     icon:@image-url("../../public/brand/logo-mark.png");
     in-out property <bool> light;
     in-out property <bool> system-theme;
+    in-out property <bool> startup-animation:true;
+    in-out property <image> intro-art;
+    in-out property <bool> intro-visible;
     in-out property <bool> art-tint:true;
     changed resolved-light => {Theme.light=self.resolved-light;}
     in-out property <bool> system-light;
@@ -303,6 +307,11 @@ export component Main inherits Window {
     in-out property <image> cover;
     in-out property <color> cover-accent <=> Theme.cover-accent;
     in-out property <image> stage;
+    private property <bool> browsing-lyrics;
+    lyric-resume:=Timer {running:false;interval:2500ms;triggered=>{self.stop();root.browsing-lyrics=false;}}
+    changed track => {lyric-resume.stop();root.browsing-lyrics=false;}
+    in-out property <bool> warp-ready;
+    out property <bool> warp-active: warp-ready && now && ambient && art-tint && !reduced && stage.width>0;
     in-out property <image> backdrop;
     private property <image> ambient-field: root.now ? root.stage : root.backdrop;
     in-out property <bool> playing;
@@ -334,11 +343,15 @@ export component Main inherits Window {
     callback gain(float);
     callback chrome(string);
     callback discard-preview();
-    public function find() {root.collapsed=false;if root.page!="Songs" {root.navigate("Songs");}search.focus();search.select-all();}
+    public function find() {if !root.busy {root.dismiss();root.modal="Search";root.action("palette-search",0);}}
+    in-out property <int> palette-index;
+    in-out property <int> queue-drag:-1;
+    in-out property <int> queue-drop:-1;
     private property <bool> filter-focused;
     private property <bool> library: page=="Songs"||page=="Artists"||page=="Albums";
     private property <bool> playlist-page: page=="Playlist" || page=="Liked Songs";
     private property <bool> home: page=="Home";
+    pure function song-count(n:int) -> string { return n+(n==1?" song":" songs"); }
     public function dismiss() {if root.modal=="Import library" {if root.busy{return;}root.discard-preview();}root.modal="";root.field="";root.second="";root.third="";}
     private property <bool> choice-dialog: modal=="Track options" || modal=="Add to playlist" || modal=="Lyrics matches" || modal=="Sleep timer";
     private property <bool> now: page=="Now Playing" || page=="Lyrics";
@@ -351,7 +364,7 @@ export component Main inherits Window {
         else {self.backdrop-a=self.ambient-field;}
         self.backdrop-front=!self.backdrop-front;
     }
-    private property <float> backdrop-opacity: root.ambient && root.ambient-field.width>0 && (!root.now || root.art-tint) ? (Theme.light?0.22:root.now?0.65:0.52) : 0;
+    private property <float> backdrop-opacity: !root.warp-active && root.ambient && root.ambient-field.width>0 && (!root.now || root.art-tint) ? (Theme.light?0.22:root.now?0.65:0.52) : 0;
     Image {
         x:0;y:0;width:100%;height:root.now?100%:50%;source:root.backdrop-a;image-fit:fill;
         opacity: root.backdrop-front ? root.backdrop-opacity : 0;
@@ -425,7 +438,7 @@ export component Main inherits Window {
                                 HorizontalLayout {padding-left:10px;padding-top:10px;padding-bottom:10px;spacing:12px;
                                     Rectangle {width:40px;height:40px;background:Theme.accent.with-alpha(0.1);border-radius:8px;
                                         Image {width:18px;height:18px;source:@image-url("icons/Folder.svg");colorize:Theme.accent;}}
-                                    VerticalLayout {alignment:center;Label {text:"Local Library";font-weight:600;}Label {text:root.total+" songs";color:Theme.faint;font-size:Theme.caption;}}
+                                    VerticalLayout {alignment:center;Label {text:"Local Library";font-weight:600;}Label {text:root.song-count(root.total);color:Theme.faint;font-size:Theme.caption;}}
                                 }
                             }
                         }
@@ -450,7 +463,7 @@ export component Main inherits Window {
                             VerticalLayout {spacing:8px;horizontal-stretch:1;
                                 Label {text:"PLAYLIST";color:Theme.faint;font-size:Theme.caption;}
                                 Label {text:root.heading;font-size:root.height>=640px?46px:30px;font-weight:700;}
-                                Label {text:root.rows.length==1?"1 song":root.rows.length+" songs";color:Theme.faint;}
+                                Label {text:root.song-count(root.rows.length);color:Theme.faint;}
                                 if root.page=="Playlist" || root.rows.length>0: HorizontalLayout {alignment:start;spacing:8px;height:38px;
                                     Action {name:"Play";icon:@image-url("icons/Play.svg");primary:true;enabled:root.rows.length>0;hit=>{root.action("play",0);}}
                                     if root.page=="Playlist": Tool {name:"Browse library";icon:@image-url("icons/Plus.svg");hit=>{root.navigate("Songs");}}
@@ -492,7 +505,7 @@ export component Main inherits Window {
                                     }
                                 }
                             }
-                            Label {text:root.rows.length+" songs";font-size:Theme.caption;color:Theme.faint;horizontal-stretch:0;}
+                            Label {text:root.song-count(root.rows.length);font-size:Theme.caption;color:Theme.faint;horizontal-stretch:0;}
                             if root.selection-count>0: Action {name:root.selection-count+" selected";hit=>{root.action("batch",0);}}
                             Action {name:root.selecting?"Cancel":"Select";hit=>{root.selecting=!root.selecting;root.action("search",0);}}
                         }
@@ -505,7 +518,7 @@ export component Main inherits Window {
                                         HorizontalLayout {padding:16px;spacing:16px;
                                             Rectangle {width:56px;height:56px;border-radius:12px;background:i==0?Theme.ink:Theme.over;
                                                 Image {width:23px;height:23px;source:i==0?@image-url("icons/Heart.svg"):@image-url("icons/MusicNote.svg");colorize:i==0?Theme.paper:Theme.ink;}}
-                                            VerticalLayout {alignment:center;Label {text:tile;font-weight:600;font-size:16px;}Label {text:i==0?root.liked-count+" songs":root.total+" songs in your library";color:Theme.faint;font-size:Theme.caption;}}
+                                            VerticalLayout {alignment:center;Label {text:tile;font-weight:600;font-size:16px;}Label {text:i==0?root.song-count(root.liked-count):root.song-count(root.total)+" in your library";color:Theme.faint;font-size:Theme.caption;}}
                                         }
                                     }
                                 }
@@ -542,7 +555,18 @@ export component Main inherits Window {
                                     property <int> idx:line * albums.columns + col;
                                     x:col * albums.cell;width:albums.cell;
                                     if slot.idx<root.rows.length: Card {width:parent.width - 10px;song:root.rows[slot.idx];hit=>{root.action("play",slot.idx);}init=>{root.thumbnail(0,slot.idx);}changed song=>{if self.song.art.width==0 {root.thumbnail(0,slot.idx);}}}
-                                    if slot.idx<root.rows.length: Tool {name:"Add album to queue";x:parent.width - 44px;y:8px;icon:@image-url("icons/Plus.svg");background:Theme.surface;hit=>{root.action("enqueue-album",slot.idx);}}
+                                    if slot.idx<root.rows.length: Tool {
+                                        name:"More actions for album "+root.rows[slot.idx].title;
+                                        x:parent.width - 44px;y:8px;icon:@image-url("icons/More.svg");background:Theme.surface;
+                                        hit=>{album-menu.show();}
+                                        album-menu:=PopupWindow {x:parent.width - self.width;y:34px;width:176px;height:80px;
+                                            Rectangle {background:Theme.surface;border-color:Theme.rule;border-width:1px;border-radius:8px;}
+                                            VerticalLayout {padding:6px;
+                                                Click {name:"Play all";Label {x:10px;text:"Play all";}hit=>{root.action("play",slot.idx);album-menu.close();}}
+                                                Click {name:"Add album to queue";Label {x:10px;text:"Add album to queue";}hit=>{root.action("enqueue-album",slot.idx);album-menu.close();}}
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -626,8 +650,11 @@ export component Main inherits Window {
                                 if root.lines.length>0: Rectangle {height:clamp((root.height - 680px)*0.36,0px,72px);}
                                 if root.lines.length>0: verses:=ListView {
                                     property <int> active:root.active-line;
+                                    property <bool> browsing:root.browsing-lyrics;
+                                    scrolled=>{root.browsing-lyrics=true;lyric-resume.restart();}
+                                    changed browsing=>{if !self.browsing {self.follow();}}
                                     function follow() {
-                                        if self.active >= 0 {
+                                        if self.active >= 0 && !root.browsing-lyrics {
                                             // Keep neighboring lines in view on both backward and forward seeks.
                                             let radius = max(0,floor(self.height / (root.lyric-size * 1px * root.lyric-spacing + 26px) / 2) - 1);
                                             let motion = root.reduced ? ScrollBehavior.instant : ScrollBehavior.smooth;
@@ -656,13 +683,17 @@ export component Main inherits Window {
                                         }
                                     }
                                 }
-                                HorizontalLayout {spacing:4px;height:34px;alignment:center;
-                                    Action {name:"Import";hit=>{root.action("lyrics",0);}}
-                                    Action {name:"Edit";hit=>{root.action("edit-lyrics",0);}}
-                                    Action {name:root.discovery-status=="Choose a lyrics match"?"Choose match":"Search online";enabled:!root.busy;hit=>{root.action("lookup",0);}}
-                                    if root.lines.length>0: Action {name:"−0.5 s";enabled:!root.busy && root.offset > -10000;hit=>{root.action("offset",-500);}}
+                                controls:=TouchArea {height:34px;
+                                    HorizontalLayout {spacing:4px;alignment:center;
+                                    opacity:root.lines.length==0 || controls.has-hover || importer.key-focused || editor.key-focused || lookup.key-focused || earlier.key-focused || later.key-focused ? 1 : 0;
+                                    animate opacity {duration:root.reduced?0ms:150ms;easing:ease-out;}
+                                    importer:=Action {name:"Import";hit=>{root.action("lyrics",0);}}
+                                    editor:=Action {name:"Edit";hit=>{root.action("edit-lyrics",0);}}
+                                    lookup:=Action {name:root.discovery-status=="Choose a lyrics match"?"Choose match":"Search online";enabled:!root.busy;hit=>{root.action("lookup",0);}}
+                                    earlier:=Action {visible:root.lines.length>0;name:"−0.5 s";enabled:!root.busy && root.offset > -10000;hit=>{root.action("offset",-500);}}
                                     if root.lines.length>0: Label {text:root.offset+" ms";font-size:Theme.caption;width:66px;horizontal-alignment:center;}
-                                    if root.lines.length>0: Action {name:"+0.5 s";enabled:!root.busy && root.offset < 10000;hit=>{root.action("offset",500);}}
+                                    later:=Action {visible:root.lines.length>0;name:"+0.5 s";enabled:!root.busy && root.offset < 10000;hit=>{root.action("offset",500);}}
+                                }
                                 }
                             }
                         }
@@ -721,6 +752,9 @@ export component Main inherits Window {
                                     }
                                     Setting {label:"Reduced motion";help:"Limit transitions and lyric motion.";
                                         Switch {name:"Reduced motion";checked:root.reduced;hit=>{root.reduced=!root.reduced;root.action("prefs",0);}}
+                                    }
+                                    Setting {label:"Show startup animation";
+                                        Switch {name:"Show startup animation";checked:root.startup-animation;hit=>{root.startup-animation=!root.startup-animation;root.action("prefs",0);}}
                                     }
                                 }
                                 playback-heading:=Label {text:"Playback";font-size:16px;font-weight:600;}
@@ -868,29 +902,50 @@ export component Main inherits Window {
     if root.queue-open: Rectangle {
         y:38px;height:parent.height - 38px;
         TouchArea {clicked=>{root.queue-open=false;}}
-        Rectangle {x:parent.width - self.width;y:0;width:360px;height:min(parent.height,root.height * 0.7 - 38px);background:Theme.surface;
+        Rectangle {x:parent.width - self.width + (entered?0px:self.width);y:0;width:360px;height:min(parent.height,root.height * 0.7);background:Theme.surface;
+            private property <bool> entered;
+            init=>{self.entered=true;}
+            opacity:entered?1:0;
+            animate x,opacity {duration:root.reduced?0ms:200ms;easing:ease-out;}
             TouchArea {}
             VerticalLayout {padding:12px;spacing:8px;
                 HorizontalLayout {height:36px;
                     Label {text:"Queue";horizontal-stretch:1;font-weight:600;font-size:16px;}
-                    Action {name:"Clear upcoming";enabled:root.queue-index + 1 < root.upcoming.length;border-color:transparent;hit=>{root.action("clear",0);}}
+                    if root.queue-index + 1 < root.upcoming.length: Action {name:"Clear upcoming";border-color:transparent;hit=>{root.action("clear",0);}}
                     Tool {name:"Close queue";icon:@image-url("icons/Close.svg");hit=>{root.queue-open=false;}}
                 }
-                Label {text:"NOW PLAYING";font-size:11px;color:Theme.faint;height:20px;}
-                Rectangle {height:48px;background:Theme.over;border-radius:8px;
+                if root.upcoming.length==0: Label {text:"The queue is empty. Play something to start one.";wrap:word-wrap;color:Theme.faint;}
+                if root.queue-index>=0: Label {text:"NOW PLAYING";font-size:11px;color:Theme.faint;height:20px;}
+                if root.queue-index>=0: Rectangle {height:48px;background:Theme.over;border-radius:8px;
                     HorizontalLayout {padding:6px;spacing:10px;
                         Cover {width:36px;height:36px;picture:root.cover;}
                         VerticalLayout {Label {text:root.title-text;font-weight:600;}Label {text:root.artist;color:Theme.faint;font-size:Theme.caption;}}
                         Label {text:root.length-text;width:42px;font-size:Theme.caption;color:Theme.faint;}
                     }
                 }
-                Label {text:root.queue-index + 1 < root.upcoming.length?"NEXT UP":"Nothing else in the queue";font-size:11px;color:Theme.faint;height:20px;}
+                if root.queue-index + 1 < root.upcoming.length: Label {text:"NEXT UP";font-size:11px;color:Theme.faint;height:20px;}
                 ListView {
                     for n in max(0,root.upcoming.length - root.queue-index - 1): queue-item:=Rectangle {
                         property <int> idx:n + root.queue-index + 1;
                         property <Song> song:root.upcoming[idx];
-                        height:48px;
+                        height:48px;background:root.queue-drop==self.idx?Theme.over:transparent;
                         HorizontalLayout {spacing:2px;
+                            Rectangle {width:18px;
+                                Label {text:"=";color:Theme.faint;horizontal-alignment:center;}
+                                TouchArea {
+                                    accessible-role:groupbox;accessible-label:"Drag to reorder";
+                                    moved=>{if self.pressed && root.queue-drag==queue-item.idx {
+                                        root.queue-drop=clamp(queue-item.idx+round((self.mouse-y - self.pressed-y)/48px),root.queue-index+1,root.upcoming.length - 1);
+                                    }}
+                                    pointer-event(e)=>{
+                                        if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {root.queue-drag=queue-item.idx;root.queue-drop=queue-item.idx;}
+                                        if e.kind==PointerEventKind.up && root.queue-drag==queue-item.idx {
+                                            root.action("queue-drop",root.queue-drop);root.queue-drag=-1;root.queue-drop=-1;
+                                        }
+                                        if e.kind==PointerEventKind.cancel {root.queue-drag=-1;root.queue-drop=-1;}
+                                    }
+                                }
+                            }
                             Click {name:"Play "+queue-item.song.title;height:46px;hit=>{root.action("queue-play",queue-item.idx);}
                                 HorizontalLayout {spacing:10px;padding-top:5px;padding-bottom:5px;
                                     Cover {width:36px;height:36px;picture:queue-item.song.art;}
@@ -928,8 +983,22 @@ export component Main inherits Window {
             TouchArea {}
             VerticalLayout {padding:22px;spacing:12px;
                 HorizontalLayout {height:36px;
-                    Label {text:root.modal;font-weight:700;font-size:20px;}
+                    Label {text:root.modal=="Lyrics matches" ? root.modal+" ("+root.choices.length+")" : root.modal;font-weight:700;font-size:20px;}
                     Tool {name:"Dismiss";icon:@image-url("icons/Close.svg");hit=>{root.dismiss();}}
+                }
+                if root.modal=="Search": VerticalLayout {spacing:8px;
+                    TextInput {height:36px;single-line:true;color:Theme.ink;accessible-label:"Search songs, artists, albums, and playlists";
+                        text <=> root.field;init=>{self.focus();}edited=>{root.action("palette-search",0);}
+                        accepted=>{root.action("palette-pick",root.palette-index);}
+                    }
+                    entries:=ListView {
+                        property <int> active:root.palette-index;
+                        changed active=>{self.ensure-row-visible(self.active,ScrollBehavior.instant);}
+                        for option[i] in root.choices: Click {height:36px;name:option;selected:i==root.palette-index;
+                            Label {x:10px;text:option;width:parent.width - 20px;}hit=>{root.action("palette-pick",i);}
+                        }
+                    }
+                    if root.choices.length==0: Label {text:root.field==""?"Search songs, artists, albums, and playlists":"No results for "+root.field;color:Theme.faint;}
                 }
                 if root.modal=="Import library": ScrollView {
                     VerticalLayout {
@@ -942,7 +1011,8 @@ export component Main inherits Window {
                 }
                 if root.modal=="Edit lyrics": TextEdit {text <=> root.field;placeholder-text:"Paste LRC or plain lyrics";wrap:word-wrap;}
                 if root.modal=="Edit track" || root.modal=="New playlist" || root.modal=="Rename playlist" || root.modal=="Sign in" || root.modal=="Create account": LineEdit {text <=> root.field;placeholder-text:root.modal=="Edit track"?"Title":root.modal=="Sign in"||root.modal=="Create account"?"Email":"Name";}
-                if root.modal=="Edit track": LineEdit {text <=> root.second;placeholder-text:"Artist";}
+                if root.modal=="Search lyrics": LineEdit {text <=> root.field;placeholder-text:"Song title";}
+                if root.modal=="Edit track" || root.modal=="Search lyrics": LineEdit {text <=> root.second;placeholder-text:"Artist";}
                 if root.modal=="Edit track": LineEdit {text <=> root.third;placeholder-text:"Album";}
                 if root.modal=="Sign in"||root.modal=="Create account": LineEdit {text <=> root.second;input-type:password;placeholder-text:"Password";}
                 if root.modal=="Remove selected songs": Label {text:"Remove "+root.selection-count+" selected songs from the library and playlists? Original files stay on disk.";wrap:word-wrap;}
@@ -955,10 +1025,20 @@ export component Main inherits Window {
                         hit=>{root.action("choose",i);}
                     }
                 }
-                if root.modal!="Import library"&&root.modal!="About"&&root.modal!="Edit lyrics"&&!root.choice-dialog: Rectangle {}
+                if root.modal!="Search"&&root.modal!="Import library"&&root.modal!="About"&&root.modal!="Edit lyrics"&&!root.choice-dialog: Rectangle {}
                 Label {text:root.message;font-size:13px;color:Theme.faint;wrap:word-wrap;}
-                if root.modal!="About"&&root.modal!="Track options"&&root.modal!="Lyrics matches"&&root.modal!="Add to playlist"&&root.modal!="Sleep timer": Action {name:root.busy?"Working…":root.modal=="New playlist"?"Create":"Confirm";primary:true;hit=>{if !root.busy {root.action("confirm",0);}}}
+                if root.modal!="Search"&&root.modal!="About"&&root.modal!="Track options"&&root.modal!="Lyrics matches"&&root.modal!="Add to playlist"&&root.modal!="Sleep timer": Action {name:root.busy?"Working…":root.modal=="New playlist"?"Create":"Confirm";primary:true;hit=>{if !root.busy {root.action("confirm",0);}}}
             }
         }
     }
+    changed intro-visible=>{if !self.intro-visible {intro-release.start();}}
+    intro-release:=Timer {running:false;interval:310ms;triggered=>{self.stop();root.action("release-intro",0);}}
+    if root.intro-visible || root.intro-art.width>0: Rectangle {
+        visible:self.opacity>0;
+        background:#09090b;opacity:root.intro-visible?1:0;
+        animate opacity {duration:root.reduced?0ms:300ms;easing:ease-out;}
+        Image {source:root.intro-art;image-fit:contain;}
+        TouchArea {enabled:root.intro-visible;}
+    }
+
 }

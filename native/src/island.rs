@@ -16,7 +16,9 @@ use windows_sys::Win32::{Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 thread_local! {static CREATING:Cell<bool>=const{Cell::new(false)};}
 pub fn attributes(a: WindowAttributes) -> WindowAttributes {
     if CREATING.get() {
-        a.with_active(false).with_skip_taskbar(true)
+        a.with_active(false)
+            .with_skip_taskbar(true)
+            .with_transparent(true)
     } else {
         a
     }

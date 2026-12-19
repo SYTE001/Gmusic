@@ -148,6 +148,10 @@ def smoke(binary):
             hwnd = wait_for(lambda: main_window(process.pid))
             time.sleep(.6)
             check_placement(hwnd)
+            # Skip the optional branded intro before exercising the shell controls.
+            user.PostMessageW(hwnd, 0x100, 0x1B, 0)
+            user.PostMessageW(hwnd, 0x101, 0x1B, 0)
+            time.sleep(.4)
             if "--island" in sys.argv:
                 island_smoke(process.pid, hwnd)
             user.ShowWindow(hwnd, 6)

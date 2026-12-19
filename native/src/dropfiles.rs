@@ -24,6 +24,37 @@ pub fn listen(
             if let WindowEvent::ThemeChanged(theme) = event {
                 m.set_system_light(*theme == Theme::Light);
             }
+            if m.get_intro_visible() && crate::island::escape(event) {
+                m.set_intro_visible(false);
+                return EventResult::PreventDefault;
+            }
+            if !m.get_modal().is_empty() && crate::island::escape(event) && !m.get_busy() {
+                m.invoke_dismiss();
+                return EventResult::PreventDefault;
+            }
+            if m.get_modal() == "Search" {
+                use slint::winit_030::winit::{
+                    event::ElementState,
+                    keyboard::{Key, NamedKey},
+                };
+                if let WindowEvent::KeyboardInput { event, .. } = event
+                    && event.state == ElementState::Pressed
+                {
+                    let step = match event.logical_key {
+                        Key::Named(NamedKey::ArrowDown) => 1,
+                        Key::Named(NamedKey::ArrowUp) => -1,
+                        _ => 0,
+                    };
+                    if step != 0 {
+                        use slint::Model;
+                        m.set_palette_index(
+                            (m.get_palette_index() + step)
+                                .clamp(0, (m.get_choices().row_count() as i32 - 1).max(0)),
+                        );
+                        return EventResult::PreventDefault;
+                    }
+                }
+            }
             if m.get_island_open() && m.get_modal().is_empty() && crate::island::escape(event) {
                 m.set_island_open(false);
                 return EventResult::PreventDefault;

@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+glow = "=0.18.0"
+miniz_oxide = "=0.8.9"
 slint = { version = "=1.19.1", default-features = false, features = [
     "std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-femtovg",
     "renderer-software", "software-renderer-systemfonts", "accessibility", "raw-window-handle-06"

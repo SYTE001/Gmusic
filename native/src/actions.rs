@@ -64,6 +64,55 @@ impl App {
         let current = u.get_track().to_string();
         let send = |cmd| self.transport.send(cmd);
         match a {
+            "release-intro" => u.set_intro_art(Default::default()),
+            "palette-search" => {
+                self.palette = crate::palette::search(u, &self.catalog.songs, &self.playlists);
+                u.set_choices(crate::list(
+                    self.palette
+                        .iter()
+                        .map(|entry| entry.label.as_str().into())
+                        .collect(),
+                ));
+                u.set_palette_index(0);
+            }
+            "palette-pick" if u.get_modal() == "Search" && !u.get_busy() => {
+                use crate::palette::Target;
+                let Some(item) = self.palette.get(index).map(|v| v.target.clone()) else {
+                    return Ok(());
+                };
+                let filtered = !u.get_field().trim().is_empty();
+                u.invoke_dismiss();
+                match item {
+                    Target::Track(id) => {
+                        let ids: Vec<_> = if filtered {
+                            self.palette
+                                .iter()
+                                .filter_map(|entry| match &entry.target {
+                                    Target::Track(id) if self.catalog.track(id).is_some() => {
+                                        Some(id.clone())
+                                    }
+                                    _ => None,
+                                })
+                                .collect()
+                        } else {
+                            self.catalog.songs.iter().map(|t| t.id.clone()).collect()
+                        };
+                        let index = ids
+                            .iter()
+                            .position(|s| s == &id)
+                            .ok_or("Song no longer available.")?;
+                        return self.transport.send(Cmd::Start(ids, index));
+                    }
+                    Target::Playlist(id) => {
+                        let index = self
+                            .playlists
+                            .iter()
+                            .position(|p| p.id == id)
+                            .ok_or("Playlist no longer available.")?;
+                        return self.action(u, "playlist", index as i32);
+                    }
+                }
+            }
             "select" => u.set_selection_count(self.rows.toggle_selected(index)? as i32),
             "batch" => {
                 let ids = self.rows.selected_ids();
@@ -197,6 +246,18 @@ impl App {
             "recent" if index < self.recent.row_count() => {
                 return send(Cmd::Start(self.recent.ids(), index));
             }
+            "queue-drop" => {
+                let from = u.get_queue_drag();
+                if self.queue.len() == self.upcoming.row_count()
+                    && from > u.get_queue_index()
+                    && i > u.get_queue_index()
+                    && from != i
+                    && index < self.queue.len()
+                    && (from as usize) < self.queue.len()
+                {
+                    return send(Cmd::Move(from as usize, index));
+                }
+            }
             "queue-play" | "queue-up" | "queue-down" | "queue-remove" => {
                 if self.queue.len() != self.upcoming.row_count() || index >= self.queue.len() {
                     return Err("Queue changed.".into());
@@ -288,6 +349,16 @@ impl App {
                             labels.lines().map(SharedString::from).collect(),
                         ));
                         u.set_modal("Lyrics matches".into());
+                    }
+                    "lookup" => {
+                        let t = self.catalog.track(&current).ok_or("Select a song first.")?;
+                        let (title, artist) = gmusic_probe::media::discovery_identity(t)
+                            .unwrap_or_else(|| (t.title.clone(), String::new()));
+                        u.invoke_dismiss();
+                        u.set_target(current.into());
+                        u.set_field(title.into());
+                        u.set_second(artist.into());
+                        u.set_modal("Search lyrics".into());
                     }
                     "edit-lyrics" => {
                         if lyrics.is_some_and(|l| {
@@ -450,6 +521,23 @@ impl App {
         let field = u.get_field().to_string();
         let (job, id, fields) = match u.get_modal().as_str() {
             "Import library" => ("import-confirm", String::new(), Default::default()),
+            "Search lyrics" => {
+                if field.trim().is_empty() {
+                    return Err("Enter a song title.".into());
+                }
+                if target != u.get_track().as_str() {
+                    return Err("Track changed. Reopen search.".into());
+                }
+                (
+                    "lookup",
+                    target,
+                    [
+                        field.trim().into(),
+                        u.get_second().trim().into(),
+                        String::new(),
+                    ],
+                )
+            }
             "Edit lyrics" => ("edit-lyrics", target, one(field)),
             "Edit track" => (
                 "edit",

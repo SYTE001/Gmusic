@@ -136,21 +136,67 @@ impl LyricsLookup {
         offline: bool,
         force: bool,
     ) -> Result<LyricsMatches, String> {
-        let mut result = engine
-            .discover(
-                cache.join("lyrics"),
-                DiscoveryRequest {
-                    track: self.query.clone(),
-                    providers,
-                    offline,
-                    force,
-                },
-            )
-            .await?;
+        let query = self.query.clone();
+        self.discover_query(
+            engine,
+            cache,
+            DiscoveryRequest {
+                track: query,
+                providers,
+                offline,
+                force,
+            },
+        )
+        .await
+    }
+
+    pub async fn search(
+        self,
+        engine: &LyricsEngine,
+        cache: &Path,
+        title: String,
+        artist: String,
+    ) -> Result<LyricsMatches, String> {
+        let track = TrackQuery {
+            title,
+            artist,
+            ..self.query.clone()
+        };
+        let providers = lyrics::providers::PROVIDERS
+            .iter()
+            .map(|p| p.to_string())
+            .collect();
+        self.discover_query(
+            engine,
+            cache,
+            DiscoveryRequest {
+                track,
+                providers,
+                offline: false,
+                force: true,
+            },
+        )
+        .await
+    }
+
+    async fn discover_query(
+        self,
+        engine: &LyricsEngine,
+        cache: &Path,
+        request: DiscoveryRequest,
+    ) -> Result<LyricsMatches, String> {
+        let query = request.track.clone();
+        // An edited forced query must not evict the verified automatic match for this ID.
+        let bucket = if request.track == self.query {
+            "lyrics"
+        } else {
+            "lyrics-search"
+        };
+        let mut result = engine.discover(cache.join(bucket), request).await?;
         if result.from_cache {
             // A provider cache can outlive the ranking policy. Preserve earlier
             // ambiguity decisions even when a fresh ranking is more permissive.
-            revalidate_candidates(&self.query, &mut result);
+            revalidate_candidates(&query, &mut result);
         }
         Ok(LyricsMatches {
             lookup: self,
@@ -289,6 +335,16 @@ pub fn discovery_identity(t: &TrackDto) -> Option<(String, String)> {
         });
         if q.artist.is_empty() || normalize_for_matching(&q.title).is_empty() {
             continue;
+        }
+        // A tagged title matching the left side of a filename is evidence of
+        // Title - Artist order. A combined untagged name alone is ambiguous.
+        if filename
+            && missing
+            && !title.is_empty()
+            && normalize_for_matching(&title) == normalize_for_matching(&q.artist)
+            && !is_placeholder_artist(&q.title)
+        {
+            return Some((title.clone(), q.title));
         }
         if filename
             && !title.is_empty()
@@ -604,6 +660,28 @@ mod tests {
         assert_eq!(discovery_identity(&t), None);
         t.artist = "Tagged Artist".into();
         assert_eq!(discovery_identity(&t).unwrap().1, "Tagged Artist");
+    }
+
+    #[test]
+    fn reverse_filename_order_uses_tagged_title_without_editing_display_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = library(dir.path());
+        let mut song = track(&conn, "a").unwrap();
+        song.title = "TRIGGER (Slowed)".into();
+        song.file_name = "TRIGGER (Slowed) - dvspair.mp3".into();
+        song.artist = "Unknown Artist".into();
+        song.duration_ms = Some(115000);
+        db::put_tracks(&mut conn, &[song]).unwrap();
+        let query = prepare_lyrics(&conn, "a").unwrap().query;
+        assert_eq!(
+            (
+                query.title.as_str(),
+                query.artist.as_str(),
+                query.duration_ms
+            ),
+            ("TRIGGER (Slowed)", "dvspair", Some(115000))
+        );
+        assert_eq!(track(&conn, "a").unwrap().artist, "Unknown Artist");
     }
 
     #[tokio::test]

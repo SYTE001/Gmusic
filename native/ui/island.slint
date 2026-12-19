@@ -11,7 +11,7 @@ component Meter inherits HorizontalLayout {
 }
 export component Island inherits Window {
  title:"GMusic Island"; no-frame:true; always-on-top:true;
- width:340px; height:126px; background:#111113;
+ width:340px; height:126px; background:root.strip ? transparent : #111113;
  in property <bool> expanded;
  in property <bool> strip;
  in property <bool> playing;
@@ -25,7 +25,7 @@ export component Island inherits Window {
  in property <string> elapsed;
  in property <string> length-text;
  in property <bool> reduced;
- if root.strip: Rectangle { y:2px;width:60px;height:4px;background:#737378; }
+ if root.strip: Rectangle { x:(parent.width - 60px)/2;y:2px;width:60px;height:4px;border-radius:2px;background:#7d7d82b8; }
  if !root.strip: Rectangle {
     Cover {picture:root.artwork;
         x:root.expanded?16px:111px;y:root.expanded?10px:6px;

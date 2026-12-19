@@ -303,3 +303,18 @@ Windows 11 build 26200, i5-6300U, 96 DPI, 1200×680. Reference shut down, no bui
 | Playing | 1.420% | 5.025% | 48.60 MiB | 48.64 MiB |
 
 Short samples only. Do not infer long-session memory stability or frame pacing from these figures. Native uses a sampled, blurred gradient with cover crossfades. The earlier software_probe result for the current software renderer rules out the direct rendering notifier path there. The WebGL warp and v1 custom script runtime are absent. Differences remain in transparent cover scale, glyph rendering, shadow, background trajectory, lyric viewport centering, visible queue button and always-available editor controls. Verify multi-line lyrics, light and reduced motion, high DPI, Windows 10 and extended playback separately. Personal cache history and live provider availability remain unverified. Release acceptance stays open.
+
+## Restoration matrix at 47492be
+
+Both capture sizes, states, fixture identities and historical CPU/RSS samples are recorded above. Source baseline verified against the v1.2.0 tag. The working copy on the offline-UX branch contains later uncommitted changes and is excluded from the reference.
+
+|Workflow / priority|V1 owner|Native owner|Observed state and verification target|
+|---|---|---|---|
+|Import and media discovery / P1|importService, lyricsStore, MatchPickerDialog|import.rs, media.rs, discovery.rs, Ops::offer_matches|Partial. Fixture and loopback evidence above. Compare candidate album, duration, capability, retry and late track changes.|
+|Soft Ambient / P1|warp-background.ts domain warp|visual::ambient_stage, Main stage|Partial. Static crop and transition only. Probe actual FemtoVG graphics context and capture continuous motion.|
+|Player and lyrics / P1|NowPlayingPage, LyricsView, AmllLyricPlayer|main.slint lyric list, App::sync|Partial. Paired screenshots and timestamp seeks above. Check multiline scroll and keyboard access to editing.|
+|Shell and themes / P1|AppShell, Sidebar, TopBar|main.slint, Theme|Partial. Verify title controls, focus, reduced motion and page geometry at both sizes.|
+|Library / P1|LibraryPage, PlaylistsPage, useTrackActions|model.rs, actions.rs|Partial. Historical desktop fixture confirms sort, album ordering and playlist add/remove. Check navigation and restoration.|
+|Queue and transport / P1|playbackStore, QueuePanel|transport.rs, queue.rs, main.slint|Partial. Native playback and restore tested. Compare clear upcoming, reordering, repeat and final-track behavior.|
+|Preferences and Island / P1|SettingsPage, notch|actions.rs, island.rs, main.slint|Partial. Prior desktop interaction and dwell tests; physical mixed DPI open.|
+|Cloud and migration / P1|cloudStore, migrationService|cloud.rs, migration.rs|Live unverified. Use isolated mocked contracts and verify offline startup.|

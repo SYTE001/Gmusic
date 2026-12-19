@@ -6,10 +6,7 @@ use gmusic_probe::{
     cloud::Cloud,
     import,
     library::Library,
-    lyrics::{
-        LyricsEngine,
-        providers::{MAX_PAYLOAD_BYTES, PROVIDERS},
-    },
+    lyrics::{LyricsEngine, providers::MAX_PAYLOAD_BYTES},
     media::{self, LyricsMatches},
     normalize_fs_path,
     persistence::models::TrackDto,
@@ -165,16 +162,9 @@ impl Ops {
                 if self.lyrics.is_none() {
                     self.lyrics = Some(LyricsEngine::new()?);
                 }
-                let providers = PROVIDERS.iter().map(|s| s.to_string()).collect();
                 let found = online(
                     &mut self.runtime,
-                    query.discover(
-                        self.lyrics.as_ref().unwrap(),
-                        &lib.root,
-                        providers,
-                        false,
-                        true,
-                    ),
+                    query.search(self.lyrics.as_ref().unwrap(), &lib.root, first, second),
                 )?;
                 self.offer_matches(id, found)
             }
@@ -393,6 +383,13 @@ impl Ops {
                 let r = &c.record;
                 let artist = label(r.artist_name.as_deref().unwrap_or("Unknown artist"));
                 let title = label(r.track_name.as_deref().unwrap_or("Unknown title"));
+                let album = r
+                    .album_name
+                    .as_deref()
+                    .map(label)
+                    .filter(|a| !a.is_empty())
+                    .map(|a| format!(" · {a}"))
+                    .unwrap_or_default();
                 let duration = r
                     .duration
                     .filter(|d| d.is_finite() && *d > 0.0)
@@ -402,7 +399,7 @@ impl Ops {
                     })
                     .unwrap_or_default();
                 format!(
-                    "{artist} — {title}{duration} · {} · {}",
+                    "{artist} — {title}{album}{duration} · {} · {}",
                     label(&c.capability),
                     label(&r.provider)
                 )
