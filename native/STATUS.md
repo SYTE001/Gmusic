@@ -1,6 +1,6 @@
 # Native parity worktree • active handoff
 
-The latest work is the third comparison pass below on dev/native-v2. Start at the last section here and in [PARITY.md](PARITY.md). The installed v1 application and user storage are out of scope. The numbered phase history and old installer hashes describe earlier builds.
+Latest tested source is 29a699c on dev/native-v2, draft PR #49. Start at [Windows restoration review](PARITY.md#windows-restoration-review) and the final section below. The installed v1 application and user storage are out of scope. The numbered phase history and old installer hashes describe earlier builds.
 
 # Native parity review — acceptance reopened
 
@@ -224,3 +224,27 @@ R1 reversed filename fixture: a tagged TRIGGER (Slowed) matching the left filena
 Fresh review corrected desktop search against AppShell's Windows musicOnly flag: both shortcut and sidebar start empty and search only track title/artist/album and playlists. Playing a ranked result queues those results. Edited manual lyric searches use an isolated cache. Added the existing queue projection guard to drag reorder.
 
 Intro preferences are read before command-line imports and catalog hydration, so a slow startup import cannot trigger a late overlay over the working shell.
+
+
+## Resumed after 4c38321
+
+R4/R6/R8 review on dev/native-v2: restore the empty Windows search bar, keyboard wrap, result ranking and missing sleep duration. Verify the current GPU executable, Island, and portable package with synthetic profiles. Live cloud and physical compatibility gates remain open.
+
+### R8 portable settings and desktop verification at 4c38321
+On dev/native-v2, verify inherited changes to discovery, lyrics, Windows motion and Island, search, queue, and Slint. Check src/migration.rs and tests/migration.rs for Soft Ambient loss across native exports. Run offline tests, build and capture disposable Windows profiles. Physical compatibility and live cloud remain open.
+
+R7 review follow-up at 4c38321. In src/mode.rs and src/island.rs, restart strip dwell after coalesced visits and populate each larger region before showing it. Verify mode tests and the interactive Island fixture.
+
+R1 follow-up at 4c38321. In src/main.rs ensure local lyric read and automatic attachment failures end discovery progress for the requesting track and generation only. Verify stale responses and failure routing.
+
+R2 verification after 2272f3d. The default Slint context on Intel HD 520 reported OpenGL ES 2.0 and the static fallback during restoration-1797697802145838000. Request desktop GL 3.3 in src/main.rs and repeat the same synthetic client captures, timing, search, drag, Island and shutdown checks. Retain explicit --software.
+
+## Windows restoration review
+
+Tested source 29a699c on dev/native-v2. Backup fixes 2272f3d, Island ea1a45b, integrated discovery, UI, renderer and smoke checks 29a699c. See [current evidence and limitations](PARITY.md#windows-restoration-review). Draft PR #49 remains blocked for manual acceptance. The earlier installers are stale.
+
+The previous local changes are included. The desktop tests used a disposable profile, silent MP3s and synthetic lyrics. Reproduced missing motion on the default GLES 2 context, a skipped hover delay, failure to collapse on a direct exit, incorrect restore of system theme and Soft Ambient, and incorrect success reporting after a lyric write failure. Regression checks passed after fixes. Search and queue drag persisted the expected IDs. Explicit exit returned zero.
+
+Local review folder under native/target is native-restoration-4c38321-local. Verify GMusicNative.exe SHA-256 9ecb629eeb4ac6348bd3bc7692442dd0e8589665409f777893654a6cce9b8c83. Use a new --profile directory. The ZIP name uses the documentation commit. Do not use the old installer hashes for this build.
+
+Next review should compare transparent cover bounds and hover controls, exercise unsupported graphics and device changes, and profile the 122.84 MiB playback working set. Check the open matrix rows before approval. Keep the restoration brief while material parity gaps remain.

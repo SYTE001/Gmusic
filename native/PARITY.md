@@ -1,6 +1,6 @@
 # Windows parity comparison
 
-See [the most recent Windows comparison](#third-pass--verification) for current evidence. Older screenshots, metrics and hashes apply only to their named builds.
+See [the most recent Windows comparison](#windows-restoration-review) for current evidence. Older screenshots, metrics and hashes apply only to their named builds.
 
 The review branch is dev/native-v2. The previous preview at 958e2cc failed manual acceptance. Compilation, CI and installer smoke results do not close the three reopened gates.
 
@@ -318,3 +318,33 @@ Both capture sizes, states, fixture identities and historical CPU/RSS samples ar
 |Queue and transport / P1|playbackStore, QueuePanel|transport.rs, queue.rs, main.slint|Partial. Native playback and restore tested. Compare clear upcoming, reordering, repeat and final-track behavior.|
 |Preferences and Island / P1|SettingsPage, notch|actions.rs, island.rs, main.slint|Partial. Prior desktop interaction and dwell tests; physical mixed DPI open.|
 |Cloud and migration / P1|cloudStore, migrationService|cloud.rs, migration.rs|Live unverified. Use isolated mocked contracts and verify offline startup.|
+
+## Windows restoration review
+
+Tested source 29a699c on dev/native-v2, baseline v1.2.0 at c13cfc4. The following results supersede the status column of the previous matrix for these cases. The V1 captures are the earlier isolated Windows runs, reused for comparison. The later offline UX and notch changes in the separate web worktree are outside this baseline.
+
+| Phase | Evidence and status | Remaining acceptance |
+| --- | --- | --- |
+| R0 | Confirmed tag, PR head 4c38321 at intake and all 17 worktree records. Three paths absent. Two worktrees had changes. | The previous matrix groups workflows. A complete control-by-control comparison is still open. |
+| R1 | Partial. discovery.rs uses generation checks for late preparations. main.rs reports DB failures to the original search. media.rs and lyrics.rs cover progress, cache and ambiguous results with local fixtures. | Live provider equivalence and recovery during network changes unverified. |
+| R2 | GPU motion verified on Intel HD 520 in Now Playing with timed lyrics. Slint defaulted to GLES 2 and silently used static visuals in the first run. Requesting desktop GL 3.3 restored the shader. --software startup and exit passed. | Static backgrounds outside the player. Device loss, unsupported GL startup and exact trajectory unverified. If graphics initialization fails, launch with --software. |
+| R3 | Partial. [1200 by 680](review/restoration/lyrics.png) and [1366 by 768](review/restoration/wide.png) at 5622 ms. The active line aligns closely with V1. | Transparent artwork is smaller, shadows and glyphs differ, queue control remains visible. More multiline and hover checks needed. |
+| R4 | Partial. [Windows search](review/restoration/search-results.png) selected After Rain with Enter. System motion settings and keyboard navigation updated. | Light theme, focus traversal and scaling need wider manual coverage. |
+| R5 | Partial. Playlist tile, recency and grouping tests passed. Album menu opened during desktop review. | Full drag, bulk action and navigation restoration matrix open. |
+| R6 | Queue drag persisted the swap of upcoming tracks. Playback continued minimized and resumed at 33054 ms. Silent device test exercised seek, repeat and end. | Hardware keys, audibility, wake and device switching remain unverified. |
+| R7 | At 96 DPI, compact 145 by 34, passive 60 by 6 strip, dwell, expanded 340 by 126, direct exit and dismissal passed. System theme, reduced motion and Soft Ambient survived portable restoration. | Physical mixed DPI, real tab close, Alt+Tab and exhaustive preference parity open. |
+| R8 | Offline tests and unsigned portable review passed for the cases below. No live account, release, installation or production change. | Live cloud, Windows 10, long sessions, installer certification, signing and owner approval open. |
+
+### Reproduction and performance
+
+Windows 11, i5-6300U, Intel HD Graphics 520 driver 31.0.101.2111, FemtoVG GL 3.3, 96 DPI. Six silent fixtures from the earlier baseline3 profile, auto artwork and lyrics off. Timed After Rain at 1200 by 680 after resizing to 1366 by 768 and back. [12 captured frames](review/restoration/motion.webp) are a short playback sample. [Draw intervals](review/restoration/restoration-1797698148273479600.log) include scheduling and submission. Across ten blocks of 60 intervals, nine medians were 40.04 to 40.52 ms and one was 17.14 ms. Block p95 ranged from 40.70 to 41.58 ms. These measurements do not establish GPU completion time or 60 fps.
+
+Process CPU time divided by elapsed time and logical CPU count. Mean working set sampled every 500 ms with psutil, no child processes observed at sample block boundaries. Short run only. Playback exceeded the 60 to 100 MiB target.
+
+| State | Seconds | CPU | Mean working set |
+| --- | ---: | ---: | ---: |
+| Paused | 15 | 1.742% | 134.50 MiB |
+| Playing | 15 | 2.236% | 122.84 MiB |
+| Minimized | 6 | 0.390% | 117.57 MiB |
+
+From native, cargo fmt -- --check and git diff --check passed. Cargo used --release --locked --offline -j 2 for build and test. Library 112 passed, the one ignored windows_playback test passed separately with PROBE_MP3 set to a silent 90-second fixture. Application 39, codecs 13 and migration 7 passed. Run python -B tests/window_smoke.py GMusicNative.exe with --island, --require-gpu or --software separately. The GPU check verifies context initialization. The draw log and motion recording verify actual playback rendering. The local capture helper target/parity/restoration_final.py and baseline profile are outside Git.
