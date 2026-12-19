@@ -28,6 +28,8 @@ fn portable_is_metadata_only_and_never_replaces() {
     let file = root.path().join("月.json");
     let mut l = Library::open(&root.path().join("v2")).unwrap();
     let mut data = backup();
+    data["preferences"]["reducedMotion"] = json!("on");
+    data["preferences"]["appearancePreset"] = json!("soft-ambient");
     data["tracks"][0]["desktopPath"] = json!("C:/unexpected.wav");
     fs::write(&file, data.to_string()).unwrap();
     let p = Preview::read(&l, &file).unwrap();
@@ -40,12 +42,23 @@ fn portable_is_metadata_only_and_never_replaces() {
         .unwrap()
         .unwrap();
     assert_eq!(prefs["light"], true);
+    assert_eq!(prefs["reduced"], "on");
     assert!(prefs.get("password").is_none());
     let exported = root.path().join("out.json");
     migration::export(&l, &exported).unwrap();
+    let data: serde_json::Value = serde_json::from_slice(&fs::read(&exported).unwrap()).unwrap();
+    assert_eq!(data["preferences"]["reducedMotion"], "on");
     assert!(migration::export(&l, &exported).is_err());
-    let target = Library::open(&root.path().join("empty")).unwrap();
-    assert!(Preview::read(&target, &exported).is_ok());
+    let mut target = Library::open(&root.path().join("empty")).unwrap();
+    Preview::read(&target, &exported)
+        .unwrap()
+        .apply(&mut target)
+        .unwrap();
+    let restored = repo::get_pref_json(&target.db, "nativeAppearance")
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored["ambient"], true);
+    assert_eq!(restored["reduced"], "on");
     assert!(
         !fs::read_to_string(exported)
             .unwrap()
@@ -202,4 +215,36 @@ fn older_schema_only_migrates_on_copy_and_rejects_indexeddb() {
     Preview::read(&l, &path).unwrap().apply(&mut l).unwrap();
     assert_eq!(before, fs::read(&path).unwrap());
     assert!(Preview::read(&l, &path).is_err());
+}
+
+#[test]
+fn native_motion_preferences_accept_previous_booleans() {
+    for (value, expected) in [
+        (json!(true), "on"),
+        (json!(false), "off"),
+        (json!("on"), "on"),
+        (json!("off"), "off"),
+        (json!("system"), "system"),
+        (json!(null), "system"),
+    ] {
+        assert_eq!(migration::motion_mode(&value), expected);
+    }
+}
+
+#[test]
+fn system_theme_survives_portable_backup() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("system.json");
+    let mut library = Library::open(&root.path().join("native")).unwrap();
+    let mut data = backup();
+    data["preferences"]["theme"] = json!("system");
+    fs::write(&file, data.to_string()).unwrap();
+    Preview::read(&library, &file)
+        .unwrap()
+        .apply(&mut library)
+        .unwrap();
+    let exported = root.path().join("backup.json");
+    migration::export(&library, &exported).unwrap();
+    let result: serde_json::Value = serde_json::from_slice(&fs::read(exported).unwrap()).unwrap();
+    assert_eq!(result["preferences"]["theme"], "system");
 }

@@ -25,6 +25,17 @@ const TABLES: [&str; 7] = [
     "artwork_refs",
     "lyrics_meta",
 ];
+// Previous native previews and their portable exports stored a Boolean.
+pub fn motion_mode(value: &Value) -> &'static str {
+    match value {
+        Value::Bool(true) => "on",
+        Value::Bool(false) => "off",
+        Value::String(mode) if mode == "on" => "on",
+        Value::String(mode) if mode == "off" => "off",
+        _ => "system",
+    }
+}
+
 const ART: &str = "persistent-artwork-v1";
 pub struct Preview {
     pub summary: String,
@@ -297,7 +308,7 @@ impl Preview {
             session.index = 0;
             session.position_ms = 0
         }
-        let appearance = json!({"light":prefs["theme"]=="light","ambient":prefs["appearancePreset"]=="soft-ambient","reduced":prefs["reducedMotion"]==true,"centered":prefs["lyricAlignment"]=="center","size":prefs["lyricFontSize"].as_i64().unwrap_or(24).clamp(18,32)});
+        let appearance = json!({"light":prefs["theme"]=="light","systemTheme":prefs["theme"]=="system","ambient":prefs["appearancePreset"]=="soft-ambient","reduced":motion_mode(&prefs["reducedMotion"]),"centered":prefs["lyricAlignment"]=="center","size":prefs["lyricFontSize"].as_i64().unwrap_or(24).clamp(18,32)});
         drop(db);
         let size = to
             .metadata()?
@@ -435,8 +446,34 @@ pub fn export(l: &Library, path: &Path) -> Result<String> {
         l.db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
             r.get(0)
         })?;
-    let data = json!({"app":"local-music","schemaVersion":1,"exportedAt":exported,"tracks":tracks,"playlists":repo::list_playlists(&l.db)?,"lyrics":lyrics,
- "preferences":{"theme":if p["light"]==true{"light"}else{"dark"},"volume":s.volume.unwrap_or(1.),"shuffle":s.shuffle,"repeatMode":s.repeat,"reducedMotion":p["reduced"]==true,"lyricFontSize":p["size"].as_u64().unwrap_or(24),"lyricAlignment":if p["centered"]==true{"center"}else{"left"}}});
+    let theme = if p["systemTheme"] == true {
+        "system"
+    } else if p["light"] == true {
+        "light"
+    } else {
+        "dark"
+    };
+    let mut preferences = json!({
+        "theme": theme,
+        "volume": s.volume.unwrap_or(1.),
+        "shuffle": s.shuffle,
+        "repeatMode": s.repeat,
+        "reducedMotion": motion_mode(&p["reduced"]),
+        "lyricFontSize": p["size"].as_u64().unwrap_or(24),
+        "lyricAlignment": if p["centered"] == true { "center" } else { "left" }
+    });
+    if p["ambient"] == true {
+        preferences["appearancePreset"] = json!("soft-ambient");
+    }
+    let data = json!({
+        "app": "local-music",
+        "schemaVersion": 1,
+        "exportedAt": exported,
+        "tracks": tracks,
+        "playlists": repo::list_playlists(&l.db)?,
+        "lyrics": lyrics,
+        "preferences": preferences
+    });
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     serde_json::to_writer(temp.as_file_mut(), &data)?;
     if temp.as_file().metadata()?.len() > 64 * 1024 * 1024 {
