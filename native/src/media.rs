@@ -109,6 +109,20 @@ pub struct LyricsMatches {
     result: DiscoveryResult,
 }
 
+fn revalidate_candidates(track: &TrackQuery, result: &mut DiscoveryResult) {
+    let cached = std::mem::take(&mut result.candidates);
+    let records = cached.iter().map(|c| c.record.clone()).collect();
+    result.candidates = lyrics::matching::rank(track, records);
+    for candidate in &mut result.candidates {
+        candidate.auto_acceptable &= cached.iter().any(|prior| {
+            prior.auto_acceptable
+                && prior.record.provider == candidate.record.provider
+                && prior.record.id == candidate.record.id
+                && prior.record == candidate.record
+        });
+    }
+}
+
 impl LyricsLookup {
     pub async fn discover(
         self,
@@ -118,7 +132,7 @@ impl LyricsLookup {
         offline: bool,
         force: bool,
     ) -> Result<LyricsMatches, String> {
-        let result = engine
+        let mut result = engine
             .discover(
                 cache.join("lyrics"),
                 DiscoveryRequest {
@@ -129,6 +143,11 @@ impl LyricsLookup {
                 },
             )
             .await?;
+        if result.from_cache {
+            // A provider cache can outlive the ranking policy. Preserve earlier
+            // ambiguity decisions even when a fresh ranking is more permissive.
+            revalidate_candidates(&self.query, &mut result);
+        }
         Ok(LyricsMatches {
             lookup: self,
             result,
@@ -450,9 +469,14 @@ mod tests {
         assert!(found.result().from_cache && found.result().offline);
         assert!(db::get_lyrics(&conn, "a").unwrap().is_none());
         assert!(found.select(&mut conn, 1).is_err());
+        let mut stale = found.result.clone();
+        stale.candidates[0].record.artist_name = Some("Unrelated performer".into());
+        revalidate_candidates(&found.lookup.query, &mut stale);
+        assert!(stale.candidates.iter().all(|c| !c.auto_acceptable));
         let mut found = found;
         assert!(found.result.candidates[0].auto_acceptable);
         found.result.candidates[0].auto_acceptable = false;
+        revalidate_candidates(&found.lookup.query, &mut found.result);
         assert!(!found.attach_missing(&mut conn).unwrap());
         found.result.candidates[0].auto_acceptable = true;
         assert!(found.attach_missing(&mut conn).unwrap());

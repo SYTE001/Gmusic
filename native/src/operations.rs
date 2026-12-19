@@ -176,40 +176,7 @@ impl Ops {
                         true,
                     ),
                 )?;
-                let result = found.result();
-                if result.candidates.is_empty() {
-                    return Err(if result.errors.is_empty() {
-                        "No matching lyrics found."
-                    } else {
-                        "Lyrics lookup unavailable. Try again."
-                    }
-                    .into());
-                }
-                let labels = result
-                    .candidates
-                    .iter()
-                    .map(|c| {
-                        let r = &c.record;
-                        let artist = label(r.artist_name.as_deref().unwrap_or("Unknown artist"));
-                        let title = label(r.track_name.as_deref().unwrap_or("Unknown title"));
-                        let duration = r
-                            .duration
-                            .filter(|d| d.is_finite() && *d > 0.0)
-                            .map(|d| {
-                                let seconds = d.round() as u64;
-                                format!(" · {}:{:02}", seconds / 60, seconds % 60)
-                            })
-                            .unwrap_or_default();
-                        format!(
-                            "{artist} — {title}{duration} · {} · {}",
-                            label(&c.capability),
-                            label(&r.provider)
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                self.matches = Some((id.into(), found));
-                Ok(labels)
+                self.offer_matches(id, found)
             }
             "select" => {
                 let index = first
@@ -272,10 +239,93 @@ impl Ops {
     }
 }
 
+pub fn statistics(lib: &Library) -> rusqlite::Result<String> {
+    const SQL: &str = "SELECT (SELECT count(*) FROM tracks),
+        (SELECT count(*) FROM audio_blobs), (SELECT count(*) FROM artwork_refs),
+        (SELECT count(*) FROM lyrics), (SELECT count(*) FROM tracks WHERE cloud_status='ready'),
+        (SELECT page_count FROM pragma_page_count) * (SELECT page_size FROM pragma_page_size)";
+    lib.db.query_row(SQL, [], |r| {
+        let count = |i: usize| r.get::<_, i64>(i);
+        Ok(format!("{} tracks · {} stored audio files · {} artwork references · {} lyric records · {} cloud tracks · {:.1} MiB database",
+            count(0)?, count(1)?, count(2)?, count(3)?, count(4)?, count(5)? as f64 / 1048576.0))
+    })
+}
+
+pub fn recover_covers(
+    lib: &Library,
+    sender: &crate::discovery::CoverJobs,
+) -> Result<String, String> {
+    // Exclude protected and stored artwork without loading blobs. Backpressure
+    // must never make the library wait for the network.
+    const SQL: &str =
+        "SELECT t.id,t.artist FROM tracks t LEFT JOIN artwork_refs a ON t.id=a.track_id
+        WHERE a.track_id IS NULL AND coalesce(t.custom_artwork,0)=0 ORDER BY t.added_at DESC";
+    let mut stmt = lib.db.prepare(SQL).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?;
+    let mut queued = 0;
+    for row in rows {
+        let (id, artist) = row.map_err(|e| e.to_string())?;
+        if gmusic_probe::artwork::matching::is_placeholder_artist(&artist) {
+            continue;
+        }
+        if sender.capacity() == 0 || queued == 24 {
+            return Ok(format!(
+                "Queued {queued} artwork searches. More tracks remain."
+            ));
+        }
+        let query = media::prepare_cover(&lib.db, &lib.art, &id)?;
+        sender
+            .try_send((id, query))
+            .map_err(|_| "Artwork queue unavailable. Try again.")?;
+        queued += 1;
+    }
+    Ok(format!("Queued {queued} artwork searches."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use gmusic_probe::persistence::repository;
+
+    #[test]
+    fn recovery_excludes_manual_and_unknown_artists_and_respects_capacity() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(dir.path()).unwrap();
+        let tracks = ["Unknown Artist", "Protected", "Eligible", "Another"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, artist)| TrackDto {
+                id: i.to_string(),
+                artist: artist.into(),
+                title: "Song".into(),
+                added_at: i as i64,
+                file_name: format!("fixture-{i}.wav"),
+                access_mode: "desktop-path".into(),
+                availability: "missing".into(),
+                custom_artwork: Some(i == 1),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        repository::put_tracks(&mut lib.db, &tracks).unwrap();
+        assert!(
+            statistics(&lib)
+                .unwrap()
+                .starts_with("4 tracks · 0 stored audio files")
+        );
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        assert!(recover_covers(&lib, &tx).unwrap().contains("More tracks"));
+        assert_eq!(rx.try_recv().unwrap().0, "3");
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+        assert_eq!(
+            recover_covers(&lib, &tx).unwrap(),
+            "Queued 2 artwork searches."
+        );
+        assert_eq!(rx.try_recv().unwrap().0, "3");
+        assert_eq!(rx.try_recv().unwrap().0, "2");
+        assert!(rx.try_recv().is_err());
+    }
 
     #[test]
     fn bounded_attachment_reads_require_one_matching_file() {
@@ -323,5 +373,44 @@ mod tests {
         assert_eq!(saved.lines[0].text, "Revised");
         assert_eq!(saved.lines[0].time_ms, Some(1200));
         assert!(ops.runtime.is_none());
+    }
+}
+
+impl Ops {
+    pub fn offer_matches(&mut self, id: &str, found: LyricsMatches) -> Result<String, String> {
+        let result = found.result();
+        if result.candidates.is_empty() {
+            return Err(if result.errors.is_empty() {
+                "No matching lyrics found."
+            } else {
+                "Lyrics lookup unavailable. Try again."
+            }
+            .into());
+        }
+        let labels = result
+            .candidates
+            .iter()
+            .map(|c| {
+                let r = &c.record;
+                let artist = label(r.artist_name.as_deref().unwrap_or("Unknown artist"));
+                let title = label(r.track_name.as_deref().unwrap_or("Unknown title"));
+                let duration = r
+                    .duration
+                    .filter(|d| d.is_finite() && *d > 0.0)
+                    .map(|d| {
+                        let seconds = d.round() as u64;
+                        format!(" · {}:{:02}", seconds / 60, seconds % 60)
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "{artist} — {title}{duration} · {} · {}",
+                    label(&c.capability),
+                    label(&r.provider)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.matches = Some((id.into(), found));
+        Ok(labels)
     }
 }

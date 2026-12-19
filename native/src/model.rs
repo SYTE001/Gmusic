@@ -93,7 +93,12 @@ impl Catalog {
                 } else {
                     match sort {
                         "Title" => x.title.cmp(&y.title),
-                        "Artist" => x.artist.cmp(&y.artist),
+                        "Duration" => x
+                            .duration_ms
+                            .unwrap_or(i64::MAX)
+                            .cmp(&y.duration_ms.unwrap_or(i64::MAX)),
+                        "Recently played" => last(b).cmp(&last(a)),
+                        "Artist" => x.artist.cmp(&y.artist).then_with(|| x.title.cmp(&y.title)),
                         "Album" => x
                             .album
                             .cmp(&y.album)
@@ -292,6 +297,29 @@ impl Model for Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn library_sort_matches_duration_and_live_history() {
+        let c = Rc::new(Catalog::new(
+            [None, Some(30000), Some(60000)]
+                .into_iter()
+                .enumerate()
+                .map(|(i, duration_ms)| TrackDto {
+                    id: i.to_string(),
+                    duration_ms,
+                    added_at: i as i64,
+                    ..Default::default()
+                })
+                .collect(),
+        ));
+        c.history.borrow_mut().insert(0, (Some(42), true));
+        c.history.borrow_mut().insert(2, (Some(41), false));
+        assert_eq!(c.view("Songs", "Duration", "", &[]).ids(), ["1", "2", "0"]);
+        assert_eq!(
+            c.view("Songs", "Recently played", "", &[]).ids(),
+            ["0", "2", "1"]
+        );
+    }
+
     #[test]
     fn selection_follows_sorted_visible_rows_and_is_local_to_the_view() {
         let catalog = Rc::new(Catalog::new(

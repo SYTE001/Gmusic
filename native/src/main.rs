@@ -60,6 +60,7 @@ fn image(p: Picture) -> Image {
     )
 }
 enum Reply {
+    Statistics(String),
     ImportAborted,
     Cover(
         String,
@@ -92,6 +93,7 @@ struct App {
     discovery: discovery::Discovery,
     cover_attempts: RefCell<HashMap<String, std::time::Instant>>,
     auto_art: bool,
+    pending_matches: Option<Box<gmusic_probe::media::LyricsMatches>>,
     recent: Rc<Rows>,
     upcoming: Rc<Rows>,
     ops: Arc<Mutex<Ops>>,
@@ -137,6 +139,7 @@ impl App {
             db,
             discovery: discovery::Discovery::start(root, tx.clone())?,
             auto_art: false,
+            pending_matches: None,
             cover_attempts: Default::default(),
             recent: rows.clone(),
             upcoming: rows.clone(),
@@ -156,7 +159,7 @@ impl App {
     }
     fn prefs(&self, u: &Main) -> Result<(), String> {
         let p = serde_json::json!({
-            "systemTheme":u.get_system_theme(), "artTint":u.get_art_tint(),
+            "dockMode":u.get_dock_mode().as_str(), "systemTheme":u.get_system_theme(), "artTint":u.get_art_tint(),
             "autoArt":u.get_auto_art(), "autoLyrics":u.get_auto_lyrics(),
             "collapsed":u.get_collapsed(), "sort":u.get_sort().as_str(),
             "light":u.get_light(), "ambient":u.get_ambient(),
@@ -176,8 +179,22 @@ impl App {
         u.set_queue_open(false);
         u.set_selecting(false);
         u.set_query("".into());
+        if page == "Settings" {
+            u.set_storage("Reading library…".into());
+            if let Err(e) = self.statistics() {
+                u.set_storage(e.into());
+            }
+        }
         u.set_page(page.into());
         self.view(u)
+    }
+    fn statistics(&self) -> Result<(), String> {
+        let tx = self.tx.clone();
+        self.db.submit(move |l| {
+            let text = operations::statistics(l)
+                .unwrap_or_else(|e| format!("Cannot read library statistics: {e}"));
+            tx.send(Reply::Statistics(text)).map_err(|e| e.to_string())
+        })
     }
     fn view(&mut self, u: &Main) {
         u.set_selection_count(0);
@@ -259,6 +276,10 @@ impl App {
         if !self.auto_art || t.custom_artwork == Some(true) {
             return None;
         }
+        if gmusic_probe::artwork::matching::is_placeholder_artist(&t.artist) {
+            // No result could pass cover_identity_matches without an artist.
+            return None;
+        }
         let mut attempts = self.cover_attempts.borrow_mut();
         if attempts
             .get(&t.id)
@@ -283,6 +304,7 @@ impl App {
         u.set_liked(t.is_some_and(|t| t.is_liked));
         let changed = id != u.get_track().as_str();
         if changed {
+            self.pending_matches = None;
             self.discovery.lyrics.send_replace(None);
             u.set_discovery_status(Default::default());
             u.set_cover_status(Default::default());
@@ -297,6 +319,11 @@ impl App {
             self.lyrics = None;
         }
         let Some(t) = t else { return Ok(()) };
+        if gmusic_probe::artwork::matching::is_placeholder_artist(&t.artist) {
+            u.set_cover_status("Add an artist to find artwork automatically.".into());
+        } else {
+            u.set_cover_status(Default::default());
+        }
         let online = self.cover_request(t);
         let words = (u.get_auto_lyrics()
             && (changed || u.get_discovery_status().is_empty())
@@ -458,6 +485,7 @@ impl App {
 
     fn reply(&mut self, u: &Main, r: Reply) -> Result<(), String> {
         match r {
+            Reply::Statistics(text) => u.set_storage(text.into()),
             Reply::ImportAborted => self.pending_restores.update(|n| n.saturating_sub(1)),
             Reply::History(t) => {
                 if let Some(&i) = self.catalog.by_id.get(&t.id) {
@@ -474,6 +502,11 @@ impl App {
                 u.set_sort(p["sort"].as_str().unwrap_or("Added").into());
                 u.set_light(p["light"] == true);
                 u.set_system_theme(p["systemTheme"] == true);
+                let mode = p["dockMode"]
+                    .as_str()
+                    .filter(|s| matches!(*s, "Standard" | "Compact" | "Expanded"))
+                    .unwrap_or("Auto");
+                u.set_dock_mode(mode.into());
                 u.set_art_tint(p["artTint"] != false);
                 u.set_ambient(p["ambient"] == true);
                 u.set_reduced(p["reduced"] == true);
@@ -566,7 +599,8 @@ impl App {
                         })?;
                     }
                     Ok(found) if !found.result().candidates.is_empty() => {
-                        u.set_discovery_status("Choose a match with Search online".into())
+                        self.pending_matches = Some(found);
+                        u.set_discovery_status("Choose a lyrics match".into())
                     }
                     Ok(found) if found.result().errors.is_empty() => {
                         u.set_discovery_status("No reliable match found".into())
@@ -578,6 +612,7 @@ impl App {
             }
             Reply::Details(id, lyrics, pic) if id == u.get_track().as_str() => {
                 if lyrics.is_some() {
+                    self.pending_matches = None;
                     u.set_discovery_status(Default::default());
                 }
                 if let Some(p) = pic {
@@ -636,9 +671,14 @@ impl App {
                 }
                 let msg = result?;
                 if a == "edit" || a == "relink" || a == "import-confirm" {
+                    self.pending_matches = None;
                     self.cover_attempts.borrow_mut().clear();
                     u.set_discovery_status(Default::default());
                     self.details(u, u.get_track().to_string())?;
+                }
+                if a == "recover-covers" {
+                    u.set_message(msg.into());
+                    return Ok(());
                 }
                 if a == "backup" {
                     u.set_message("".into());

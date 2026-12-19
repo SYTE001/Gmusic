@@ -130,16 +130,18 @@ impl App {
                     return send(Cmd::Start(self.rows.ids(), index));
                 }
             }
+            "statistics" => return self.statistics(),
+            "recover-covers" if self.auto_art => {
+                let sender = self.discovery.covers.clone();
+                let tx = self.tx.clone();
+                self.db.submit(move |l| {
+                    let result = crate::operations::recover_covers(l, &sender);
+                    tx.send(crate::Reply::Done("recover-covers".into(), result))
+                        .map_err(|e| e.to_string())
+                })?;
+                u.set_busy(true);
+            }
             "sort" => {
-                u.set_sort(
-                    match u.get_sort().as_str() {
-                        "Added" => "Title",
-                        "Title" => "Artist",
-                        "Artist" => "Album",
-                        _ => "Added",
-                    }
-                    .into(),
-                );
                 self.view(u);
                 return self.prefs(u);
             }
@@ -176,8 +178,9 @@ impl App {
                     .into(),
                 );
             }
-            "prefs" => {
+            "prefs" | "discovery-prefs" => {
                 if !u.get_auto_lyrics() {
+                    self.pending_matches = None;
                     self.discovery.lyrics.send_replace(None);
                     u.set_discovery_status(Default::default());
                 }
@@ -187,7 +190,7 @@ impl App {
                     self.cover_attempts.borrow_mut().clear();
                 }
                 self.prefs(u)?;
-                if !current.is_empty() {
+                if a == "discovery-prefs" && !current.is_empty() {
                     self.details(u, current)?;
                 }
             }
@@ -269,6 +272,22 @@ impl App {
                         let l = lyrics.ok_or("Attach lyrics first.")?;
                         let ms = l.offset_ms.saturating_add(i.into()).clamp(-10000, 10000);
                         return self.job(u, a, current, one(ms.to_string()));
+                    }
+                    "lookup" if self.pending_matches.is_some() && !u.get_busy() => {
+                        // Keep a single result set until selection, edit or track change.
+                        // select() verifies both the track and the previous lyric document.
+                        let mut ops = self
+                            .ops
+                            .try_lock()
+                            .map_err(|_| "Library busy. Retry search.")?;
+                        let found = self.pending_matches.take().unwrap();
+                        let labels = ops.offer_matches(&current, *found)?;
+                        u.set_target(current.into());
+                        u.set_discovery_status(Default::default());
+                        u.set_choices(crate::list(
+                            labels.lines().map(SharedString::from).collect(),
+                        ));
+                        u.set_modal("Lyrics matches".into());
                     }
                     "edit-lyrics" => {
                         if lyrics.is_some_and(|l| {
