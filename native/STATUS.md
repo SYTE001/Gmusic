@@ -75,3 +75,31 @@ Next: Phase implementations are for review only. Inspect git log and gh pr list 
 No Sandbox, unnecessary rebuilds, Phase skipping/merging, real user data in migration tests, v1 production edits, main merges, release tags, publication/deployment, or production website changes. Owner deferred physical/manual checks stay unverified. Preserve stable v1.2.0 and all pre-existing work. Do not expose secrets. Latest root status must be reviewed before every new session.
 ## Historical Phase 0 details
 Prior baseline renderer selection was software by default with optional FemtoVG. Probe-only Windows measurements and SHA are in the prior Phase 0 section of this file's previous checkpoint and `AUDIT.md`; no full-app/v1 comparison. Final manual checklist includes audibility, Alt+Tab, 125% physical DPI, Windows 10, v1.2.0 comparison.
+
+## Design system follow-up
+
+Compared the shared Slint controls with v1.2.0 base.css. The native action border obscured keyboard focus, and an empty playlist advertised an enabled Play action. Controls now share the v1 radius tiers, use separate hover and press fills, expose an independent focus ring and disable pointer, keyboard and accessibility activation on unavailable actions. Runtime verification follows with the layout changes.
+
+## Layout follow-up
+
+The baseline track action list lost half its available height to a competing stretch spacer, the queue extended below the reference, and lyric width was calculated without the frame padding. Adjusted those layout inputs and retained scrollable overflow. The Windows checks cover both requested widths.
+
+## Media discovery follow-up
+
+The shared desktop provider rankers and caches guard matching. Native automatically looks up the current track and reopens a validated picker for ambiguous hits. Cover completion previously replaced the whole lyric list and reset its scroll position. Native now replaces lyric rows only when saved lyrics change and rereads saved lyrics if a manual edit wins the automatic save race. The empty lyric view identifies the available recovery actions.
+
+## Settings and player follow-up
+
+Playback settings now expose shuffle, repeat and volume through the existing transport. Lyrics settings expose line or word highlighting, alignment, size and line spacing. The dock and settings share the seek control geometry and keyboard handling. Storage statistics, maintenance actions and command customization remain open.
+
+## Motion follow-up
+
+Soft Ambient fades between bounded, cached cover layers when the image changes. The fade honors reduced motion and has no polling or continuous shader draw. The previously reproduced Winit software renderer limitation still applies to the fullscreen WebGL effect. Island clipping and dwell continue to use the Windows event-driven controller.
+
+The follow-up acceptance matrix in PARITY.md records implemented behavior, remaining partial ports, the renderer limitation and unverified behavior. Phases 2 through 4 remain under review.
+
+## Follow-up review artifacts
+
+The paired views, runtime results and acceptance matrix are in [PARITY.md](PARITY.md). The tested portable executable and full-size gallery are under target/parity-followup-review. Phase 2–4 acceptance remains open.
+
+The follow-up uses an unsigned portable Windows x64 executable with SHA-256 6a494349fbe93c8b2744fbd9c145d050ee239d9e063f1223cb43685dce5cb9e7. Formatting, final release check and build, the separate Windows playback test and the Island smoke passed. The full release suite passed 153 tests before the last page presentation edits. See PARITY.md for the 1200 × 680 performance samples and two-size comparisons.

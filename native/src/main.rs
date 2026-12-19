@@ -160,7 +160,7 @@ impl App {
             "autoArt":u.get_auto_art(), "autoLyrics":u.get_auto_lyrics(),
             "collapsed":u.get_collapsed(), "sort":u.get_sort().as_str(),
             "light":u.get_light(), "ambient":u.get_ambient(),
-            "reduced":u.get_reduced(), "centered":u.get_centered(), "size":u.get_lyric_size()
+            "reduced":u.get_reduced(), "centered":u.get_centered(), "size":u.get_lyric_size(), "lineByLine":u.get_line_by_line(), "lyricSpacing":u.get_lyric_spacing()
         });
         self.db
             .submit(move |l| repo::put_pref_json(&mut l.db, "nativeAppearance", &p))
@@ -196,8 +196,12 @@ impl App {
                 name = page.clone()
             }
         }
-        if matches!(page.as_str(), "Songs" | "Artists" | "Albums" | "Broken") {
+        if matches!(page.as_str(), "Songs" | "Artists" | "Albums") {
             name = "Library".into();
+        } else if page == "Broken" {
+            name = "Broken Tracks".into();
+        } else if page == "Recent" {
+            name = "Recently Played".into();
         }
         u.set_heading(name);
         self.rows = self.catalog.view(&page, &u.get_sort(), &u.get_query(), ids);
@@ -474,6 +478,10 @@ impl App {
                 u.set_ambient(p["ambient"] == true);
                 u.set_reduced(p["reduced"] == true);
                 u.set_centered(p["centered"] == true);
+                u.set_line_by_line(p["lineByLine"] == true);
+                u.set_lyric_spacing(
+                    p["lyricSpacing"].as_f64().unwrap_or(1.5).clamp(1.1, 2.2) as f32
+                );
                 u.set_collapsed(p["collapsed"] == true);
                 self.auto_art = p["autoArt"] != false;
                 self.discovery.art_enabled.send_replace(self.auto_art);
@@ -552,10 +560,9 @@ impl App {
                     {
                         let tx = self.tx.clone();
                         self.db.submit(move |l| {
-                            if found.attach_missing(&mut l.db)? {
-                                let _ = tx.send(Reply::Updated(id, true));
-                            }
-                            Ok(())
+                            let result = found.attach_missing(&mut l.db);
+                            let _ = tx.send(Reply::Updated(id, true));
+                            result.map(|_| ())
                         })?;
                     }
                     Ok(found) if !found.result().candidates.is_empty() => {
@@ -595,20 +602,22 @@ impl App {
                     u.set_cover(Image::default());
                     u.set_tint(slint::Color::default());
                 }
-                u.set_lines(list(
-                    lyrics
-                        .iter()
-                        .flat_map(|l| &l.lines)
-                        .map(|l| Verse {
-                            text: l.text.as_str().into(),
-                            timed: l.time_ms.is_some(),
-                        })
-                        .collect(),
-                ));
-                u.set_offset(lyrics.as_ref().map_or(0, |l| l.offset_ms as i32));
-                self.lyrics = lyrics;
-                u.set_word_index(-2);
-                self.sync(u, u.get_position() as u64);
+                if self.lyrics != lyrics {
+                    u.set_lines(list(
+                        lyrics
+                            .iter()
+                            .flat_map(|l| &l.lines)
+                            .map(|l| Verse {
+                                text: l.text.as_str().into(),
+                                timed: l.time_ms.is_some(),
+                            })
+                            .collect(),
+                    ));
+                    u.set_offset(lyrics.as_ref().map_or(0, |l| l.offset_ms as i32));
+                    self.lyrics = lyrics;
+                    u.set_word_index(-2);
+                    self.sync(u, u.get_position() as u64);
+                }
             }
             Reply::Pick(a, id, paths) => {
                 u.set_busy(false);

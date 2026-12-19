@@ -84,3 +84,72 @@ The main client areas are 1200 by 680 at 100% scale. The first four pairs use th
 | Playlist | [![v1 Playlist](review/v1-playlist.png)](review/v1-playlist.png) | [![Native Playlist](review/native-playlist.png)](review/native-playlist.png) |
 | Compact Island | [![v1 Compact Island](review/v1-compact.png)](review/v1-compact.png) | [![Native Compact Island](review/native-compact.png)](review/native-compact.png) |
 | Expanded Island | [![v1 Expanded Island](review/v1-expanded.png)](review/v1-expanded.png) | [![Native Expanded Island](review/native-expanded.png)](review/native-expanded.png) |
+
+## Design system follow-up
+
+Compared the shared Slint controls with v1.2.0 base.css. The native action border obscured keyboard focus, and an empty playlist advertised an enabled Play action. Controls now share the v1 radius tiers, use separate hover and press fills, expose an independent focus ring and disable pointer, keyboard and accessibility activation on unavailable actions. Runtime verification follows with the layout changes.
+
+## Layout follow-up
+
+The baseline track action list lost half its available height to a competing stretch spacer, the queue extended below the reference, and lyric width was calculated without the frame padding. Adjusted those layout inputs and retained scrollable overflow. The Windows checks cover both requested widths.
+
+## Media discovery follow-up
+
+The shared desktop provider rankers and caches guard matching. Native automatically looks up the current track and reopens a validated picker for ambiguous hits. Cover completion previously replaced the whole lyric list and reset its scroll position. Native now replaces lyric rows only when saved lyrics change and rereads saved lyrics if a manual edit wins the automatic save race. The empty lyric view identifies the available recovery actions.
+
+## Settings and player follow-up
+
+Playback settings now expose shuffle, repeat and volume through the existing transport. Lyrics settings expose line or word highlighting, alignment, size and line spacing. The dock and settings share the seek control geometry and keyboard handling. Storage statistics, maintenance actions and command customization remain open.
+
+## Motion follow-up
+
+Soft Ambient fades between bounded, cached cover layers when the image changes. The fade honors reduced motion and has no polling or continuous shader draw. The previously reproduced Winit software renderer limitation still applies to the fullscreen WebGL effect. Island clipping and dwell continue to use the Windows event-driven controller.
+
+## Follow-up acceptance matrix
+
+The comparison starts at ee56c5c and uses the same isolated v1.2.0 Windows binary and six generated MP3s. The table records the state of the follow-up. “Implemented” applies to the specific behavior named in the second column.
+
+| Surface | State | Remaining difference or check |
+| --- | --- | --- |
+| Theme tokens and shared controls | Implemented radius tiers, hover and press states, independent focus ring and disabled Play on empty playlists | Partial typography and icon metrics. Theme segments and volume placement differ from v1. |
+| Sidebar, Home, Songs and Recent | Partial | Home playlist shelf uses text actions. The command palette, sort menu, and per-row historical timestamps remain open. |
+| Albums and Artists | Partial | Existing album playback and append preserve grouping. Artwork, artist presentation and the full album action menu differ. |
+| Liked, Broken and Playlists | Implemented dedicated empty states and liked collection header | Partial playlist editing UI, filtering, ordering and recovery workflows. |
+| Metadata | Implemented for matched fixture cases | Additional tag formats, unusual encodings and filename variants need runtime verification. |
+| Automatic artwork | Implemented missing cover discovery with identity, manual cover and stale result guards | Partial batch recovery. The fixture returned unrelated covers in v1. Native keeps neutral placeholders. |
+| Automatic lyrics | Implemented ranked matching and guarded save through the shared provider engine | Partial status and picker behavior. Strong positives use synthetic provider tests. Broad provider availability remains unverified. |
+| Lyrics screen | Implemented genuine active-word or active-line presentation, line clicks, saved alignment, size and spacing | Partial smooth scroll and word reveal. Controls remain below the list rather than in the v1 lyrics menu. |
+| Queue and full player | Partial | Native queue actions stay visible and use buttons. V1 drag reordering, the expanded dock and playback action placement differ. |
+| Settings | Implemented shared playback controls, line/word settings and deep scroll anchors | Partial section coverage. Storage statistics, advanced artwork maintenance, startup controls and command customization are open. |
+| Soft Ambient | Implemented bounded artwork layer crossfade | Full WebGL warp via a rendering notifier is unsupported on the pinned default backend. The probe appears above. |
+| Island and window controls | Partial | Tested compact, strip, expanded and primary monitor inputs. High DPI, multi-monitor motion, media shortcuts and notification presentation need review. |
+| Migration and cloud | Unverified in the live comparison | Synthetic migration tests remain the evidence for the copy boundary. Live accounts were outside this run. |
+
+The baseline generic empty state on Broken and Liked displayed an import instruction even for a populated library. These two pages now have task-specific text, and Recent uses the v1 heading. The prior headings are visible in the baseline captures.
+
+## Follow-up Windows captures and verification
+
+- [1200 × 680 comparison sheet](review/followup-1200.webp)
+- [1366 × 768 comparison sheet](review/followup-1366.webp)
+
+Each sheet contains 13 views from the actual v1.2.0 app, ee56c5c and the follow-up executable. The review ZIP includes the full-size captures and an offline comparison page. The only audio used in this pass was synthetic. The verified isolated v1 run and each native profile agree on the six fixture tracks. External artwork cached by v1 for the two unverified tracks is visible in the v1 column. Native does not attach it. V1 and native playlist naming differs in capitalization. The recorded player time is 0:05 in the paired views.
+
+The release-mode suite passed 153 tests before the final Broken, Liked and Recent presentation changes. The final executable passed the release check and build, formatter check, separate Windows playback test and Windows Island smoke. The smoke exercised no focus theft, fast pointer pass, dwell, 145 × 34 compact, 60 × 6 strip, 340 × 126 expanded, contraction and reopen. The software renderer probe again reported Unsupported. Live Windows checks covered window maximize and restore, timed LRC import, lyric selection, settings navigation and saved playback state. No provider threshold or audio timing was changed.
+
+## Follow-up performance sample
+
+Windows 11 build 26200, Intel Core i5-6300U, 96 DPI, 1200 × 680 before minimization. Classic appearance and six synthetic tracks. Each row uses 12 one-second samples. CPU is the process tree's CPU time as a percent of total logical CPU capacity. Working set sums the process tree, including shared pages. Native runs have one process. V1 includes WebView2 child processes.
+
+| Build and state | CPU mean / peak | Working set mean / peak |
+| --- | ---: | ---: |
+| v1.2.0, Home paused | 0.944% / 3.516% | 498.61 / 511.77 MiB |
+| ee56c5c, Home paused | 0.749% / 2.344% | 104.06 / 104.15 MiB |
+| Follow-up, Home paused | 0.521% / 1.562% | 104.08 / 104.09 MiB |
+| v1.2.0, Home playing | 7.910% / 20.312% | 495.26 / 512.32 MiB |
+| Follow-up, Home playing | 2.604% / 3.906% | 48.12 / 48.12 MiB |
+| v1.2.0, minimized playing | 4.753% / 8.203% | 473.11 / 474.18 MiB |
+| Follow-up, minimized playing | 1.921% / 3.906% | 45.05 / 45.05 MiB |
+
+These are short observations and include Windows working-set trimming after a minimize and restore. The native playing sample came after a restart and window smoke interactions. Different cache histories, background work and sampled process scheduling can change these numbers. A matched long duration soak, GPU use and frame pacing remain unverified.
+
+Portable executable SHA-256 is 6a494349fbe93c8b2744fbd9c145d050ee239d9e063f1223cb43685dce5cb9e7.
