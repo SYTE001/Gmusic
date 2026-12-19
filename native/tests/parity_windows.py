@@ -1,0 +1,187 @@
+"""Windows 96 DPI parity run. Requires FFmpeg, Pillow and pywin32.
+
+Run from native with a new output path. The preview can send synthetic track
+metadata to the configured discovery providers. No pre-existing profile is used.
+"""
+import argparse
+import ctypes
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+
+from PIL import Image
+import win32api
+import win32con as wc
+import win32gui as gui
+import win32ui
+
+from window_smoke import click, main_window, wait_for, windows
+
+
+def capture(hwnd, path):
+    _, _, w, h = gui.GetClientRect(hwnd)
+    dc = gui.GetWindowDC(hwnd)
+    source = win32ui.CreateDCFromHandle(dc)
+    target = source.CreateCompatibleDC()
+    bitmap = win32ui.CreateBitmap()
+    try:
+        bitmap.CreateCompatibleBitmap(source, w, h)
+        target.SelectObject(bitmap)
+        if not ctypes.windll.user32.PrintWindow(hwnd, target.GetSafeHdc(), 3):
+            raise ctypes.WinError()
+        image = Image.frombuffer("RGB", (w, h), bitmap.GetBitmapBits(True), "raw", "BGRX", 0, 1)
+        assert image.getbbox(), path
+        if path.stem.endswith("-library"):
+            # Unicode chevrons can disappear with the system font fallback.
+            region = image.crop((w - 78, h - 60, w - 55, h - 36))
+            assert max(channel[1] for channel in region.getextrema()) > 85, path
+        if path.stem.endswith("-queue"):
+            # The drawer is raised above the canvas, even beside a short queue.
+            assert image.getpixel((w - 15, 428)) != image.getpixel((230, 428)), path
+        image.save(path)
+    finally:
+        target.DeleteDC()
+        gui.DeleteObject(bitmap.GetHandle())
+        source.DeleteDC()
+        gui.ReleaseDC(hwnd, dc)
+
+
+def select_file(pid, path):
+    def dialog():
+        return next((hw for hw in windows(pid) if gui.GetClassName(hw) == "#32770"), None)
+
+    picker = wait_for(dialog)
+    edits = []
+
+    def collect(child, _):
+        if gui.GetClassName(child) == "Edit" and gui.GetDlgCtrlID(child) == 1148:
+            edits.append(child)
+
+    gui.EnumChildWindows(picker, collect, None)
+    assert len(edits) == 1
+    gui.SendMessage(edits[0], wc.WM_SETTEXT, 0, str(path))
+    gui.PostMessage(picker, wc.WM_COMMAND, 1, 0)
+    wait_for(lambda: not gui.IsWindow(picker))
+
+
+def run(proc, folder):
+    hwnd = wait_for(lambda: main_window(proc.pid), 20)
+    assert ctypes.windll.user32.GetDpiForWindow(hwnd) == 96
+    db = folder / "com.gmusic.native.preview" / "native.sqlite3"
+
+    def rows(sql):
+        conn = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)
+        try:
+            return conn.execute(sql).fetchall()
+        finally:
+            conn.close()
+
+    def prefs():
+        return {key: json.loads(value) for key, value in rows("SELECT name,payload_json FROM prefs")}
+
+    def resize(w, h):
+        gui.SetWindowPos(hwnd, 0, 0, 0, w, h, wc.SWP_NOACTIVATE)
+        time.sleep(.65)
+        assert gui.GetClientRect(hwnd)[2:] == (w, h)
+
+    def shot(name):
+        time.sleep(.55)
+        capture(hwnd, folder / (name + ".png"))
+        print(name, flush=True)
+
+    def tap(x, y, name=None):
+        click(hwnd, x, y)
+        time.sleep(.25)
+        if name:
+            shot(name)
+
+    time.sleep(2)
+    resize(1200, 680)
+    wait_for(lambda: db.exists() and rows("SELECT count(*) FROM tracks") == [(6,)])
+    tracks = rows("SELECT title,artist,album,track_number,duration_ms FROM tracks ORDER BY title")
+    assert ("Dusk", "River Studio", "", 4) in [row[:4] for row in tracks], tracks
+    assert any(row[:2] == ("Blue - Green", "Unknown Artist") for row in tracks)
+    (folder / "tracks.json").write_text(json.dumps(tracks), encoding="utf8")
+    time.sleep(3)
+    tap(80, 203, "import")
+    tap(385, 296)
+    time.sleep(.8)
+    tap(585, 630, "paused")
+    tap(130, 630)
+    tap(1125, 65, "empty-lyrics")
+    tap(736, 652)
+    select_file(proc.pid, folder / "fixture.lrc")
+    wait_for(lambda: rows("SELECT count(*) FROM lyrics") == [(1,)])
+    time.sleep(4.5)
+    tap(163, 560, "timed-lyrics")
+    tap(40, 65)
+    tap(188, 285)
+    tap(476, 320)
+    for ch in "evening drive":
+        key = ord(ch.upper())
+        flags = 1 + (win32api.MapVirtualKey(key, 0) << 16)
+        gui.PostMessage(hwnd, wc.WM_KEYDOWN, key, flags)
+        gui.PostMessage(hwnd, wc.WM_KEYUP, key, flags | 0xc0000000)
+        time.sleep(.07)
+    shot("create-playlist")
+    tap(603, 406)
+    wait_for(lambda: rows("SELECT count(*) FROM playlists") == [(1,)])
+    time.sleep(4.5)
+    for w, h in [(1200, 680), (1366, 768)]:
+        resize(w, h)
+        for x, y, label in [
+            (75, 162, "home"), (75, 203, "library"), (350, 135, "albums"),
+            (424, 135, "artists"), (75, 248, "broken"), (75, 331, "liked"),
+            (75, 415, "recent"), (75, 455, "settings"), (w-105, 325, "ambient"),
+            (w-180, 325, None), (75, 371, "playlist"), (75, 203, "songs"),
+            (850 if w == 1200 else 963, h-49, "queue"), (245, 385, None), (130, h-49, "player"),
+            (w-75, 65, "lyrics"), (40, 65, None)
+        ]:
+            tap(x, y, f"{w}-{label}" if label else None)
+    resize(1200, 680)
+    tap(75, 455)
+    for y, label in [(218, "playback"), (257, "lyrics-settings"), (296, "storage")]:
+        tap(294, y, label)
+    tap(294, 180)
+    tap(980, 260, "light")
+    tap(1042, 260)
+    tap(75, 203)
+    tap(966, 184, "sort")
+    tap(972, 360, "duration")
+    wait_for(lambda: prefs().get("nativeAppearance", {}).get("sort") == "Duration")
+    tap(75, 162)
+    print("Final preferences", prefs().get("nativeAppearance"), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    folder = args.output.resolve()
+    subprocess.run([sys.executable, "-B", Path(__file__).with_name("parity_fixtures.py"), folder], check=True)
+    files = sorted((folder / "audio").glob("*.mp3"))
+    assert len(files) == 6
+    with (folder / "application.log").open("wb") as log:
+        proc = subprocess.Popen([args.exe.resolve(), "--profile", folder, *files], stdout=log, stderr=log)
+        try:
+            run(proc, folder)
+        finally:
+            if proc.poll() is None:
+                hwnd = main_window(proc.pid)
+                if hwnd:
+                    gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
+                try:
+                    proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                    raise
+            assert proc.returncode == 0, proc.returncode
+
+
+if __name__ == "__main__":
+    main()

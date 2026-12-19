@@ -1,0 +1,324 @@
+//! FemtoVG underlay. Slint clears the window before BeforeRendering, then paints its controls.
+use crate::{Main, Theme};
+use glow::{self as gl, HasContext};
+use slint::{ComponentHandle, GraphicsAPI, Image, RenderingState};
+use std::time::Instant;
+
+// Diagnostic intervals are measured between successful visible playback draws.
+// This includes UI scheduling and driver submission, not GPU completion time.
+struct FrameTiming {
+    previous: Option<Instant>,
+    intervals: Vec<u64>,
+}
+
+impl FrameTiming {
+    fn sample(&mut self, now: Instant, playing: bool) {
+        if !playing {
+            self.previous = None;
+            self.intervals.clear();
+            return;
+        }
+        if let Some(last) = self.previous.replace(now) {
+            self.intervals.push((now - last).as_micros() as u64);
+            if self.intervals.len() == 60 {
+                self.intervals.sort_unstable();
+                let median = (self.intervals[29] + self.intervals[30]) as f64 / 2000.;
+                let p95 = self.intervals[56] as f64 / 1000.;
+                eprintln!(
+                    "Soft Ambient: 60 visible playing intervals, median {median:.2} ms, p95 {p95:.2} ms"
+                );
+                self.intervals.clear();
+            }
+        }
+    }
+}
+
+struct Warp {
+    gl: gl::Context,
+    program: gl::Program,
+    vao: gl::VertexArray,
+    textures: [gl::Texture; 2],
+    source: Image,
+    changed: Instant,
+    previous_frame: Option<Instant>,
+    time: f32,
+    timing: Option<FrameTiming>,
+    locations: [Option<gl::UniformLocation>; 6],
+}
+
+impl Warp {
+    // All GL operations run in the main window's current rendering context.
+    unsafe fn new(gl: gl::Context) -> Result<Self, String> {
+        unsafe {
+            let version = gl.version();
+            if (version.is_embedded && version.major < 3)
+                || (!version.is_embedded && (version.major, version.minor) < (3, 3))
+            {
+                return Err("OpenGL 3.3 or OpenGL ES 3.0 is required".into());
+            }
+            let program = gl.create_program()?;
+            for (kind, src) in [
+                (gl::VERTEX_SHADER, include_str!("warp.vert")),
+                (gl::FRAGMENT_SHADER, include_str!("warp.frag")),
+            ] {
+                let shader = gl
+                    .create_shader(kind)
+                    .inspect_err(|_| gl.delete_program(program))?;
+                if version.is_embedded {
+                    let es = src.replacen(
+                        "#version 330 core",
+                        "#version 300 es\nprecision highp float;",
+                        1,
+                    );
+                    gl.shader_source(shader, &es);
+                } else {
+                    gl.shader_source(shader, src);
+                }
+                gl.compile_shader(shader);
+                if !gl.get_shader_compile_status(shader) {
+                    let log = gl.get_shader_info_log(shader);
+                    gl.delete_shader(shader);
+                    gl.delete_program(program);
+                    return Err(log);
+                }
+                gl.attach_shader(program, shader);
+                gl.delete_shader(shader);
+            }
+            gl.link_program(program);
+            if !gl.get_program_link_status(program) {
+                let log = gl.get_program_info_log(program);
+                gl.delete_program(program);
+                return Err(log);
+            }
+            let locations = [
+                "previous_cover",
+                "current_cover",
+                "paper",
+                "opacity",
+                "blend",
+                "u_time",
+            ]
+            .map(|name| gl.get_uniform_location(program, name));
+            let vao = gl
+                .create_vertex_array()
+                .inspect_err(|_| gl.delete_program(program))?;
+            let release_pipeline = || {
+                gl.delete_vertex_array(vao);
+                gl.delete_program(program);
+            };
+            let prev = gl.create_texture().inspect_err(|_| release_pipeline())?;
+            let curr = gl.create_texture().inspect_err(|_| {
+                gl.delete_texture(prev);
+                release_pipeline();
+            })?;
+            let textures = [prev, curr];
+            Ok(Self {
+                gl,
+                program,
+                vao,
+                textures,
+                locations,
+                source: Image::default(),
+                changed: Instant::now(),
+                previous_frame: None,
+                time: 0.,
+                timing: (std::env::var("GMUSIC_WARP_TIMING").as_deref() == Ok("1")).then(|| {
+                    FrameTiming {
+                        previous: None,
+                        intervals: Vec::with_capacity(60),
+                    }
+                }),
+            })
+        }
+    }
+
+    unsafe fn draw(&mut self, u: &Main) -> Result<(), String> {
+        if !u.get_warp_active() || u.window().is_minimized() || !u.window().is_visible() {
+            self.previous_frame = None;
+            if let Some(timing) = &mut self.timing {
+                timing.sample(Instant::now(), false);
+            }
+            return Ok(());
+        }
+        let now = Instant::now();
+        if let Some(last) = self.previous_frame.replace(now) {
+            self.time += (now - last).as_secs_f32().min(0.1);
+        }
+        let image = u.get_stage();
+        let first = self.source.size().width == 0;
+        let upload = if self.source != image {
+            Some(image.to_rgba8().ok_or("Cover pixels unavailable")?)
+        } else {
+            None
+        };
+        let g = &self.gl;
+        unsafe {
+            let program = g.get_parameter_program(gl::CURRENT_PROGRAM);
+            let vao = g.get_parameter_vertex_array(gl::VERTEX_ARRAY_BINDING);
+            let active = g.get_parameter_i32(gl::ACTIVE_TEXTURE) as u32;
+            let states = [
+                gl::BLEND,
+                gl::SCISSOR_TEST,
+                gl::DEPTH_TEST,
+                gl::CULL_FACE,
+                gl::STENCIL_TEST,
+            ]
+            .map(|cap| {
+                let enabled = g.is_enabled(cap);
+                g.disable(cap);
+                (cap, enabled)
+            });
+            let bindings = [gl::TEXTURE0, gl::TEXTURE1].map(|unit| {
+                g.active_texture(unit);
+                g.get_parameter_texture(gl::TEXTURE_BINDING_2D)
+            });
+            if let Some(pixels) = upload {
+                self.textures.swap(0, 1);
+                g.bind_texture(gl::TEXTURE_2D, Some(self.textures[1]));
+                g.tex_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    gl::RGBA8 as i32,
+                    pixels.width() as i32,
+                    pixels.height() as i32,
+                    0,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    gl::PixelUnpackData::Slice(Some(pixels.as_bytes())),
+                );
+                for param in [gl::TEXTURE_MIN_FILTER, gl::TEXTURE_MAG_FILTER] {
+                    g.tex_parameter_i32(gl::TEXTURE_2D, param, gl::LINEAR as i32);
+                }
+                for param in [gl::TEXTURE_WRAP_S, gl::TEXTURE_WRAP_T] {
+                    g.tex_parameter_i32(gl::TEXTURE_2D, param, gl::CLAMP_TO_EDGE as i32);
+                }
+                self.source = image;
+                self.changed = if first {
+                    now - std::time::Duration::from_secs(1)
+                } else {
+                    now
+                };
+            }
+            let blend = (now - self.changed).as_secs_f32().min(1.);
+            g.active_texture(gl::TEXTURE0);
+            g.bind_texture(
+                gl::TEXTURE_2D,
+                Some(self.textures[usize::from(blend >= 1.)]),
+            );
+            g.active_texture(gl::TEXTURE1);
+            g.bind_texture(gl::TEXTURE_2D, Some(self.textures[1]));
+            g.use_program(Some(self.program));
+            g.bind_vertex_array(Some(self.vao));
+            let [prev, curr, paper, opacity, factor, time] = &self.locations;
+            g.uniform_1_i32(prev.as_ref(), 0);
+            g.uniform_1_i32(curr.as_ref(), 1);
+            let base = u.global::<Theme>().get_canvas();
+            g.uniform_3_f32(
+                paper.as_ref(),
+                base.red() as f32 / 255.,
+                base.green() as f32 / 255.,
+                base.blue() as f32 / 255.,
+            );
+            g.uniform_1_f32(
+                opacity.as_ref(),
+                if u.global::<Theme>().get_light() {
+                    0.22
+                } else {
+                    0.92
+                },
+            );
+            g.uniform_1_f32(factor.as_ref(), blend);
+            g.uniform_1_f32(time.as_ref(), self.time);
+            g.draw_arrays(gl::TRIANGLES, 0, 48 * 32 * 6);
+            for (i, binding) in bindings.into_iter().enumerate() {
+                g.active_texture(gl::TEXTURE0 + i as u32);
+                g.bind_texture(gl::TEXTURE_2D, binding);
+            }
+            g.active_texture(active);
+            g.use_program(program);
+            g.bind_vertex_array(vao);
+            for (cap, enabled) in states {
+                if enabled {
+                    g.enable(cap);
+                }
+            }
+            let error = g.get_error();
+            if error != gl::NO_ERROR {
+                return Err(format!("GL error 0x{error:04x}"));
+            }
+            if let Some(timing) = &mut self.timing {
+                timing.sample(now, u.get_playing());
+            }
+            if first {
+                eprintln!("Soft Ambient: drawing GPU warp");
+            }
+        }
+        Ok(())
+    }
+
+    // Only release names in a callback with the owning GL context current.
+    unsafe fn release(self) {
+        unsafe {
+            for tex in self.textures {
+                self.gl.delete_texture(tex);
+            }
+            self.gl.delete_vertex_array(self.vao);
+            self.gl.delete_program(self.program);
+        }
+    }
+}
+
+pub fn install(u: &Main) {
+    let weak = u.as_weak();
+    let mut warp: Option<Warp> = None;
+    let notifier = u.window().set_rendering_notifier(move |state, api| {
+        if matches!(state, RenderingState::RenderingTeardown) {
+            if let Some(w) = warp.take() {
+                unsafe { w.release() };
+            }
+            if let Some(u) = weak.upgrade() {
+                u.set_warp_ready(false);
+            }
+            return;
+        }
+        let Some(u) = weak.upgrade() else { return };
+        match state {
+            RenderingState::RenderingSetup => {
+                warp = if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                    let context =
+                        unsafe { gl::Context::from_loader_function_cstr(|s| get_proc_address(s)) };
+                    unsafe {
+                        eprintln!(
+                            "Soft Ambient: {} ({})",
+                            context.get_parameter_string(gl::RENDERER),
+                            context.get_parameter_string(gl::VERSION)
+                        );
+                        Warp::new(context)
+                            .inspect_err(|e| eprintln!("Soft Ambient: static fallback ({e})"))
+                            .ok()
+                    }
+                } else {
+                    eprintln!("Soft Ambient: static fallback (no native GL context)");
+                    None
+                };
+                u.set_warp_ready(warp.is_some());
+            }
+            RenderingState::BeforeRendering => {
+                if let Some(w) = &mut warp
+                    && let Err(e) = unsafe { w.draw(&u) }
+                {
+                    eprintln!("Soft Ambient: static fallback ({e})");
+                    if let Some(w) = warp.take() {
+                        unsafe { w.release() };
+                    }
+                    u.set_warp_ready(false);
+                    u.window().request_redraw();
+                }
+            }
+            _ => {}
+        }
+    });
+    if let Err(e) = notifier {
+        eprintln!("Soft Ambient: static fallback ({e:?})");
+    }
+}

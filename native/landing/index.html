@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>GMusic · Native Preview for Windows</title>
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+  <header>
+    <img src="logo.png" alt="GMusic" width="126">
+    <nav aria-label="Main">
+      <a href="#library">Moving your library</a>
+      <a href="https://gmusic-tawny.vercel.app/">Open web player ↗</a>
+    </nav>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <p class="edition">Native preview &nbsp; / &nbsp; Windows x64</p>
+        <h1>Your music,<br>on your PC.</h1>
+        <p>Play local files offline. Follow timed lyrics, build playlists and pick up where you left off. Cloud sync is optional.</p>
+        <a class="button" href="https://gmusic-tawny.vercel.app/">Play in your browser ↗</a>
+        <p class="note">The Windows preview is under review. No public download is available yet.</p>
+      </div>
+      <a href="library.png" aria-label="View the full-size native library screenshot">
+        <img src="library.png" width="1120" height="700" alt="GMusic Songs with five sample tracks and playback controls">
+      </a>
+    </section>
+    <section class="mini">
+      <img src="island.png" width="340" height="126" alt="Expanded GMusic Island playing Quiet City">
+      <div>
+        <h2>Keep playback within reach.</h2>
+        <p>Minimize GMusic and use the Island at the top of your screen. Hover to skip a song or seek. Move away and it shrinks to a strip.</p>
+      </div>
+    </section>
+    <section id="library">
+      <h2>Bring your library with you.</h2>
+      <p>On mobile or web, open Settings in the browser and profile where you saved your music. Export a JSON backup and keep the original audio and artwork separately. JSON preserves metadata, playlists and lyrics. It cannot recover the files.</p>
+      <p>Keep your current player for browser-only and cloud-only tracks. When testing the preview, use a new profile and a closed desktop database copy or a JSON export. Review counts before importing, relink missing songs and sign in again for cloud playback.</p>
+      <a href="https://github.com/SYTE001/Gmusic/blob/dev/native-v2/native/MIGRATION.md">Read the migration guide ↗</a>
+    </section>
+    <section>
+      <h2>Windows compatibility</h2>
+      <p>Targeting Windows 10 22H2 and Windows 11 on x64 with the Microsoft Visual C++ x64 runtime. Testing is ongoing. The preview is unsigned.</p>
+      <a href="https://github.com/SYTE001/Gmusic/blob/dev/native-v2/native/PERFORMANCE.md">Read the compatibility report ↗</a>
+    </section>
+  </main>
+  <footer>
+    <span>GMusic Native Edition</span>
+    <a href="https://github.com/SYTE001/Gmusic/releases">Release archive and checksums ↗</a>
+    <a href="https://github.com/SYTE001/Gmusic/tree/v1.2.0">v1.2.0 source ↗</a>
+  </footer>
+</body>
+</html>

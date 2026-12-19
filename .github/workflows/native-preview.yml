@@ -1,0 +1,41 @@
+name: Native preview
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [experiment/native-v2]
+    paths: ["native/**", ".github/workflows/native-preview.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: native
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt
+      - run: |
+          rustup override set 1.100.0
+          cargo fmt -- --check
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --locked --release --bin gmusic-probe --test migration
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build --locked --release
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force target/preview
+          Copy-Item target/release/gmusic-probe.exe target/preview/GMusicNative.exe
+          python packaging/notices.py
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item MIGRATION.md,PREVIEW.md target/preview
+          Get-FileHash target/preview/* | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content target/SHA256SUMS.txt
+          Move-Item target/SHA256SUMS.txt target/preview
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-review-x64
+          path: native/target/preview/
+          retention-days: 7
+          if-no-files-found: error

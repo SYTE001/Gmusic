@@ -1,0 +1,60 @@
+import { Tool, Label, Cover, Seek } from "main.slint";
+component Meter inherits HorizontalLayout {
+    in property <bool> playing;
+    in property <bool> reduced;
+    width:22px;height:16px;spacing:2px;alignment:center;
+    for level in [4,11,7,14,4]: Rectangle {
+        width:2px;
+        Rectangle {height:root.playing ? level * 1px : 4px;background:#efeff4;border-radius:1px;
+            animate height {duration:root.reduced?0ms:160ms;easing:ease-out;}}
+    }
+}
+export component Island inherits Window {
+ title:"GMusic Island"; no-frame:true; always-on-top:true;
+ width:340px; height:126px; background:root.strip ? transparent : #111113;
+ in property <bool> expanded;
+ in property <bool> strip;
+ in property <bool> playing;
+ in property <string> song;
+ in property <string> artist;
+ in property <image> artwork;
+ in property <float> position;
+ in property <float> duration;
+ callback command(string);
+ callback seek(float);
+ in property <string> elapsed;
+ in property <string> length-text;
+ in property <bool> reduced;
+ if root.strip: Rectangle { x:(parent.width - 60px)/2;y:2px;width:60px;height:4px;border-radius:2px;background:#7d7d82b8; }
+ if !root.strip: Rectangle {
+    Cover {picture:root.artwork;
+        x:root.expanded?16px:111px;y:root.expanded?10px:6px;
+        width:root.expanded?40px:22px;height:self.width;border-radius:root.expanded?9px:5px;
+        animate x,y,width {duration:root.reduced?0ms:230ms;easing:ease-out;}
+    }
+    Meter {reduced:root.reduced;x:root.expanded?296px:195px;y:root.expanded?22px:9px;playing:root.playing;
+        animate x,y {duration:root.reduced?0ms:230ms;easing:ease-out;}
+    }
+    if !root.expanded: Tool {
+        y:0px;name:root.playing?"Pause":"Play";ink:white;
+        icon:root.playing?@image-url("icons/Pause.svg"):@image-url("icons/Play.svg");hit=>{root.command("toggle");}
+    }
+    if root.expanded: Rectangle {
+        VerticalLayout {x:66px;y:10px;width:220px;height:40px;
+            Label {text:root.song;color:white;font-weight:600;}
+            Label {text:root.artist;color:#babac2;font-size:12px;}
+        }
+        HorizontalLayout {x:16px;y:50px;width:308px;height:30px;spacing:9px;
+            Label {text:root.elapsed;color:#babac2;font-size:11px;width:44px;}
+            Seek {position:root.position;duration:root.duration;ink:white;seek(v)=>{root.seek(v);}}
+            Label {text:root.length-text;color:#babac2;font-size:11px;width:44px;horizontal-alignment:right;}
+        }
+        HorizontalLayout {y:80px;height:38px;alignment:center;spacing:20px;
+            Tool {name:"Previous";ink:white;icon:@image-url("icons/Prev.svg");hit=>{root.command("previous");}}
+            Tool {name:root.playing?"Pause":"Play";ink:#111113;background:#f5f5f7;width:36px;height:36px;border-radius:18px;icon:root.playing?@image-url("icons/Pause.svg"):@image-url("icons/Play.svg");hit=>{root.command("toggle");}}
+            Tool {name:"Next";ink:white;icon:@image-url("icons/Next.svg");hit=>{root.command("next");}}
+        }
+        Tool {x:294px;y:82px;name:"Close mini player";glyph:14px;icon:@image-url("icons/Close.svg");hit=>{root.command("dismiss");}}
+    }
+ }
+}

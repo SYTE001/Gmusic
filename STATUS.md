@@ -1,3 +1,9 @@
+# Native parity review — acceptance reopened
+
+Manual review failed on draft PR #49. Phases 2, 3 and 4 are open again under music-9az, music-4j4 and music-6ux. No release approval. Earlier phase, installer and benchmark results below describe older revisions. The reference is v1.2.0 (c13cfc4). See [the comparison report](native/PARITY.md) for scope and evidence.
+
+The recovery pass includes 15 pairs of running Windows captures, a repeatable six-file fixture generator, the native renderer probe and the revised Rust and Slint implementation. The matching and timing checks passed for the tested fixtures. Fullscreen effects, exact motion and layout, search, menus, settings coverage and physical DPI acceptance remain open.
+
 # Reference visual system
 
 Branch `feat/reference-visual-system` starts at `f82a4d5`. Beads issue `music-q15`.
