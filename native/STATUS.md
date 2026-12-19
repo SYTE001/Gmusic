@@ -1,3 +1,7 @@
+# Native parity worktree • active handoff
+
+The latest work is the third comparison pass below on dev/native-v2. Start at the last section here and in [PARITY.md](PARITY.md). The installed v1 application and user storage are out of scope. The numbered phase history and old installer hashes describe earlier builds.
+
 # Native parity review — acceptance reopened
 
 Manual review failed on draft PR #49. Phases 2, 3 and 4 are open again under music-9az, music-4j4 and music-6ux. No release approval. Earlier phase, installer and benchmark results below describe older revisions. The reference is v1.2.0 (c13cfc4). See [the comparison report](PARITY.md) for scope and evidence.
@@ -103,3 +107,48 @@ The follow-up acceptance matrix in PARITY.md records implemented behavior, remai
 The paired views, runtime results and acceptance matrix are in [PARITY.md](PARITY.md). The tested portable executable and full-size gallery are under target/parity-followup-review. Phase 2–4 acceptance remains open.
 
 The follow-up uses an unsigned portable Windows x64 executable with SHA-256 6a494349fbe93c8b2744fbd9c145d050ee239d9e063f1223cb43685dce5cb9e7. Formatting, final release check and build, the separate Windows playback test and the Island smoke passed. The full release suite passed 153 tests before the last page presentation edits. See PARITY.md for the 1200 × 680 performance samples and two-size comparisons.
+
+## Third pass • controls
+
+Started from clean 6c1ebcd, descendant of ee56c5c. Working in the native worktree under music-nan. First change covers theme controls. Next verify layout, media and settings with the six synthetic tracks.
+
+## Third pass • layout
+
+Restored the Local Library card at 680px with a playlist, capped empty panels and added Home shelf links and the library sort menu. Next verify sort regression and discovery.
+
+## Third pass • discovery and lyrics
+
+Reuse the ambiguous result for one picker invocation. Rerank cached lyrics and suppress pointless automatic artwork requests for missing artists. Next implement library diagnostics and settings refinements, then run tests.
+
+## Third pass • settings and playback
+
+Added on-demand library counts, bounded missing artwork recovery, slider keyboard bounds, lyric settings, fullscreen queue and empty queue feedback. Next check animation scope and run Windows verification.
+
+## Third pass • motion
+
+Avoided reloading full artwork for unrelated preference changes. Backdrop now retains the outgoing layer across transient empty pictures. Verify rendered lyric contrast, keyboard controls and the three Island sizes.
+
+## Third pass • regression baseline
+
+On Windows 11 at 96 DPI the 6c1ebcd binary reproduced the missing Duration selection after full navigation at 1200×680 and 1366×768. A separate Rust test reproduced missing history ordering. The library suite passed 105 checks. The next step is the new portable run and full test suite.
+
+## Third pass • corrective review
+
+At 1366 the queue click missed the shorter seek control. Adjusted the capture and added a drawer visibility check. Review found two groups of stretched settings buttons. Fixed those and added the v1 dock mode preference and live previews. Rebuild and recapture required.
+
+## Third pass • verification
+
+Run the native Windows regression harness with Python 3.13, Pillow, pywin32 and FFmpeg in a new directory. It creates synthetic audio, a fresh profile, a playlist and timed lyrics. The first build demonstrated the Duration menu and restored the saved sort and position. The initial recovery test was blocked by a synthetic TrackDto missing its filename and state fields. Valid fixture fields were supplied. The final run details follow.
+
+## Third pass • dock icon regression
+
+The mode control was clickable but its Unicode chevron had no visible pixels in the desktop captures. Switched to v1 SVG paths. Added a pixel assertion at both widths. The final comparison must use the rebuilt executable.
+
+## Current handoff • Windows review
+
+The implementation is 112aaf4 on dev/native-v2, preserving 6c1ebcd and ee56c5c. Draft PR #49 remains under review against experiment/native-v2. Stable sources under src and src-tauri still match c13cfc4. No installer refresh or release approval.
+
+- Run from native with `& .\target\parity-desktop\GMusicNative.exe --profile "$env:TEMP\GMusicReview-$([guid]::NewGuid())"` to open a separate empty library. The executable SHA-256 is `896780eb23af3b9e2c484a46bf7b5f064b2ac84c14c9c5bf8301e07c9007677b`.
+- The local ZIP is `target/GMusic-Native-Desktop-x64.zip`. Open `target/parity-desktop/Compare.html` for the four-column comparison and the two paired Home captures. This package is generated locally. Rebuild from the checkout using the commands in [PARITY.md](PARITY.md#third-pass--verification). Never reuse personal profiles for QA.
+- Verified 105 library, 32 application, 13 codec, five migration tests and the separate Windows playback test across targeted runs. The final SVG and layout build passed fresh Windows checks at 1200×680 and 1366×768 and the Island smoke. The report records the initial failing tests, exact commands, measurements and current scope.
+- Phase 2–4 acceptance is still open under music-9az, music-4j4 and music-6ux. Next reproduce the playlist shelf, Recent dates and command search against the tagged implementation, then close the remaining settings and lyric animation differences in PARITY.md. Check keyboard travel, screen reader output, mixed DPI and monitors, Windows 10, long playback and cloud with authorized QA resources before any acceptance decision.

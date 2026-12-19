@@ -1,5 +1,7 @@
 # Windows parity comparison
 
+See [the most recent Windows comparison](#third-pass--verification) for current evidence. Older screenshots, metrics and hashes apply only to their named builds.
+
 The review branch is dev/native-v2. The previous preview at 958e2cc failed manual acceptance. Compilation, CI and installer smoke results do not close the three reopened gates.
 
 ## Reference and method
@@ -153,3 +155,96 @@ Windows 11 build 26200, Intel Core i5-6300U, 96 DPI, 1200 × 680 before minimiza
 These are short observations and include Windows working-set trimming after a minimize and restore. The native playing sample came after a restart and window smoke interactions. Different cache histories, background work and sampled process scheduling can change these numbers. A matched long duration soak, GPU use and frame pacing remain unverified.
 
 Portable executable SHA-256 is 6a494349fbe93c8b2744fbd9c145d050ee239d9e063f1223cb43685dce5cb9e7.
+
+## Third pass • controls
+
+Reference base.css uses #6b6b70 secondary text and #f5f5f7 raised surfaces in light mode. Applied those colors, shared type and size tokens, grouped theme selectors, nav press and primary hover feedback. Retain the independent focus indicator and disabled action guard. Runtime verification pending.
+
+## Third pass • layout
+
+The old sort caption implied a dropdown but cycled through four keys. Exposed all six TrackListSection choices. Playlist scrolling now reserves the footer. Empty panels use a 272px ceiling. Check compact layouts and reflow on the running build.
+
+## Third pass • discovery and lyrics
+
+The shared Rust engine ranks fresh provider results. v1 lyricsService also rechecks cached results. Native now reapplies matching::rank and requires prior acceptance for the identical recording. Manual selection still checks metadata and document freshness. Partial tags retain import.rs evidence rules. No artist means the cover identity check cannot pass, so prompt for metadata. Offset steps now match v1 at 500 ms. Untimed rows no longer advertise a seek.
+
+## Third pass • settings and playback
+
+Counts come from native SQLite on the worker. Database size excludes separate files. Missing-cover recovery queues at most 24 identified tracks per request and reports submissions only. Existing overrides and stored covers are excluded. Settings and dock use the same gain callback. Further work remains on v1 command customization and maintenance.
+
+## Third pass • motion
+
+Added finite lyric color and player cover transitions, reduced-motion support in the Island meter, and a stronger desktop ambient layer. All use existing snapshot changes, without an additional timer. The v1 warp shader is still outside the software notifier API.
+
+## Third pass • regression baseline
+
+The v1 test executable is a disposable copy of the MSI extraction with com.gmusic.desktop changed to the test profile identifier com.gmusic.test9op. A prior helper binary used another identifier and was rejected before launch. The release MSI SHA-256 matches the reference above. The first reference run captured all pages but rediscovery by visible width failed after minimization. The rerun retained the original handle, restored the window and closed cleanly. Both reference and native test profiles contain only the six generated tracks. Native automation now lives in tests/parity_windows.py. It reproduced the baseline failure when asserting the saved Duration sort.
+
+## Third pass • corrective review
+
+The first portable run confirmed Duration selection and the four embedded artwork references. Settings needed intrinsic width cloud and backup actions. The v1 MiniPlayer mode reference resolves Auto to Standard at desktop width and uses a compact layout below 900px. The native dock now has compact controls and progress, expanded lyric and queue links, persistent selection, and a minimum height of 640px for the expanded preview.
+
+## Third pass • verification
+
+The Windows test entry point is `python -B tests/parity_windows.py target/parity-desktop/GMusicNative.exe target/parity/new-run` from native. Always supply a new output directory. It creates a fresh profile, uses PrintWindow for each capture and reads only the generated database in read-only mode. The 96 DPI script sends client coordinates to windows owned by the test process. No audio files, library records or app settings from the installed app are used. In the v1 test profile, two online thumbnails from the earlier discovery run are unrelated to the synthetic tracks. These are visible in captures and excluded from successful match counts.
+
+### Audit and evidence boundaries
+
+- Compared `src/styles/base.css`, Sidebar, TrackListSection and MiniPlayer with `ui/main.slint`. The extra preference for Expanded uses the existing queue and active lyric row. Below 900px the dock is compact. Below 640px height the extra preview is hidden to keep settings reachable.
+- Compared `src/services/lyrics/lyricsService.ts`, `src-tauri/src/lyrics` and `src-tauri/src/artwork` with native import, discovery and media. Valid tags win. A partial artist tag plus a track number recovers Dusk. A dash alone in Blue - Green supplies no reliable artist. Both recordings lack embedded art. The reference resolves unrelated images, so copying those hits would fail the identity policy. Native leaves unverified covers blank.
+- The native lyrics adapter retains the desktop provider engines and guards for title, artist, recording version, duration and ambiguity. A cached candidate has to survive a new ranking and its prior acceptance. An ambiguous response can be offered immediately for selection. Stale edits and documents are checked before writing. The synthetic offline tests cover strong matches, manual protection and changed identity. Provider availability and v1's automatic upgrade of an existing plain document to a stronger timed result remain outside this evidence.
+- The v1 IntroSplash and web warp have separate timelines. The native window does not port those browser animations. The renderer probe applies to the Slint 1.19.1 software backend only. There is no evidence that all Slint renderers lack those capabilities.
+
+## Third pass • dock icon regression
+
+The initial 1200px capture had a uniform RGB 17,17,19 in the expand control. Replaced the text glyphs with ChevronUpIcon and ChevronDownIcon paths from src/components/Icons.tsx. Restored compact padding and reduced shelf spacing when the dock preview is expanded.
+
+### Current classification
+
+| Area | Status | Evidence and outstanding differences |
+| --- | --- | --- |
+| Controls and layout | Partial | Shared theme segments, button states, SVG chevrons, Local Library card with a playlist, compact cloud and backup actions and bounded empty panels are visible. Weight, line metrics, inactive opacity, heart fill, home playlist cards and drawer geometry still differ. |
+| Library | Implemented for the six sort choices | Duration sorts 1:00 through 1:05 and survives restart. Recently played uses live history. V1 locale-aware numerical text ordering, global command search, advanced playlist editing, album menus and Recent dates are partial. |
+| Metadata and artwork | Partial | Same six metadata tuples as the v1 database. Four embedded covers. One eligible missing-cover search queued from Settings. No verified extra cover on these fixtures. Recovery stops when the queue fills or after 24 submissions. It has no persistent batch cursor. |
+| Lyrics | Partial | The imported LRC has a real word at 0:05. Line style, spacing 1.9, automatic scrolling and a line click seeking to 14,000 ms were exercised. The preview uses line coloring and bounded scrolling. The v1 animated word reveal and menu layout remain different. |
+| Dock and playback | Implemented for the tested actions | Confirmed auto, expanded, compact and standard, preview content, fullscreen queue, volume 0.4921875, repeat all, shuffle, pause and restore. Queue drag and drop and v1 volume flyout remain partial. |
+| Settings | Partial | Playback, appearance, lyrics, library statistics and recovery controls are present. Startup animation, configurable commands, full advanced maintenance, system motion behavior and visual quality modes remain open. Some count labels use plural wording for one item. |
+| Soft Ambient | Partial | Finite cached image transitions and tint. Fullscreen WebGL through the software rendering notifier is unsupported in the tested configuration. |
+| Island | Implemented for the 96 DPI smoke | Compact 145×34, strip 60×6 and expanded 340×126, intentional dwell, contraction and reopen. Motion timing, notification parity and secondary displays remain unverified. |
+| Broken in prior builds | Reproduced and corrected | 6c1ebcd selected Title instead of offering Duration. The first dock glyph rendered blank. The final script checks the drawer and visible icon regions at both widths. |
+| Unverified | Manual acceptance remains open | Windows 10 22H2, physical 125% DPI, mixed monitors, keyboard-only and assistive technology traversal, audible quality and device loss, large libraries, prolonged memory and frame pacing, real cloud synchronization and remote playback. No accounts or user media were used. |
+
+### Verification commands
+
+From `native`, with the existing pinned dependencies and offline Cargo cache, no clean and no dependency changes.
+
+- `cargo fmt -- --check`, `cargo check --release --offline --locked -j 2` and `cargo build --release --offline --locked -j 2` passed.
+- `cargo test --release --offline --locked -j 2 --bin gmusic-probe library_sort_matches` first reproduced the history bug. `cargo test --release --offline --locked -j 2 --lib` passed 105 tests with one Windows device test ignored. The combined `cargo test --release --offline --locked -j 2` initially failed on the new recovery fixture's missing filename. Fixed the fixture and reran `cargo test --release --offline --locked -j 2 --bin gmusic-probe` with all 32 passing. The subsequent SVG and layout-only edits were verified by the final build and runtime checks.
+- Ran the compiled integration binaries `target/release/build/gmusic-probe/feb7d6aaa7088291/out/codecs-feb7d6aaa7088291.exe` and `target/release/build/gmusic-probe/f970aeac68366e5b/out/migration-f970aeac68366e5b.exe` directly. All 13 codec and five migration tests passed.
+- `cargo test --release --offline --locked -j 2 --lib windows_playback -- --ignored --nocapture` passed with PROBE_MP3 set to a generated 90-second silent file. `cargo run --release --offline --locked -j 2 --example software_probe` returned `Rendering notifier on Winit software: Err(Unsupported)`.
+- `python -B tests/parity_windows.py target/parity-desktop/GMusicNative.exe target/parity/proof5` and `python -B tests/window_smoke.py target/parity-desktop/GMusicNative.exe --island` passed. The captures for 13 views were inspected at both window sizes. The light theme, import, editor-related controls, menu and additional settings captures are in the local gallery.
+- The local Windows harness in `target/parity` used `python -B checkref3.py`, `python -B paired.py proof5` and `python -B extra4.py proof5` for the isolated reference, paired capture and additional interactions. The reference executable, CDP setup, temporary profiles and local-only helper scripts are excluded from Git. The portable gallery compares v1, ee56c5c, 6c1ebcd and this build. Older native columns come from archived fixture runs. Different greetings reflect local capture times.
+
+### Windows measurements and captures
+
+Windows 11 build 26200, i5-6300U, 96 DPI, 1366×768, six silent MP3 files, Home in Classic appearance. After compilation ended, `python -B sample5.py proof5` ran each executable separately. Each row uses 15 one-second intervals measured by a monotonic clock. CPU is user and kernel time divided by elapsed time and logical CPU count. Memory is the sum of working sets, including shared pages. V1 includes WebView2 processes. Native had no child processes at the check.
+
+| Process and state | CPU mean / peak | Working set mean / peak MiB |
+| --- | ---: | ---: |
+| v1 paused | 0.154% / 1.150% | 485.80 / 511.33 |
+| Native paused | 0.360% / 1.552% | 43.83 / 43.83 |
+| v1 playing | 5.367% / 23.129% | 492.42 / 512.48 |
+| Native playing | 0.845% / 1.922% | 43.81 / 43.83 |
+| v1 minimized playing | 3.700% / 6.201% | 468.49 / 471.10 |
+| Native minimized playing | 0.489% / 1.543% | 39.93 / 39.93 |
+
+Playback continued through minimization. V1 reported 40.297 s and native saved 40.227 s after restore. Paused CPU was higher in this native sample. These are short observations with different process and cache histories. They cannot establish an idle regression trend, leak freedom, battery impact, GPU load, frame pacing or large-library performance.
+
+The review sheets compare v1.2.0, 6c1ebcd and the current native build. The full local gallery adds the original ee56c5c column. The Home comparison was recaptured with both apps running after the reference startup overlay cleared using `python -B pair-final.py proof5`. Full-size paired captures include the later native shuffle and repeat settings.
+
+| Client | Home and library | Playlist, settings, queue and player |
+| --- | --- | --- |
+| 1200 × 680 | [Views 1–7](review/parity-1200-1.webp) | [Views 8–13](review/parity-1200-2.webp) |
+| 1366 × 768 | [Views 1–7](review/parity-1366-1.webp) | [Views 8–13](review/parity-1366-2.webp) |
+
+Implementation commit 112aaf4, unsigned portable x64 SHA-256 `896780eb23af3b9e2c484a46bf7b5f064b2ac84c14c9c5bf8301e07c9007677b`. No release or installer refresh. The generated package, gallery, checksums and ZIP are local artifacts.
