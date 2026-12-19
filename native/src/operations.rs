@@ -6,7 +6,7 @@ use gmusic_probe::{
     cloud::Cloud,
     import,
     library::Library,
-    lyrics::{LyricsEngine, providers::MAX_PAYLOAD_BYTES},
+    lyrics::providers::MAX_PAYLOAD_BYTES,
     media::{self, LyricsMatches},
     normalize_fs_path,
     persistence::models::TrackDto,
@@ -24,7 +24,6 @@ pub struct Ops {
     pub preview: Option<crate::migration::Preview>,
     cloud: Option<Cloud>,
     matches: Option<(String, LyricsMatches)>,
-    lyrics: Option<LyricsEngine>,
     artwork: Option<ArtworkEngine>,
     runtime: Option<Runtime>,
 }
@@ -155,18 +154,6 @@ impl Ops {
                 let saved = media::set_offset(&mut lib.db, id, ms)?;
                 self.matches = None;
                 Ok(format!("Lyrics offset {:+} ms", saved.offset_ms))
-            }
-            "lookup" => {
-                self.matches = None;
-                let query = media::prepare_lyrics(&lib.db, id)?;
-                if self.lyrics.is_none() {
-                    self.lyrics = Some(LyricsEngine::new()?);
-                }
-                let found = online(
-                    &mut self.runtime,
-                    query.search(self.lyrics.as_ref().unwrap(), &lib.root, first, second),
-                )?;
-                self.offer_matches(id, found)
             }
             "select" => {
                 let index = first
@@ -366,15 +353,10 @@ mod tests {
 }
 
 impl Ops {
-    pub fn offer_matches(&mut self, id: &str, found: LyricsMatches) -> Result<String, String> {
+    pub fn offer_matches(&mut self, id: &str, found: LyricsMatches) -> Result<Vec<String>, String> {
         let result = found.result();
         if result.candidates.is_empty() {
-            return Err(if result.errors.is_empty() {
-                "No matching lyrics found."
-            } else {
-                "Lyrics lookup unavailable. Try again."
-            }
-            .into());
+            return Err(found.empty_status().into());
         }
         let labels = result
             .candidates
@@ -398,14 +380,18 @@ impl Ops {
                         format!(" · {}:{:02}", seconds / 60, seconds % 60)
                     })
                     .unwrap_or_default();
+                let difference = match c.quality.duration_delta_seconds {
+                    Some(d) if d < 1.0 => " (same length)".to_string(),
+                    Some(d) => format!(" ({d:.0}s difference)"),
+                    None => String::new(),
+                };
                 format!(
-                    "{artist} — {title}{album}{duration} · {} · {}",
+                    "{artist} — {title}{album}\n{}{duration}{difference} · {}",
                     label(&c.capability),
                     label(&r.provider)
                 )
             })
-            .collect::<Vec<_>>()
-            .join("\n");
+            .collect();
         self.matches = Some((id.into(), found));
         Ok(labels)
     }

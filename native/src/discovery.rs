@@ -3,25 +3,83 @@
 use crate::Reply;
 use gmusic_probe::{
     artwork::ArtworkEngine,
-    lyrics::{LyricsEngine, providers::PROVIDERS},
+    lyrics::LyricsEngine,
     media::{CoverLookup, LyricsLookup},
 };
 use std::{path::PathBuf, sync::mpsc::Sender, time::Duration};
 use tokio::sync::{mpsc, watch};
 
 pub type CoverJobs = mpsc::Sender<(String, CoverLookup)>;
-type LyricJob = Option<(String, LyricsLookup)>;
+#[derive(Clone)]
+struct LyricJob {
+    id: String,
+    lookup: Result<LyricsLookup, String>,
+    search: Option<(String, String)>,
+}
+
+#[derive(Clone)]
+pub struct LyricJobs(watch::Sender<(u64, Option<LyricJob>)>);
+
+impl LyricJobs {
+    pub fn reset(&self) -> u64 {
+        self.0.send_modify(|(generation, job)| {
+            *generation += 1;
+            *job = None;
+        });
+        self.generation()
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.0.borrow().0
+    }
+
+    pub fn submit(
+        &self,
+        generation: u64,
+        id: String,
+        lookup: Result<LyricsLookup, String>,
+        search: Option<(String, String)>,
+    ) {
+        self.0.send_if_modified(move |slot| {
+            if slot.0 != generation {
+                return false;
+            }
+            slot.1 = Some(LyricJob { id, lookup, search });
+            true
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn superseded_database_preparation_cannot_replace_the_new_request() {
+        let (sender, current) = watch::channel((0, None));
+        let jobs = LyricJobs(sender);
+        let automatic = jobs.reset();
+        let edited = jobs.reset();
+        let fields = Some(("Edited title".into(), "Artist".into()));
+        jobs.submit(edited, "a".into(), Err("test".into()), fields.clone());
+        jobs.submit(automatic, "a".into(), Err("late".into()), None);
+        assert_eq!(current.borrow().1.as_ref().unwrap().search, fields);
+        jobs.reset();
+        jobs.submit(edited, "a".into(), Err("late".into()), None);
+        assert!(current.borrow().1.is_none());
+    }
+}
 
 pub struct Discovery {
     pub covers: CoverJobs,
-    pub lyrics: watch::Sender<LyricJob>,
+    pub lyrics: LyricJobs,
     pub art_enabled: watch::Sender<bool>,
 }
 
 impl Discovery {
     pub fn start(root: PathBuf, replies: Sender<Reply>) -> Result<Self, String> {
         let (covers, jobs) = mpsc::channel(24);
-        let (lyrics, current) = watch::channel(None);
+        let (lyrics, current) = watch::channel((0, None));
         let (art_enabled, enabled) = watch::channel(false);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -40,7 +98,7 @@ impl Discovery {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             covers,
-            lyrics,
+            lyrics: LyricJobs(lyrics),
             art_enabled,
         })
     }
@@ -78,26 +136,37 @@ async fn covers_loop(
 async fn lyrics_loop(
     root: &std::path::Path,
     replies: &Sender<Reply>,
-    mut current: watch::Receiver<LyricJob>,
+    mut current: watch::Receiver<(u64, Option<LyricJob>)>,
 ) {
     let mut engine = None;
     while current.changed().await.is_ok() {
-        let Some((id, query)) = current.borrow_and_update().clone() else {
+        let (generation, job) = current.borrow_and_update().clone();
+        let Some(LyricJob {
+            id,
+            lookup: prepared,
+            search,
+        }) = job
+        else {
             continue;
         };
         let lookup = async {
-            // Debounce fast skips without holding the library connection.
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            let query = prepared?;
             let client = engine
                 .get_or_insert_with(LyricsEngine::new)
                 .as_ref()
                 .map_err(Clone::clone)?;
-            let providers = PROVIDERS.iter().map(|s| s.to_string()).collect();
-            query.discover(client, root, providers, false, false).await
+            if search.is_none() {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            query
+                .find(client, root, search, &|message| {
+                    let _ = replies.send(Reply::LyricsProgress(generation, message));
+                })
+                .await
         };
         tokio::select! {
             result = lookup => {
-                if replies.send(Reply::Lyrics(id, result.map(Box::new))).is_err() { break; }
+                if replies.send(Reply::Lyrics(generation, id, result.map(Box::new))).is_err() { break; }
             }
             changed = current.changed() => {
                 if changed.is_err() { break; }

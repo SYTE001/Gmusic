@@ -2,7 +2,7 @@
 slint::slint! {
  #[edition = "1.19"]
  export { Island } from "../ui/island.slint";
- export { Main, Song, Verse, Theme } from "../ui/main.slint";
+ export { Main, Song, PlaylistTile, Verse, Theme } from "../ui/main.slint";
 }
 mod dialog;
 mod discovery;
@@ -13,6 +13,7 @@ mod mode;
 mod transport;
 mod visual;
 mod windows_media;
+mod windows_motion;
 
 mod actions;
 mod migration;
@@ -65,7 +66,7 @@ fn image(p: Picture) -> Image {
 enum Reply {
     Startup {
         show: bool,
-        reduced: bool,
+        reduced: &'static str,
     },
     Statistics(String),
     ImportAborted,
@@ -73,7 +74,9 @@ enum Reply {
         String,
         Result<Box<gmusic_probe::media::CoverUpdate>, String>,
     ),
+    LyricsProgress(u64, String),
     Lyrics(
+        u64,
         String,
         Result<Box<gmusic_probe::media::LyricsMatches>, String>,
     ),
@@ -86,11 +89,38 @@ enum Reply {
     Done(String, Result<String, String>),
     Pick(String, String, Result<Vec<PathBuf>, String>),
 }
+impl Reply {
+    fn attachment(generation: u64, id: String, result: Result<bool, String>) -> Self {
+        let reason = match result {
+            Ok(true) => return Self::Updated(id, true),
+            Ok(false) => "Track or lyrics changed.".to_owned(),
+            Err(error) => format!("Could not save lyrics. {error}"),
+        };
+        Self::Lyrics(generation, id, Err(format!("{reason} Retry search.")))
+    }
+}
+
+#[test]
+fn automatic_search_reports_storage_failure_to_the_original_request() {
+    for result in [Ok(false), Err("Storage full".into())] {
+        let reply = Reply::attachment(7, "a".into(), result);
+        assert!(
+            matches!(reply, Reply::Lyrics(7, id, Err(message)) if id == "a" && message.contains("Retry"))
+        );
+    }
+    assert!(
+        matches!(Reply::attachment(7, "a".into(), Ok(true)), Reply::Updated(id, true) if id == "a")
+    );
+}
+
 struct App {
     catalog: Rc<Catalog>,
     intro: Option<intro::Intro>,
     palette: Vec<palette::Entry>,
     rows: Rc<Rows>,
+    library_tab: String,
+    songs_query: SharedString,
+    library_offsets: HashMap<String, f32>,
     playlists: Vec<PlaylistDto>,
     lyrics: Option<TrackLyricsDto>,
     transport: Transport,
@@ -103,7 +133,9 @@ struct App {
     cover_attempts: RefCell<HashMap<String, std::time::Instant>>,
     auto_art: bool,
     pending_matches: Option<Box<gmusic_probe::media::LyricsMatches>>,
+    manual_search: Option<(String, String, String)>,
     recent: Rc<Rows>,
+    playlist_covers: Rc<Rows>,
     upcoming: Rc<Rows>,
     ops: Arc<Mutex<Ops>>,
     art: Arc<Mutex<ArtCache>>,
@@ -136,7 +168,7 @@ impl App {
             let appearance = repo::get_pref_json(&lib.db, "nativeAppearance")?.unwrap_or_default();
             send.send(Reply::Startup {
                 show: appearance["startupAnimation"] != false,
-                reduced: appearance["reduced"] == true,
+                reduced: migration::motion_mode(&appearance["reduced"]),
             })
             .map_err(|e| e.to_string())?;
             if !files.is_empty() {
@@ -152,9 +184,14 @@ impl App {
             discovery: discovery::Discovery::start(root, tx.clone())?,
             auto_art: false,
             pending_matches: None,
+            manual_search: None,
             cover_attempts: Default::default(),
             recent: rows.clone(),
+            playlist_covers: rows.clone(),
             upcoming: rows.clone(),
+            library_tab: "Songs".into(),
+            songs_query: Default::default(),
+            library_offsets: HashMap::new(),
             catalog,
             rows,
             tx,
@@ -177,7 +214,7 @@ impl App {
             "startupAnimation":u.get_startup_animation(), "autoArt":u.get_auto_art(), "autoLyrics":u.get_auto_lyrics(),
             "collapsed":u.get_collapsed(), "sort":u.get_sort().as_str(),
             "light":u.get_light(), "ambient":u.get_ambient(),
-            "reduced":u.get_reduced(), "centered":u.get_centered(), "size":u.get_lyric_size(), "lineByLine":u.get_line_by_line(), "lyricSpacing":u.get_lyric_spacing()
+            "reduced":u.get_motion_mode().as_str(), "centered":u.get_centered(), "size":u.get_lyric_size(), "lineByLine":u.get_line_by_line(), "lyricSpacing":u.get_lyric_spacing()
         });
         self.db
             .submit(move |l| repo::put_pref_json(&mut l.db, "nativeAppearance", &p))
@@ -192,15 +229,37 @@ impl App {
         }
         u.set_queue_open(false);
         u.set_selecting(false);
-        u.set_query("".into());
+        let previous = u.get_page();
+        if matches!(previous.as_str(), "Songs" | "Albums" | "Artists" | "Broken") {
+            self.library_offsets
+                .insert(previous.to_string(), u.get_list_offset());
+        }
+        if previous == "Songs" {
+            self.songs_query = u.get_query();
+        }
+        let page = if page == "Library" {
+            self.library_tab.clone()
+        } else {
+            page.to_owned()
+        };
+        if matches!(page.as_str(), "Songs" | "Albums" | "Artists" | "Broken") {
+            self.library_tab.clone_from(&page);
+        }
+        u.set_query(if page == "Songs" {
+            self.songs_query.clone()
+        } else {
+            Default::default()
+        });
         if page == "Settings" {
             u.set_storage("Reading library…".into());
             if let Err(e) = self.statistics() {
                 u.set_storage(e.into());
             }
         }
+        let offset = self.library_offsets.get(&page).copied().unwrap_or_default();
         u.set_page(page.into());
-        self.view(u)
+        self.view(u);
+        u.set_list_offset(offset);
     }
     fn statistics(&self) -> Result<(), String> {
         let tx = self.tx.clone();
@@ -212,6 +271,8 @@ impl App {
     }
     fn view(&mut self, u: &Main) {
         u.set_selection_count(0);
+        u.set_playlist_drag(-1);
+        u.set_playlist_drop(-1);
         self.epoch
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut page = u.get_page();
@@ -243,14 +304,18 @@ impl App {
         }
         u.set_rows(self.rows.clone().into())
     }
-    fn thumb(&self, source: i32, i: usize) {
-        let rows = match source {
+    fn thumbnail_rows(&self, source: i32) -> &Rows {
+        match source {
             1 => &self.recent,
             2 => &self.upcoming,
+            3 => &self.playlist_covers,
             _ => &self.rows,
-        };
+        }
+    }
+    fn thumb(&self, source: i32, i: usize) {
+        let rows = self.thumbnail_rows(source);
         let Some(t) = rows.at(i) else { return };
-        let size = if source == 1 || matches!(rows.page.as_str(), "Albums" | "Home") {
+        let size = if matches!(source, 1 | 3) || matches!(rows.page.as_str(), "Albums" | "Home") {
             360
         } else {
             84
@@ -310,18 +375,20 @@ impl App {
         Some(self.discovery.covers.clone())
     }
     fn details(&mut self, u: &Main, id: String) -> Result<(), String> {
+        let changed = id != u.get_track().as_str();
+        if changed {
+            self.cancel_lookup(u);
+        }
         let t = self.catalog.track(&id);
         u.set_title_text(t.map_or("Nothing playing", |t| t.title.as_str()).into());
         u.set_artist(t.map_or("", |t| t.artist.as_str()).into());
         u.set_album(t.map_or("", |t| t.album.as_str()).into());
         u.set_liked(t.is_some_and(|t| t.is_liked));
-        let changed = id != u.get_track().as_str();
         if changed {
             if matches!(u.get_modal().as_str(), "Search lyrics" | "Lyrics matches") {
                 u.invoke_dismiss();
             }
             self.pending_matches = None;
-            self.discovery.lyrics.send_replace(None);
             u.set_discovery_status(Default::default());
             u.set_cover_status(Default::default());
             u.set_track(id.as_str().into());
@@ -344,34 +411,84 @@ impl App {
         let online = self.cover_request(t);
         let words = (u.get_auto_lyrics()
             && (changed || u.get_discovery_status().is_empty())
+            && self.manual_search.is_none()
             && self.lyrics.is_none())
-        .then(|| self.discovery.lyrics.clone());
-        if words.is_some() {
+        .then(|| (self.discovery.lyrics.clone(), self.discovery.lyrics.reset()));
+        let discovering = words.is_some();
+        if discovering {
             u.set_discovery_status("Finding lyrics…".into());
         }
         let (tx, art) = (self.tx.clone(), self.art.clone());
-        self.db.submit(move |l| {
-            let lyrics = repo::get_lyrics(&l.db, &id)?;
-            let pic = art.lock().unwrap().load(l, &id, 600);
-            if lyrics.is_none()
-                && let Some(sender) = words
-            {
-                let query = gmusic_probe::media::prepare_lyrics(&l.db, &id)?;
-                sender.send_replace(Some((id.clone(), query)));
-            }
-            if matches!(pic, Ok(None))
-                && let Some(sender) = online
-            {
-                let query = gmusic_probe::media::prepare_cover(&l.db, &l.art, &id)?;
-                if sender.try_send((id.clone(), query)).is_err() {
-                    let _ = tx.send(Reply::Updated(id.clone(), false));
+        self.db
+            .submit(move |l| {
+                let lyrics = match repo::get_lyrics(&l.db, &id) {
+                    Ok(lyrics) => lyrics,
+                    Err(error) => {
+                        if let Some((_, generation)) = words {
+                            let message = format!("Could not read lyrics. {error} Retry search.");
+                            let _ = tx.send(Reply::Lyrics(generation, id, Err(message)));
+                            return Ok(());
+                        }
+                        return Err(error);
+                    }
+                };
+                let pic = art.lock().unwrap().load(l, &id, 600);
+                if lyrics.is_none()
+                    && let Some((sender, generation)) = words
+                {
+                    let query = gmusic_probe::media::prepare_lyrics(&l.db, &id);
+                    sender.submit(generation, id.clone(), query, None);
                 }
-            }
-            let error = pic.as_ref().err().cloned();
-            let _ = tx.send(Reply::Details(id, lyrics, pic.ok().flatten()));
-            error.map_or(Ok(()), Err)
-        })
+                let missing_cover = matches!(pic, Ok(None));
+                let error = pic.as_ref().err().cloned();
+                let _ = tx.send(Reply::Details(id.clone(), lyrics, pic.ok().flatten()));
+                if missing_cover && let Some(sender) = online {
+                    let query = gmusic_probe::media::prepare_cover(&l.db, &l.art, &id)?;
+                    if sender.try_send((id.clone(), query)).is_err() {
+                        let _ = tx.send(Reply::Updated(id.clone(), false));
+                    }
+                }
+
+                error.map_or(Ok(()), Err)
+            })
+            .inspect_err(|_| {
+                if discovering {
+                    u.set_discovery_status("Library busy. Retry search.".into());
+                }
+            })
     }
+    fn cancel_lookup(&mut self, u: &Main) {
+        self.discovery.lyrics.reset();
+        if self.manual_search.take().is_some() {
+            u.set_busy(false);
+            u.set_message(Default::default());
+            u.set_discovery_status(Default::default());
+        }
+    }
+
+    fn search_lyrics(
+        &mut self,
+        u: &Main,
+        id: String,
+        title: String,
+        artist: String,
+    ) -> Result<(), String> {
+        let jobs = self.discovery.lyrics.clone();
+        let generation = jobs.reset();
+        let request = (id.clone(), title.clone(), artist.clone());
+        self.db.submit(move |l| {
+            let query = gmusic_probe::media::prepare_lyrics(&l.db, &id);
+            jobs.submit(generation, id, query, Some((title, artist)));
+            Ok(())
+        })?;
+        self.pending_matches = None;
+        self.manual_search = Some(request);
+        u.set_discovery_status("Finding lyrics...".into());
+        u.set_message("Searching lyrics providers...".into());
+        u.set_busy(true);
+        Ok(())
+    }
+
     fn job(&self, u: &Main, a: &str, id: String, f: [String; 3]) -> Result<(), String> {
         if u.get_busy() {
             return Err("Please wait for the current operation.".into());
@@ -415,6 +532,11 @@ impl App {
                                 .ok_or("Playlist missing")?
                                 .track_ids;
                             if a == "order" {
+                                let expected: Vec<String> =
+                                    serde_json::from_str(&f[1]).map_err(|e| e.to_string())?;
+                                if old != expected {
+                                    return Err("Playlist changed. Reopen it.".into());
+                                }
                                 let mut sorted = ids.clone();
                                 sorted.sort();
                                 old.sort();
@@ -474,7 +596,7 @@ impl App {
                             let _ = tx.send(Reply::ImportAborted);
                         }
                         let msg = outcome?;
-                        if !matches!(a.as_str(), "lookup" | "backup" | "export") {
+                        if !matches!(a.as_str(), "backup" | "export") {
                             art.lock().unwrap().invalidate(&id);
                             snapshot(l, &ops, &tx)?;
                             if a == "import-confirm" {
@@ -516,7 +638,7 @@ impl App {
                 }
             }
             Reply::Startup { show, reduced } => {
-                u.set_reduced(reduced);
+                u.set_motion_mode(reduced.into());
                 if show {
                     match intro::Intro::start() {
                         Ok(intro) => {
@@ -538,7 +660,7 @@ impl App {
                 u.set_dock_mode(mode.into());
                 u.set_art_tint(p["artTint"] != false);
                 u.set_ambient(p["ambient"] == true);
-                u.set_reduced(p["reduced"] == true);
+                u.set_motion_mode(migration::motion_mode(&p["reduced"]).into());
                 u.set_startup_animation(p["startupAnimation"] != false);
                 u.set_centered(p["centered"] == true);
                 u.set_line_by_line(p["lineByLine"] == true);
@@ -556,6 +678,13 @@ impl App {
             Reply::Library(c, ps, inputs) => {
                 self.transport.send(Cmd::Sources(inputs))?;
                 self.catalog = Rc::new(c);
+                if self.catalog.songs.is_empty() {
+                    self.library_offsets.clear();
+                    self.library_tab = "Songs".into();
+                    self.songs_query = Default::default();
+                    u.set_query(Default::default());
+                    u.set_list_offset(0.0);
+                }
                 if let Some(old) = self.playlists.get(u.get_playlist() as usize) {
                     u.set_playlist(
                         ps.iter()
@@ -566,6 +695,10 @@ impl App {
                 u.set_total(self.catalog.songs.len() as i32);
                 u.set_liked_count(self.catalog.songs.iter().filter(|t| t.is_liked).count() as i32);
                 u.set_playlists(list(ps.iter().map(|p| p.name.as_str().into()).collect()));
+                let (tiles, covers) = self.catalog.playlist_tiles(&ps);
+                self.playlist_covers = covers;
+                u.set_playlist_covers(self.playlist_covers.clone().into());
+                u.set_playlist_tiles(list(tiles));
                 self.playlists = ps;
                 self.queue_view(u);
                 self.view(u);
@@ -574,11 +707,7 @@ impl App {
             Reply::Thumb(n, source, i, id, p)
                 if n == self.epoch.load(std::sync::atomic::Ordering::Relaxed) =>
             {
-                let rows = match source {
-                    1 => &self.recent,
-                    2 => &self.upcoming,
-                    _ => &self.rows,
-                };
+                let rows = self.thumbnail_rows(source);
                 if rows.at(i).is_some_and(|t| t.id == id) {
                     rows.show_image(i, image(p))
                 }
@@ -601,7 +730,12 @@ impl App {
                 self.cover_attempts.borrow_mut().remove(&id);
             }
             Reply::Updated(id, true) => {
-                for (source, rows) in [(0, &self.rows), (1, &self.recent), (2, &self.upcoming)] {
+                for (source, rows) in [
+                    (0, &self.rows),
+                    (1, &self.recent),
+                    (2, &self.upcoming),
+                    (3, &self.playlist_covers),
+                ] {
                     if let Some(index) = rows.index_of(&id) {
                         self.thumb(source, index);
                     }
@@ -610,8 +744,37 @@ impl App {
                     self.details(u, id)?;
                 }
             }
-            Reply::Lyrics(id, result)
-                if u.get_auto_lyrics() && id == u.get_track().as_str() && self.lyrics.is_none() =>
+            Reply::LyricsProgress(generation, message)
+                if generation == self.discovery.lyrics.generation() =>
+            {
+                if self.manual_search.is_some() {
+                    u.set_message(message.as_str().into());
+                }
+                u.set_discovery_status(message.into());
+            }
+            Reply::Lyrics(generation, id, result)
+                if generation == self.discovery.lyrics.generation()
+                    && id == u.get_track().as_str()
+                    && self.manual_search.is_some() =>
+            {
+                self.manual_search = None;
+                u.set_busy(false);
+                u.set_message(Default::default());
+                u.set_discovery_status(Default::default());
+                let found = result?;
+                let labels = self
+                    .ops
+                    .try_lock()
+                    .map_err(|_| "Library busy. Retry search.")?
+                    .offer_matches(&id, *found)?;
+                u.set_choices(list(labels.into_iter().map(SharedString::from).collect()));
+                u.set_modal("Lyrics matches".into());
+            }
+            Reply::Lyrics(generation, id, result)
+                if generation == self.discovery.lyrics.generation()
+                    && u.get_auto_lyrics()
+                    && id == u.get_track().as_str()
+                    && self.lyrics.is_none() =>
             {
                 match result {
                     Ok(found)
@@ -622,22 +785,26 @@ impl App {
                             .is_some_and(|c| c.auto_acceptable) =>
                     {
                         let tx = self.tx.clone();
-                        self.db.submit(move |l| {
-                            let result = found.attach_missing(&mut l.db);
-                            let _ = tx.send(Reply::Updated(id, true));
-                            result.map(|_| ())
-                        })?;
+                        let jobs = self.discovery.lyrics.clone();
+                        self.db
+                            .submit(move |l| {
+                                if jobs.generation() != generation {
+                                    return Ok(());
+                                }
+                                let result = found.attach_missing(&mut l.db);
+                                let _ = tx.send(Reply::attachment(generation, id, result));
+                                Ok(())
+                            })
+                            .inspect_err(|_| {
+                                u.set_discovery_status("Library busy. Retry search.".into())
+                            })?;
                     }
                     Ok(found) if !found.result().candidates.is_empty() => {
                         self.pending_matches = Some(found);
                         u.set_discovery_status("Choose a lyrics match".into())
                     }
-                    Ok(found) if found.result().errors.is_empty() => {
-                        u.set_discovery_status("No reliable match found".into())
-                    }
-                    _ => u.set_discovery_status(
-                        "Lyrics unavailable. Retry with Search online.".into(),
-                    ),
+                    Ok(found) => u.set_discovery_status(found.empty_status().into()),
+                    Err(message) => u.set_discovery_status(message.into()),
                 }
             }
             Reply::Details(id, lyrics, pic) if id == u.get_track().as_str() => {
@@ -712,12 +879,6 @@ impl App {
                 if a == "logout" {
                     u.set_signed_in(false)
                 }
-                if a == "lookup"
-                    && (u.get_target() != u.get_track() || u.get_modal() != "Search lyrics")
-                {
-                    u.set_message(Default::default());
-                    return Ok(());
-                }
                 let msg = result?;
                 if a == "edit" || a == "relink" || a == "import-confirm" {
                     self.pending_matches = None;
@@ -733,10 +894,6 @@ impl App {
                     u.set_message("".into());
                     u.set_field(msg.into());
                     u.set_modal("Import library".into());
-                } else if a == "lookup" {
-                    u.set_message("".into());
-                    u.set_choices(list(msg.lines().map(SharedString::from).collect()));
-                    u.set_modal("Lyrics matches".into());
                 } else {
                     if a == "login" || a == "logout" {
                         u.set_signed_in(a == "login")
@@ -870,6 +1027,18 @@ impl App {
                 u.set_message(e.into())
             }
         }
+        if self
+            .manual_search
+            .as_ref()
+            .is_some_and(|(id, title, artist)| {
+                u.get_modal() != "Search lyrics"
+                    || u.get_target().as_str() != id
+                    || u.get_field().trim() != title
+                    || u.get_second().trim() != artist
+            })
+        {
+            self.cancel_lookup(u);
+        }
         while let Ok(r) = self.rx.try_recv() {
             if let Err(e) = self.reply(u, r) {
                 u.set_message(e.into())
@@ -938,11 +1107,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .backend_name("winit".into())
         .with_winit_window_attributes_hook(island::attributes);
     if gpu {
-        selector.select()?
+        // Slint defaults to GLES 2 on Windows. The warp mesh uses gl_VertexID.
+        selector.require_opengl_with_version(3, 3).select()?
     } else {
         selector.renderer_name("software".into()).select()?
     }
     let u = Main::new()?;
+    windows_motion::refresh(&u);
     if gpu {
         warp::install(&u);
     }
@@ -1022,6 +1193,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(u) = w.upgrade() {
                 if !placed {
                     placed = true;
+                    windows_motion::listen(&u);
                     match windows_media::Media::connect(&u) {
                         Ok(m) => media = Some(m),
                         Err(_) => u.set_message(
@@ -1032,12 +1204,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         u.set_message("Window placement unavailable".into());
                     }
                 }
+                windows_motion::refresh_if_changed(&u);
                 c.borrow_mut().pump(&u);
-                if u.get_warp_active()
-                    && u.get_playing()
-                    && !u.window().is_minimized()
-                    && u.window().is_visible()
-                {
+                if u.get_warp_active() && !u.window().is_minimized() && u.window().is_visible() {
                     u.window().request_redraw();
                 }
                 if let Some(m) = &media {

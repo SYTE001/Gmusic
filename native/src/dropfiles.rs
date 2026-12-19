@@ -47,10 +47,10 @@ pub fn listen(
                     };
                     if step != 0 {
                         use slint::Model;
-                        m.set_palette_index(
-                            (m.get_palette_index() + step)
-                                .clamp(0, (m.get_choices().row_count() as i32 - 1).max(0)),
-                        );
+                        let count = m.get_choices().row_count() as i32;
+                        if count > 0 {
+                            m.set_palette_index((m.get_palette_index() + step).rem_euclid(count));
+                        }
                         return EventResult::PreventDefault;
                     }
                 }

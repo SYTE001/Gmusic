@@ -136,18 +136,13 @@ impl LyricsLookup {
         offline: bool,
         force: bool,
     ) -> Result<LyricsMatches, String> {
-        let query = self.query.clone();
-        self.discover_query(
-            engine,
-            cache,
-            DiscoveryRequest {
-                track: query,
-                providers,
-                offline,
-                force,
-            },
-        )
-        .await
+        let request = DiscoveryRequest {
+            track: self.query.clone(),
+            providers,
+            offline,
+            force,
+        };
+        self.run_lookup(engine, cache, request, true, &|_| {}).await
     }
 
     pub async fn search(
@@ -157,46 +152,84 @@ impl LyricsLookup {
         title: String,
         artist: String,
     ) -> Result<LyricsMatches, String> {
-        let track = TrackQuery {
-            title,
-            artist,
-            ..self.query.clone()
-        };
+        self.find(engine, cache, Some((title, artist)), &|_| {})
+            .await
+    }
+
+    pub async fn find(
+        self,
+        engine: &LyricsEngine,
+        cache: &Path,
+        edited: Option<(String, String)>,
+        progress: &(dyn Fn(String) + Sync),
+    ) -> Result<LyricsMatches, String> {
+        let automatic = edited.is_none();
+        let mut track = self.query.clone();
+        if let Some((title, artist)) = edited {
+            track.title = title;
+            track.artist = artist;
+        }
         let providers = lyrics::providers::PROVIDERS
             .iter()
             .map(|p| p.to_string())
             .collect();
-        self.discover_query(
-            engine,
-            cache,
-            DiscoveryRequest {
-                track,
-                providers,
-                offline: false,
-                force: true,
-            },
-        )
-        .await
+        let request = DiscoveryRequest {
+            track,
+            providers,
+            offline: false,
+            force: !automatic,
+        };
+        self.run_lookup(engine, cache, request, automatic, progress)
+            .await
     }
 
-    async fn discover_query(
+    async fn run_lookup(
         self,
         engine: &LyricsEngine,
         cache: &Path,
-        request: DiscoveryRequest,
+        mut request: DiscoveryRequest,
+        automatic: bool,
+        progress: &(dyn Fn(String) + Sync),
     ) -> Result<LyricsMatches, String> {
-        let query = request.track.clone();
+        let mut query = request.track.clone();
         // An edited forced query must not evict the verified automatic match for this ID.
         let bucket = if request.track == self.query {
             "lyrics"
         } else {
             "lyrics-search"
         };
-        let mut result = engine.discover(cache.join(bucket), request).await?;
+        let mut result = engine
+            .discover_with_progress(cache.join(bucket), request.clone(), progress)
+            .await?;
+        // A duration and title agreement in a reversed query is useful to the
+        // picker. The filename alone cannot confirm which field names the artist.
+        let reversed = automatic
+            && result.candidates.is_empty()
+            && result.errors.is_empty()
+            && !query.artist.trim().is_empty()
+            && !query.title.eq_ignore_ascii_case(&query.artist);
+        if reversed {
+            std::mem::swap(&mut query.title, &mut query.artist);
+            request.track = query.clone();
+            let alternate = engine
+                .discover_with_progress(cache.join("lyrics-reversed"), request, progress)
+                .await?;
+            if !alternate.candidates.is_empty()
+                || !alternate.errors.is_empty()
+                || !result.from_cache
+            {
+                result = alternate;
+            }
+        }
         if result.from_cache {
             // A provider cache can outlive the ranking policy. Preserve earlier
             // ambiguity decisions even when a fresh ranking is more permissive.
             revalidate_candidates(&query, &mut result);
+        }
+        if reversed {
+            for candidate in &mut result.candidates {
+                candidate.auto_acceptable = false;
+            }
         }
         Ok(LyricsMatches {
             lookup: self,
@@ -208,6 +241,23 @@ impl LyricsLookup {
 impl LyricsMatches {
     pub fn result(&self) -> &DiscoveryResult {
         &self.result
+    }
+
+    pub fn empty_status(&self) -> &'static str {
+        if self
+            .result
+            .errors
+            .iter()
+            .any(|e| e.contains("rate-limited"))
+        {
+            "Lyrics provider rate limit reached. Retry later."
+        } else if !self.result.errors.is_empty() {
+            "Lyrics lookup unavailable. Retry with Search online."
+        } else if self.result.offline && !self.result.from_cache {
+            "No cached lyrics available offline."
+        } else {
+            "No matching lyrics found."
+        }
     }
 
     /// Only the ranked, unambiguous first result may fill an empty slot.
@@ -640,6 +690,69 @@ mod tests {
         assert!(late.select(&mut conn, 0).is_err());
         assert_eq!(manual.offset_ms, 123);
         assert_eq!(db::get_lyrics(&conn, "a").unwrap(), Some(manual));
+    }
+
+    #[tokio::test]
+    async fn cached_reverse_order_match_requires_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = library(dir.path());
+        let lookup = prepare_lyrics(&conn, "a").unwrap();
+        let providers = vec!["lrclib".to_string()];
+        let mut alternate = lookup.query.clone();
+        std::mem::swap(&mut alternate.title, &mut alternate.artist);
+        let record = lyrics::Record {
+            provider: "lrclib".into(),
+            id: 42.into(),
+            track_name: Some(alternate.title.clone()),
+            artist_name: Some(alternate.artist.clone()),
+            album_name: Some(alternate.album.clone()),
+            duration: Some(180.0),
+            synced_lyrics: Some("[00:01]one\n[00:02]two".into()),
+            ..Default::default()
+        };
+        let candidates = lyrics::matching::rank(&alternate, vec![record]);
+        assert!(candidates[0].auto_acceptable);
+        cache::write(
+            &dir.path().join("lyrics-reversed"),
+            &cache::identity(&alternate, &providers),
+            &cache::fingerprint(&alternate, &providers),
+            DiscoveryResult {
+                candidates,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let engine = LyricsEngine::new().unwrap();
+        let found = lookup
+            .discover(&engine, dir.path(), providers, true, false)
+            .await
+            .unwrap();
+        assert!(found.result().from_cache);
+        assert!(!found.attach_missing(&mut conn).unwrap());
+        assert!(found.select(&mut conn, 0).is_ok());
+    }
+
+    #[test]
+    fn empty_provider_results_preserve_failure_and_retry_information() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = library(dir.path());
+        let mut found = LyricsMatches {
+            lookup: prepare_lyrics(&conn, "a").unwrap(),
+            result: DiscoveryResult::default(),
+        };
+        assert_eq!(found.empty_status(), "No matching lyrics found.");
+        found.result.offline = true;
+        assert!(found.empty_status().contains("offline"));
+        found
+            .result
+            .errors
+            .push("lrclib: network request failed".into());
+        assert!(found.empty_status().contains("unavailable"));
+        found
+            .result
+            .errors
+            .push("lyricsdb: rate-limited; Retry-After cooldown is active".into());
+        assert!(found.empty_status().contains("rate limit"));
     }
 
     #[test]

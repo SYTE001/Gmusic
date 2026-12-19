@@ -91,6 +91,15 @@ def region(hwnd):
         gdi.DeleteObject(handle)
 
 
+def move_pointer(x, y):
+    # Moving the cursor directly bypasses the low-level movement events used
+    # by the passive strip. Send only a motion event on the virtual desktop.
+    left, top, width, height = (user.GetSystemMetrics(i) for i in range(76, 80))
+    dx = ((x - left) * 65536 + 32768) // width
+    dy = ((y - top) * 65536 + 32768) // height
+    user.mouse_event(0x8000 | 0x4000 | 0x0001, dx, dy, 0, 0)
+
+
 def island_smoke(pid, hwnd):
     # Settings and playback controls at 100 percent scale.
     if user.GetDpiForWindow(hwnd) != 96:
@@ -112,20 +121,23 @@ def island_smoke(pid, hwnd):
     user.ShowWindow(hwnd, 6)
     wait_for(lambda: region(strip) == (60, 6))
     print("Strip", region(strip))
+    assert user.GetWindowLongW(strip, -20) & 0x20  # WS_EX_TRANSPARENT
     saved = w.POINT()
     user.GetCursorPos(c.byref(saved))
     x, y, _, _ = bounds(strip)
     try:
-        user.SetCursorPos(x + 170, y + 3)
+        move_pointer(x + 170, y + 3)
         time.sleep(.06)
-        user.SetCursorPos(x + 170, y + 145)
+        move_pointer(x + 170, y + 145)
         time.sleep(.42)
         assert region(strip) == (60, 6)
-        user.SetCursorPos(x + 170, y + 3)
+        move_pointer(x + 170, y + 3)
         wait_for(lambda: region(strip) == (145, 34), 2)
         wait_for(lambda: region(strip) == (340, 126), 2)
         print("Expanded", region(strip))
-        user.SetCursorPos(x + 170, y + 145)
+        assert not user.GetWindowLongW(strip, -20) & 0x20
+        # Exit directly. No extra movement inside the new interactive window.
+        move_pointer(x + 170, y + 145)
         wait_for(lambda: region(strip) == (145, 34), 2)
     finally:
         user.SetCursorPos(saved.x, saved.y)
@@ -142,7 +154,12 @@ def smoke(binary):
         with wave.open(str(song), "wb") as audio:
             audio.setparams((1, 2, 44100, 0, "NONE", "NONE"))
             audio.writeframes(bytes(88200))
-        process = subprocess.Popen([binary, "--profile", root, song])
+        args = [binary, "--profile", root, song]
+        if "--software" in sys.argv:
+            args.append("--software")
+        log = Path(root) / "renderer.log"
+        with log.open("wb") as stderr:
+            process = subprocess.Popen(args, stderr=stderr)
         hwnd = None
         try:
             hwnd = wait_for(lambda: main_window(process.pid))
@@ -168,6 +185,10 @@ def smoke(binary):
                 process.wait()
                 raise
             assert code == 0, code
+        if "--require-gpu" in sys.argv:
+            report = log.read_text(encoding="utf-8", errors="replace")
+            assert "Soft Ambient:" in report and "static fallback" not in report, report
+            print(report.strip())
         assert (Path(root) / "com.gmusic.native.preview" / "native.sqlite3").is_file()
 
 

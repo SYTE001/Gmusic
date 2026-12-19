@@ -104,6 +104,84 @@ pub struct DiscoveryResult {
     pub cache_warning: Option<String>,
 }
 
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+    use std::{sync::Mutex, time::Duration};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    #[tokio::test]
+    async fn progress_reports_network_work_and_skips_warm_cache() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0; 4096];
+            stream.read(&mut buf).await.unwrap();
+            let body = serde_json::json!({
+                "id": 42, "trackName": "Song", "artistName": "Artist", "albumName": "Album",
+                "duration": 180, "syncedLyrics": "[00:01]One\n[00:02]Two"
+            })
+            .to_string();
+            stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        });
+        let engine = LyricsEngine {
+            providers: providers::NativeProviders::with_test_endpoints(
+                [base.clone(), base.clone(), base],
+                Duration::from_secs(2),
+            ),
+            flights: Default::default(),
+        };
+        let request = DiscoveryRequest {
+            track: TrackQuery {
+                id: "a".into(),
+                title: "Song".into(),
+                artist: "Artist".into(),
+                album: "Album".into(),
+                duration_ms: Some(180_000),
+            },
+            providers: vec!["lrclib".into()],
+            force: false,
+            offline: false,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let events = Mutex::new(Vec::new());
+        let collect = |message| events.lock().unwrap().push(message);
+        let fresh = engine
+            .discover_with_progress(dir.path().into(), request.clone(), &collect)
+            .await
+            .unwrap();
+        server.await.unwrap();
+        assert_eq!(fresh.candidates.len(), 1);
+        assert_eq!(
+            events.lock().unwrap().as_slice(),
+            [
+                "Searching 1 lyrics providers for Song",
+                "lrclib finished (1/1)"
+            ]
+        );
+        events.lock().unwrap().clear();
+        let warm = engine
+            .discover_with_progress(dir.path().into(), request, &collect)
+            .await
+            .unwrap();
+        assert!(warm.from_cache);
+        assert!(events.lock().unwrap().is_empty());
+    }
+}
+
 pub struct LyricsEngine {
     providers: providers::NativeProviders,
     // Serializes cache/read/discovery for identical tracks. Weak entries are
@@ -124,7 +202,17 @@ impl LyricsEngine {
     pub async fn discover(
         &self,
         cache_dir: std::path::PathBuf,
+        request: DiscoveryRequest,
+    ) -> Result<DiscoveryResult, String> {
+        self.discover_with_progress(cache_dir, request, &|_| {})
+            .await
+    }
+
+    pub async fn discover_with_progress(
+        &self,
+        cache_dir: std::path::PathBuf,
         mut request: DiscoveryRequest,
+        progress: &(dyn Fn(String) + Sync),
     ) -> Result<DiscoveryResult, String> {
         request.track.validate()?;
         request.providers.sort();
@@ -178,7 +266,14 @@ impl LyricsEngine {
                 ..Default::default()
             });
         }
+        let total = request.providers.len();
+        progress(format!(
+            "Searching {total} lyrics providers for {}",
+            request.track.title
+        ));
+        let completed = std::sync::atomic::AtomicUsize::new(0);
         let tasks = request.providers.iter().map(|p| {
+            let completed = &completed;
             let p = p.clone();
             let track = request.track.clone();
             async move {
@@ -187,6 +282,13 @@ impl LyricsEngine {
                     self.providers.fetch(&p, &track),
                 )
                 .await;
+                let finished = completed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                let state = if matches!(&result, Ok(Ok(_))) {
+                    "finished"
+                } else {
+                    "unavailable"
+                };
+                progress(format!("{p} {state} ({finished}/{total})"));
                 match result {
                     Ok(Ok(records)) => Ok(records),
                     Ok(Err(e)) => Err(format!("{p}: {e}")),

@@ -9,6 +9,7 @@ const SLEEP: &[(&str, i32)] = &[
     ("30 minutes", 30),
     ("45 minutes", 45),
     ("1 hour", 60),
+    ("90 minutes", 90),
     ("Cancel sleep timer", 0),
 ];
 
@@ -27,20 +28,59 @@ fn one(value: impl Into<String>) -> [String; 3] {
     [value.into(), String::new(), String::new()]
 }
 
-// Swap the two visible neighbors in the full playlist. Hidden tracks keep
-// their exact positions even when the user reorders a filtered view.
-fn reordered(all: &[String], id: &str, neighbor: &str) -> Result<String, String> {
-    let position = |key: &str| {
-        all.iter()
-            .position(|item| item == key)
-            .ok_or("Playlist changed. Reopen it.")
-    };
-    let mut ordered = all.iter().collect::<Vec<_>>();
-    ordered.swap(position(id)?, position(neighbor)?);
+// Move between visible slots while preserving hidden members at their original positions.
+fn reordered(all: &[String], visible: &[String], from: usize, to: usize) -> Result<String, String> {
+    if from >= visible.len() || to >= visible.len() {
+        return Err("Playlist changed. Reopen it.".into());
+    }
+    let mut reordered = visible.to_vec();
+    let moved = reordered.remove(from);
+    reordered.insert(to, moved);
+    let mut visible_slots = visible.iter().zip(&reordered).peekable();
+    let ordered: Vec<_> = all
+        .iter()
+        .map(|id| {
+            if visible_slots
+                .peek()
+                .is_some_and(|(original, _)| *original == id)
+            {
+                visible_slots.next().unwrap().1
+            } else {
+                id
+            }
+        })
+        .collect();
+    if visible_slots.next().is_some() {
+        return Err("Playlist changed. Reopen it.".into());
+    }
     serde_json::to_string(&ordered).map_err(|e| e.to_string())
 }
 
 impl App {
+    fn move_playlist_item(
+        &self,
+        u: &Main,
+        playlist_id: &str,
+        from: usize,
+        to: usize,
+    ) -> Result<(), String> {
+        let playlist = self
+            .playlists
+            .get(u.get_playlist() as usize)
+            .filter(|p| p.id == playlist_id && u.get_page() == "Playlist")
+            .ok_or("Playlist no longer available.")?;
+        if from == to {
+            return Ok(());
+        }
+        let order = reordered(&playlist.track_ids, &self.rows.ids(), from, to)?;
+        let expected = serde_json::to_string(&playlist.track_ids).map_err(|e| e.to_string())?;
+        self.job(
+            u,
+            "order",
+            playlist.id.clone(),
+            [order, expected, String::new()],
+        )
+    }
     fn selected_batch(&self, u: &Main) -> Result<Vec<String>, String> {
         let selected = self.rows.selected_ids();
         if selected.is_empty()
@@ -73,6 +113,12 @@ impl App {
                         .map(|entry| entry.label.as_str().into())
                         .collect(),
                 ));
+                u.set_palette_track_count(
+                    self.palette
+                        .iter()
+                        .filter(|e| matches!(e.target, crate::palette::Target::Track(_)))
+                        .count() as i32,
+                );
                 u.set_palette_index(0);
             }
             "palette-pick" if u.get_modal() == "Search" && !u.get_busy() => {
@@ -192,9 +238,14 @@ impl App {
             }
             "sort" => {
                 self.view(u);
+                u.set_list_offset(0.0);
                 return self.prefs(u);
             }
             "search" => {
+                let filter_changed = page == "Songs" && self.songs_query != u.get_query();
+                if filter_changed {
+                    self.songs_query = u.get_query();
+                }
                 if matches!(
                     page.as_str(),
                     "Settings" | "Queue" | "Lyrics" | "Now Playing" | "Home"
@@ -202,6 +253,25 @@ impl App {
                     u.set_page("Songs".into());
                 }
                 self.view(u);
+                if filter_changed {
+                    u.set_list_offset(0.0);
+                }
+            }
+            "playlist-drop" => {
+                let playlist = self
+                    .playlists
+                    .get(u.get_playlist() as usize)
+                    .ok_or("Playlist missing.")?;
+                return self.move_playlist_item(
+                    u,
+                    &playlist.id,
+                    u.get_playlist_drag() as usize,
+                    index,
+                );
+            }
+            "all-songs" => {
+                let ids = self.catalog.songs.iter().map(|t| t.id.clone()).collect();
+                return send(Cmd::Start(ids, 0));
             }
             "playlist" => {
                 self.playlists
@@ -228,9 +298,9 @@ impl App {
                 );
             }
             "prefs" | "discovery-prefs" => {
-                if !u.get_auto_lyrics() {
+                if !u.get_auto_lyrics() && self.manual_search.is_none() {
                     self.pending_matches = None;
-                    self.discovery.lyrics.send_replace(None);
+                    self.discovery.lyrics.reset();
                     u.set_discovery_status(Default::default());
                 }
                 if self.auto_art != u.get_auto_art() {
@@ -287,6 +357,9 @@ impl App {
                     return self.job(u, "like", track.id.clone(), Default::default());
                 }
                 let mut items = vec!["Play next", "Add to queue", "Add to playlist"];
+                if a == "current-options" {
+                    items.extend(["Open floating player", "Sleep timer"]);
+                }
                 if page.as_str() == "Playlist" {
                     if index > 0 {
                         items.push("Move up");
@@ -319,6 +392,11 @@ impl App {
                 }
                 menu(u, "Track options", items);
             }
+            "swap-lyrics-query" if u.get_modal() == "Search lyrics" && !u.get_busy() => {
+                let title = u.get_field();
+                u.set_field(u.get_second());
+                u.set_second(title);
+            }
             "line" | "offset" | "edit-lyrics" | "lookup" | "lyrics" => {
                 self.catalog.track(&current).ok_or("Select a song first.")?;
                 let lyrics = self.lyrics.as_ref().filter(|l| l.track_id == current);
@@ -343,10 +421,15 @@ impl App {
                             .map_err(|_| "Library busy. Retry search.")?;
                         let found = self.pending_matches.take().unwrap();
                         let labels = ops.offer_matches(&current, *found)?;
+                        let track = self.catalog.track(&current).ok_or("Select a song first.")?;
+                        let (title, artist) = gmusic_probe::media::discovery_identity(track)
+                            .unwrap_or_else(|| (track.title.clone(), String::new()));
+                        u.set_field(title.into());
+                        u.set_second(artist.into());
                         u.set_target(current.into());
                         u.set_discovery_status(Default::default());
                         u.set_choices(crate::list(
-                            labels.lines().map(SharedString::from).collect(),
+                            labels.into_iter().map(SharedString::from).collect(),
                         ));
                         u.set_modal("Lyrics matches".into());
                     }
@@ -447,6 +530,14 @@ impl App {
             return Err("Song no longer available.".into());
         }
         match choice.as_str() {
+            "Open floating player" => {
+                u.invoke_dismiss();
+                u.set_island_open(true);
+            }
+            "Sleep timer" => {
+                u.invoke_dismiss();
+                return self.action(u, "sleep-menu", 0);
+            }
             "Play next" | "Add to queue" => {
                 self.transport.send(if choice.as_str() == "Play next" {
                     Cmd::PlayNext(id)
@@ -492,11 +583,8 @@ impl App {
                 } else {
                     Some(index + 1)
                 };
-                let neighbor = next
-                    .and_then(|n| self.rows.at(n))
-                    .ok_or("Song is already at the edge of the playlist.")?;
-                let order = reordered(&playlist.track_ids, &id, &neighbor.id)?;
-                return self.job(u, "order", playlist.id.clone(), one(order));
+                let to = next.ok_or("Song is already at the edge of the playlist.")?;
+                return self.move_playlist_item(u, &playlist.id, index, to);
             }
             "Remove from playlist" => {
                 return self.job(u, "remove-member", id, one(u.get_third().to_string()));
@@ -528,15 +616,12 @@ impl App {
                 if target != u.get_track().as_str() {
                     return Err("Track changed. Reopen search.".into());
                 }
-                (
-                    "lookup",
+                return self.search_lyrics(
+                    u,
                     target,
-                    [
-                        field.trim().into(),
-                        u.get_second().trim().into(),
-                        String::new(),
-                    ],
-                )
+                    field.trim().into(),
+                    u.get_second().trim().into(),
+                );
             }
             "Edit lyrics" => ("edit-lyrics", target, one(field)),
             "Edit track" => (
@@ -593,10 +678,20 @@ mod tests {
     #[test]
     fn move_in_filtered_playlist_preserves_hidden_members() {
         let all = ["a", "hidden", "b", "c"].map(String::from);
+        let visible = ["a", "b", "c"].map(String::from);
         assert_eq!(
-            reordered(&all, "b", "a").unwrap(),
+            reordered(&all, &visible, 1, 0).unwrap(),
             r#"["b","hidden","a","c"]"#
         );
-        assert!(reordered(&all, "missing", "a").is_err());
+        assert_eq!(
+            reordered(&all, &visible, 0, 2).unwrap(),
+            r#"["b","hidden","c","a"]"#
+        );
+        assert_eq!(
+            reordered(&all, &visible, 2, 0).unwrap(),
+            r#"["c","hidden","a","b"]"#
+        );
+        assert!(reordered(&all, &visible, 3, 0).is_err());
+        assert!(reordered(&all, &["missing".into(), "a".into()], 0, 1).is_err());
     }
 }

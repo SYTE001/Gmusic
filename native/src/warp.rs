@@ -4,6 +4,35 @@ use glow::{self as gl, HasContext};
 use slint::{ComponentHandle, GraphicsAPI, Image, RenderingState};
 use std::time::Instant;
 
+// Diagnostic intervals are measured between successful visible playback draws.
+// This includes UI scheduling and driver submission, not GPU completion time.
+struct FrameTiming {
+    previous: Option<Instant>,
+    intervals: Vec<u64>,
+}
+
+impl FrameTiming {
+    fn sample(&mut self, now: Instant, playing: bool) {
+        if !playing {
+            self.previous = None;
+            self.intervals.clear();
+            return;
+        }
+        if let Some(last) = self.previous.replace(now) {
+            self.intervals.push((now - last).as_micros() as u64);
+            if self.intervals.len() == 60 {
+                self.intervals.sort_unstable();
+                let median = (self.intervals[29] + self.intervals[30]) as f64 / 2000.;
+                let p95 = self.intervals[56] as f64 / 1000.;
+                eprintln!(
+                    "Soft Ambient: 60 visible playing intervals, median {median:.2} ms, p95 {p95:.2} ms"
+                );
+                self.intervals.clear();
+            }
+        }
+    }
+}
+
 struct Warp {
     gl: gl::Context,
     program: gl::Program,
@@ -13,6 +42,7 @@ struct Warp {
     changed: Instant,
     previous_frame: Option<Instant>,
     time: f32,
+    timing: Option<FrameTiming>,
     locations: [Option<gl::UniformLocation>; 6],
 }
 
@@ -20,13 +50,30 @@ impl Warp {
     // All GL operations run in the main window's current rendering context.
     unsafe fn new(gl: gl::Context) -> Result<Self, String> {
         unsafe {
+            let version = gl.version();
+            if (version.is_embedded && version.major < 3)
+                || (!version.is_embedded && (version.major, version.minor) < (3, 3))
+            {
+                return Err("OpenGL 3.3 or OpenGL ES 3.0 is required".into());
+            }
             let program = gl.create_program()?;
             for (kind, src) in [
                 (gl::VERTEX_SHADER, include_str!("warp.vert")),
                 (gl::FRAGMENT_SHADER, include_str!("warp.frag")),
             ] {
-                let shader = gl.create_shader(kind)?;
-                gl.shader_source(shader, src);
+                let shader = gl
+                    .create_shader(kind)
+                    .inspect_err(|_| gl.delete_program(program))?;
+                if version.is_embedded {
+                    let es = src.replacen(
+                        "#version 330 core",
+                        "#version 300 es\nprecision highp float;",
+                        1,
+                    );
+                    gl.shader_source(shader, &es);
+                } else {
+                    gl.shader_source(shader, src);
+                }
                 gl.compile_shader(shader);
                 if !gl.get_shader_compile_status(shader) {
                     let log = gl.get_shader_info_log(shader);
@@ -52,8 +99,19 @@ impl Warp {
                 "u_time",
             ]
             .map(|name| gl.get_uniform_location(program, name));
-            let vao = gl.create_vertex_array()?;
-            let textures = [gl.create_texture()?, gl.create_texture()?];
+            let vao = gl
+                .create_vertex_array()
+                .inspect_err(|_| gl.delete_program(program))?;
+            let release_pipeline = || {
+                gl.delete_vertex_array(vao);
+                gl.delete_program(program);
+            };
+            let prev = gl.create_texture().inspect_err(|_| release_pipeline())?;
+            let curr = gl.create_texture().inspect_err(|_| {
+                gl.delete_texture(prev);
+                release_pipeline();
+            })?;
+            let textures = [prev, curr];
             Ok(Self {
                 gl,
                 program,
@@ -64,25 +122,32 @@ impl Warp {
                 changed: Instant::now(),
                 previous_frame: None,
                 time: 0.,
+                timing: (std::env::var("GMUSIC_WARP_TIMING").as_deref() == Ok("1")).then(|| {
+                    FrameTiming {
+                        previous: None,
+                        intervals: Vec::with_capacity(60),
+                    }
+                }),
             })
         }
     }
 
-    unsafe fn draw(&mut self, u: &Main) {
-        if !u.get_warp_active() || u.window().is_minimized() {
+    unsafe fn draw(&mut self, u: &Main) -> Result<(), String> {
+        if !u.get_warp_active() || u.window().is_minimized() || !u.window().is_visible() {
             self.previous_frame = None;
-            return;
+            if let Some(timing) = &mut self.timing {
+                timing.sample(Instant::now(), false);
+            }
+            return Ok(());
         }
         let now = Instant::now();
         if let Some(last) = self.previous_frame.replace(now) {
-            if u.get_playing() {
-                self.time += (now - last).as_secs_f32().min(0.1);
-            }
+            self.time += (now - last).as_secs_f32().min(0.1);
         }
         let image = u.get_stage();
         let first = self.source.size().width == 0;
         let upload = if self.source != image {
-            image.to_rgba8()
+            Some(image.to_rgba8().ok_or("Cover pixels unavailable")?)
         } else {
             None
         };
@@ -128,14 +193,11 @@ impl Warp {
                     g.tex_parameter_i32(gl::TEXTURE_2D, param, gl::CLAMP_TO_EDGE as i32);
                 }
                 self.source = image;
-                self.changed = if first || !u.get_playing() {
+                self.changed = if first {
                     now - std::time::Duration::from_secs(1)
                 } else {
                     now
                 };
-            }
-            if !u.get_playing() {
-                self.changed = now - std::time::Duration::from_secs(1);
             }
             let blend = (now - self.changed).as_secs_f32().min(1.);
             g.active_texture(gl::TEXTURE0);
@@ -180,12 +242,22 @@ impl Warp {
                     g.enable(cap);
                 }
             }
+            let error = g.get_error();
+            if error != gl::NO_ERROR {
+                return Err(format!("GL error 0x{error:04x}"));
+            }
+            if let Some(timing) = &mut self.timing {
+                timing.sample(now, u.get_playing());
+            }
+            if first {
+                eprintln!("Soft Ambient: drawing GPU warp");
+            }
         }
+        Ok(())
     }
-}
 
-impl Drop for Warp {
-    fn drop(&mut self) {
+    // Only release names in a callback with the owning GL context current.
+    unsafe fn release(self) {
         unsafe {
             for tex in self.textures {
                 self.gl.delete_texture(tex);
@@ -198,10 +270,12 @@ impl Drop for Warp {
 
 pub fn install(u: &Main) {
     let weak = u.as_weak();
-    let mut warp = None;
-    let _ = u.window().set_rendering_notifier(move |state, api| {
+    let mut warp: Option<Warp> = None;
+    let notifier = u.window().set_rendering_notifier(move |state, api| {
         if matches!(state, RenderingState::RenderingTeardown) {
-            warp.take();
+            if let Some(w) = warp.take() {
+                unsafe { w.release() };
+            }
             if let Some(u) = weak.upgrade() {
                 u.set_warp_ready(false);
             }
@@ -210,21 +284,41 @@ pub fn install(u: &Main) {
         let Some(u) = weak.upgrade() else { return };
         match state {
             RenderingState::RenderingSetup => {
-                if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                warp = if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
                     let context =
                         unsafe { gl::Context::from_loader_function_cstr(|s| get_proc_address(s)) };
-                    warp = unsafe { Warp::new(context) }.ok();
-                    u.set_warp_ready(warp.is_some());
-                }
+                    unsafe {
+                        eprintln!(
+                            "Soft Ambient: {} ({})",
+                            context.get_parameter_string(gl::RENDERER),
+                            context.get_parameter_string(gl::VERSION)
+                        );
+                        Warp::new(context)
+                            .inspect_err(|e| eprintln!("Soft Ambient: static fallback ({e})"))
+                            .ok()
+                    }
+                } else {
+                    eprintln!("Soft Ambient: static fallback (no native GL context)");
+                    None
+                };
+                u.set_warp_ready(warp.is_some());
             }
             RenderingState::BeforeRendering => {
-                if let Some(warp) = &mut warp {
-                    unsafe {
-                        warp.draw(&u);
+                if let Some(w) = &mut warp
+                    && let Err(e) = unsafe { w.draw(&u) }
+                {
+                    eprintln!("Soft Ambient: static fallback ({e})");
+                    if let Some(w) = warp.take() {
+                        unsafe { w.release() };
                     }
+                    u.set_warp_ready(false);
+                    u.window().request_redraw();
                 }
             }
             _ => {}
         }
     });
+    if let Err(e) = notifier {
+        eprintln!("Soft Ambient: static fallback ({e:?})");
+    }
 }

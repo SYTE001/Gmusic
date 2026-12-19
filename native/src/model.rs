@@ -1,5 +1,5 @@
-use crate::Song;
-use gmusic_probe::persistence::models::TrackDto;
+use crate::{PlaylistTile, Song};
+use gmusic_probe::persistence::models::{PlaylistDto, TrackDto};
 use slint::{Model, ModelNotify, ModelTracker};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -9,6 +9,32 @@ use std::{
 pub fn clock(ms: u64) -> String {
     format!("{}:{:02}", ms / 60000, (ms / 1000) % 60)
 }
+fn played_date(ms: Option<i64>) -> String {
+    use windows::{Foundation::DateTime, Globalization::DateTimeFormatting::*};
+    thread_local! {
+        static FORMAT: Option<DateTimeFormatter> = DateTimeFormatter::CreateDateTimeFormatterDate(
+            YearFormat::Full, MonthFormat::Abbreviated, DayFormat::Default, DayOfWeekFormat::None,
+        ).ok();
+    }
+    // WinRT counts 100 ns intervals from 1601; library records use Unix milliseconds.
+    let ticks = ms
+        .filter(|&ms| ms != 0)
+        .and_then(|ms| ms.checked_add(11_644_473_600_000))
+        .and_then(|ms| ms.checked_mul(10_000));
+    ticks
+        .and_then(|ticks| {
+            FORMAT.with(|formatter| {
+                formatter
+                    .as_ref()?
+                    .Format(DateTime {
+                        UniversalTime: ticks,
+                    })
+                    .ok()
+            })
+        })
+        .map_or_else(|| "\u{2014}".into(), |date| date.to_string())
+}
+
 pub struct Catalog {
     pub history: std::cell::RefCell<HashMap<usize, (Option<i64>, bool)>>,
     pub songs: Vec<TrackDto>,
@@ -36,6 +62,36 @@ impl Catalog {
     pub fn track(&self, id: &str) -> Option<&TrackDto> {
         self.by_id.get(id).map(|&n| &self.songs[n])
     }
+    pub fn playlist_tiles(
+        self: &Rc<Self>,
+        playlists: &[PlaylistDto],
+    ) -> (Vec<PlaylistTile>, Rc<Rows>) {
+        let mut covers = Vec::new();
+        let mut positions = HashMap::new();
+        let tiles = playlists
+            .iter()
+            .map(|p| {
+                let cover_index = p
+                    .track_ids
+                    .first()
+                    .filter(|id| self.by_id.contains_key(*id))
+                    .map(|id| {
+                        *positions.entry(id).or_insert_with(|| {
+                            covers.push(id.clone());
+                            (covers.len() - 1) as i32
+                        })
+                    })
+                    .unwrap_or(-1);
+                PlaylistTile {
+                    title: p.name.as_str().into(),
+                    count: p.track_ids.len() as i32,
+                    cover_index,
+                }
+            })
+            .collect();
+        (tiles, self.view("Playlist", "", "", &covers))
+    }
+
     pub fn view(
         self: &Rc<Self>,
         page: &str,
@@ -43,7 +99,9 @@ impl Catalog {
         query: &str,
         context: &[String],
     ) -> Rc<Rows> {
-        let mut indices = if matches!(page, "Playlist" | "Queue") {
+        let mut indices = if page == "Playlists" {
+            Vec::new()
+        } else if matches!(page, "Playlist" | "Queue") {
             context
                 .iter()
                 .filter_map(|id| self.by_id.get(id).copied())
@@ -286,6 +344,18 @@ impl Model for Rows {
             selected: self.selected.borrow().contains(&i),
             art,
             group: false,
+            played_date: if self.page == "Recent" {
+                let history = self.catalog.history.borrow();
+                played_date(
+                    history
+                        .get(&self.indices[i])
+                        .map(|entry| entry.0)
+                        .unwrap_or(t.last_played_at),
+                )
+                .into()
+            } else {
+                Default::default()
+            },
             time: t
                 .duration_ms
                 .map(|x| clock(x.max(0) as u64))
@@ -297,6 +367,60 @@ impl Model for Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn playlist_tiles_keep_empty_slots_and_share_first_track_artwork() {
+        let catalog = Rc::new(Catalog::new(vec![TrackDto {
+            id: "one".into(),
+            ..Default::default()
+        }]));
+        let playlists = [
+            vec![],
+            vec!["one"],
+            vec!["missing", "one"],
+            vec!["one", "two"],
+        ]
+        .into_iter()
+        .map(|ids| PlaylistDto {
+            track_ids: ids.into_iter().map(String::from).collect(),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+        let (tiles, covers) = catalog.playlist_tiles(&playlists);
+        assert_eq!(covers.ids(), ["one"]);
+        assert_eq!(
+            tiles
+                .iter()
+                .map(|t| (t.count, t.cover_index))
+                .collect::<Vec<_>>(),
+            [(0, -1), (1, 0), (2, -1), (2, 0)]
+        );
+    }
+
+    #[test]
+    fn recent_rows_use_live_last_played_before_persisted_time() {
+        let persisted = 1_700_000_000_000;
+        let latest = 1_710_000_000_000;
+        let catalog = Rc::new(Catalog::new(vec![TrackDto {
+            last_played_at: Some(persisted),
+            ..Default::default()
+        }]));
+        let row_date = || {
+            catalog
+                .view("Recent", "", "", &[])
+                .row_data(0)
+                .unwrap()
+                .played_date
+        };
+        let first = row_date();
+        catalog
+            .history
+            .borrow_mut()
+            .insert(0, (Some(latest), false));
+        assert_ne!(row_date(), first);
+        assert_eq!(row_date().as_str(), played_date(Some(latest)));
+        assert_eq!(played_date(Some(i64::MAX)), "\u{2014}");
+    }
+
     #[test]
     fn library_sort_matches_duration_and_live_history() {
         let c = Rc::new(Catalog::new(
