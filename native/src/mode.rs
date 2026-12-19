@@ -7,6 +7,9 @@ pub enum Mode {
 }
 use Mode::*;
 impl Mode {
+    pub fn after_passive_change(self) -> Self {
+        if self == Preview { Strip } else { self }
+    }
     pub fn transition(self, inside: bool) -> Option<(u64, Self)> {
         match (self, inside) {
             (Strip, true) => Some((250, Preview)),
@@ -34,6 +37,13 @@ mod tests {
         assert_eq!(Strip.transition(true), Some((250, Preview)));
         assert_eq!(Preview.transition(false), Some((0, Strip)));
         assert_eq!(Preview.transition(true), Some((120, Expanded)));
+    }
+    #[test]
+    fn new_passive_visit_requires_a_full_dwell_even_during_preview() {
+        let current = Preview.after_passive_change();
+        assert_eq!(current.transition(true), Some((250, Preview)));
+        assert_eq!(current.transition(false), None);
+        assert_eq!(Strip.after_passive_change(), Strip);
     }
     #[test]
     fn hover_cancels_collapse_and_idle() {
