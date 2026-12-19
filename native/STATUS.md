@@ -152,3 +152,39 @@ The implementation is 112aaf4 on dev/native-v2, preserving 6c1ebcd and ee56c5c. 
 - The local ZIP is `target/GMusic-Native-Desktop-x64.zip`. Open `target/parity-desktop/Compare.html` for the four-column comparison and the two paired Home captures. This package is generated locally. Rebuild from the checkout using the commands in [PARITY.md](PARITY.md#third-pass--verification). Never reuse personal profiles for QA.
 - Verified 105 library, 32 application, 13 codec, five migration tests and the separate Windows playback test across targeted runs. The final SVG and layout build passed fresh Windows checks at 1200×680 and 1366×768 and the Island smoke. The report records the initial failing tests, exact commands, measurements and current scope.
 - Phase 2–4 acceptance is still open under music-9az, music-4j4 and music-6ux. Next reproduce the playlist shelf, Recent dates and command search against the tagged implementation, then close the remaining settings and lyric animation differences in PARITY.md. Check keyboard travel, screen reader output, mixed DPI and monitors, Windows 10, long playback and cloud with authorized QA resources before any acceptance decision.
+
+## Discovery recovery • artwork
+
+Replaced placeholder-only gates in active and recovery paths with a lookup identity. Verify loopback cold and offline cache tests next.
+
+## Discovery recovery • lyrics
+
+Use the same normalized identity for lyrics cache and provider queries. Keep original fields in the selection snapshot. Check media tests and populated playback next.
+
+## Soft Ambient • full cover field
+
+Seven focused media tests passed including synthetic cold provider and warm disk with server stopped. Added a separate full-cover field and sampled accent to Now Playing and Lyrics. Verify build and matched frames next.
+
+## Now Playing • matched layout
+
+Updated cover inset, controls, lyric hierarchy and timing transitions. Retain existing audio-clock sync and timed-line seek. Check release and real interactions next.
+
+## Provider verification • synthetic data
+
+cargo test --release --offline --locked -j 2 --lib passed 108 with the device test ignored. Includes cold and warm artwork, inferred lyrics, ambiguity, cache expiry and late-edit protection. Fixed a Slint property collision caught by the first build. Rebuild underway.
+
+## First visual pass • reference comparison
+
+Both clients reported 5622 ms. Verified lyrics motion, pause, line seek and cover replacement in a disposable copy. Correct stretched transport fills and wide-screen lyric placement, then recapture.
+
+## Ambient playback review
+
+Built the optimized portable in target/ambient-review/GMusicNative.exe. Both paired clients exited with code 0. See PARITY.md for captures and Windows samples. Run application regression checks before handoff.
+
+## Current handoff • 0721409 on dev/native-v2
+
+This checkpoint supersedes the earlier portable paths. See [captured evidence](PARITY.md#captured-evidence) and [performance](PARITY.md#final-portable-measurements). Draft PR #49 remains blocked for release. Stable src and src-tauri are unchanged from c13cfc4. No installer refresh, release or deployment.
+
+- From native run `& .\target\ambient-review\GMusicNative.exe --profile "$env:TEMP\GMusicReview-$([guid]::NewGuid())"`. EXE SHA-256 `3561CED4000168FED7C9D4EF02FCA9D820209297E46C1E70873F4A2F56A43E18`. Local ZIP `target/GMusic-Native-Ambient-x64.zip` includes the EXE, notices, migration guide, report and seven comparison images. ZIP SHA-256 `25c2de5f1a9a72d8876d301997e41337cfea739d415a18e5f45760bfe335dd42`. Verified CRCs and exact equality with target/release/gmusic-probe.exe. Build outputs are local.
+- `cargo test --release --offline --locked -j 2 --lib media::tests` passed 7 before the lyrics addition. `cargo test --release --offline --locked -j 2 --lib` passed 108 with one device test ignored. `cargo build --release --offline --locked -j 2`, `cargo fmt -- --check`, `git diff --check` and `cargo test --release --offline --locked -j 2 --bin gmusic-probe` passed, including 32 application tests. Final Windows playback and interaction run exited 0 at 35000 ms. No harness player processes remained.
+- Next under music-e0r compare moving background behavior, long wrapped lyric centering, artwork scaling and actions against the captured reference. Validate light, reduced motion, mixed DPI and Windows 10. Historical personal cache origin and real provider coverage remain unknown. Keep provider testing synthetic, retain the shared ranking rules and never open personal profiles. No production or stable branch changes.

@@ -248,3 +248,58 @@ The review sheets compare v1.2.0, 6c1ebcd and the current native build. The full
 | 1366 × 768 | [Views 1–7](review/parity-1366-1.webp) | [Views 8–13](review/parity-1366-2.webp) |
 
 Implementation commit 112aaf4, unsigned portable x64 SHA-256 `896780eb23af3b9e2c484a46bf7b5f064b2ac84c14c9c5bf8301e07c9007677b`. No release or installer refresh. The generated package, gallery, checksums and ZIP are local artifacts.
+
+## Discovery recovery • artwork
+
+v1 desktop keeps stored order in normalization.ts (the browser branch also examines filenames). It strips the placeholder, allows a meaningful combined title through artworkService.isInsufficientMetadataForDiscovery, then splits it inside the Rust provider's normalize_metadata_query. V2 blocked unknown artists before the shared ranker and compared the placeholder after lookup. Require a single separator, matching filename title and verified returned artist. No personal cache was opened.
+
+## Discovery recovery • lyrics
+
+v1 desktop lyricsService normalizes before native discovery, then re-ranks and respects the native ambiguity veto. Its web fallback runs when desktop discovery is unavailable. A combined title without an artist is not guaranteed to auto-attach in v1 either. The shared Rust matcher requires score ≥80, title ≥0.85, artist ≥0.75, compatible version and duration within five seconds where available. Retain ambiguity veto and previous lyrics checks.
+
+## Soft Ambient • full cover field
+
+PageCoverBackdrop uses a cropped faded blur. FullscreenAmbient uses a separate runtime. Native had stretched the strip and obscured it on Lyrics. Compare a cached 160×96 sampled field with curved coordinates, blur and vignette against the old strip. Crossfade for 700 ms unless reduced motion. No live shader interpreter.
+
+## Now Playing • matched layout
+
+Compare After Rain at 5622 ms. Keep editing and queue actions reachable. Active line scales and moves forward, neighboring lines fade with distance and word color uses genuine timestamps.
+
+## Provider verification • synthetic data
+
+Import preserves valid tags. Native import.rs::infer requires supporting evidence before storing a split. For lookup, NFC, apostrophe and whitespace cleanup precede the shared separator and noise filters. Filename fallback requires agreement with a nonempty title. A conflicting tagged artist wins. No changes to stored metadata, original files, provider thresholds or cloud.
+
+The artwork engine checks disk cache, then MusicBrainz release groups and releases with Cover Art Archive, then iTunes song, meaningful album and primary artist fallbacks. The normalized artist must still agree before promoting an image into persistent storage. The new loopback test uses generated PNG and synthetic provider JSON with the reported strings, an empty temporary cache, then stops the server and compares bytes on repeat. Prior covers in a personal v1 installation could also be embedded, imported or cached. No evidence here identifies which one was displayed.
+
+Automatic lyrics discovery skips existing documents, uses lrcmux, LRCLIB and LyricsDB, ranks by identity and timing capability, coalesces duplicates and requires selection on genuine conflicts. Exact and search behavior depends on provider. A warm response is re-ranked with its prior acceptance veto. The DB worker checks the original title, artist, filename, normalized query, import time and prior document again before attaching. Manual changes survive in-flight discovery. No real catalogue was queried for the reproduction.
+
+## First visual pass • reference comparison
+
+First comparison showed the header and active word were visible. The transport backgrounds occupied 56px vertically instead of the control's 34px. Wide layout put the first lyric too high. Increased coverage of transparent areas from the palette and adjusted blur.
+
+## Ambient playback review
+
+### Captured evidence
+
+v1.2.0 is on the left and native is on the right in the first three comparisons. The screenshots are unscaled captures of the running apps joined after capture. Both windows used the same client dimensions including their 38px title bar. The v1 inset frame and native edge-to-edge chrome remain visible.
+
+- [Now Playing at 1200×680](review/ambient/player.png)
+- [Populated word-synced lyrics at 1200×680](review/ambient/lyrics.png) and [1366×768](review/ambient/wide.png)
+- [Native before this change at 1200×680](review/ambient/before.png) with Soft Ambient selected and hidden by the Lyrics surface
+- [Native before and after Choose cover](review/ambient/accent.png) at 0:08. The two backgrounds and progress colors respond to the blue and orange fixtures.
+- [Playback and timed line seek](review/ambient/follow.png) and [track menu and lyrics editor](review/ambient/actions.png)
+
+Use tests/parity_fixtures.py to generate the isolated six-track set. Import After Rain with its embedded logo and fixture.lrc in disposable profiles. Use dark Soft Ambient, artwork tint enabled, left alignment, 32px lyrics, 1.5 spacing, word mode, zero offset, motion enabled. Pause at 5622 ms. Compare the third line and its second word, play through Home again, pause and click River to sea. Expect 8000 ms. Choose another synthetic cover, select Final verse and check 35000 ms. Inspect Edit lyrics without saving. Do not open production profiles.
+
+Local Windows harness commands in target/parity were `python -B ref6.py`, `python -B inset6.py`, `python -B run6.py prior6`, `python -B paired6.py`, `python -B run6.py result6`, `python -B paired7.py` and `python -B run7.py result7`. The prior6 harness hit a reporting-only AttributeError after saving its captures and waiting for shutdown. The corrected runs recorded exit codes. These local helpers depend on prepared disposable profiles and are excluded from distribution. The paired reference uses the isolated MSI extraction described above. CDP reported 5.622 s and the native saved session was 5622 ms. Reference and native each exited normally. Captures confirm word emphasis, later line emphasis, changed scroll position, backward and forward seek, cover replacement and retained enhanced LRC timestamps.
+
+### Final portable measurements
+
+Windows 11 build 26200, i5-6300U, 96 DPI, 1200×680. Reference shut down, no build in progress. Measured the native process tree with psutil using 15 one-second monotonic intervals per state. CPU is process time divided by actual elapsed time and logical CPU count. RSS sums resident working sets. Paused and playing both show artwork, lyrics and Soft Ambient.
+
+| State | Mean CPU | Peak CPU | Mean RSS | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Paused | 0.026% | 0.388% | 46.07 MiB | 46.07 MiB |
+| Playing | 1.420% | 5.025% | 48.60 MiB | 48.64 MiB |
+
+Short samples only. Do not infer long-session memory stability or frame pacing from these figures. Native uses a sampled, blurred gradient with cover crossfades. The earlier software_probe result for the current software renderer rules out the direct rendering notifier path there. The WebGL warp and v1 custom script runtime are absent. Differences remain in transparent cover scale, glyph rendering, shadow, background trajectory, lyric viewport centering, visible queue button and always-available editor controls. Verify multi-line lyrics, light and reduced motion, high DPI, Windows 10 and extended playback separately. Personal cache history and live provider availability remain unverified. Release acceptance stays open.
