@@ -276,7 +276,7 @@ component VolumeControl inherits Rectangle {
 
 component DockMenu inherits Tool {
     in property <bool> narrow;
-    callback fullscreen();
+    callback open-player();
     in property <string> mode;
     in property <bool> island;
     callback choose(string);
@@ -293,7 +293,7 @@ component DockMenu inherits Tool {
                 Label {x:12px;text:option;}
                 hit=>{root.choose(option);options.close();}
             }
-            if root.narrow: Click {name:"Fullscreen";Label {x:12px;text:"Fullscreen";}hit=>{options.close();root.fullscreen();}}
+            if root.narrow: Click {name:"Expand to full player";Label {x:12px;text:parent.name;}hit=>{options.close();root.open-player();}}
             Click {name:"Mini Player";selected:root.island;
                 Label {x:12px;text:root.island?"Hide Mini Player":"Show Mini Player";}
                 hit=>{root.toggle-island();options.close();}
@@ -465,6 +465,8 @@ export component Main inherits Window {
     public function dismiss() {if root.modal=="Import library" {if root.busy{return;}root.discard-preview();}root.modal="";root.field="";root.second="";root.third="";}
     private property <bool> choice-dialog: modal=="Track options" || modal=="Add to playlist" || modal=="Lyrics matches" || modal=="Sleep timer";
     private property <bool> now: page=="Now Playing" || page=="Lyrics";
+    private property <float> player-progress:root.now?1:0;
+    animate player-progress {duration:root.reduced?0ms:180ms;easing:ease-out;}
     private property <bool> backdrop-front;
     private property <image> backdrop-a;
     private property <image> backdrop-b;
@@ -527,8 +529,9 @@ export component Main inherits Window {
             }
             HorizontalLayout {
                 Rectangle {
-                    min-height:0px;width:root.now?0px:root.collapsed?68px:216px;
-                    animate width {duration:root.reduced?0ms:180ms;easing:ease-out;}
+                    property <length> sidebar-width:root.collapsed?68px:216px;
+                    animate sidebar-width {duration:root.reduced?0ms:180ms;easing:ease-out;}
+                    min-height:0px;width:root.now?0px:self.sidebar-width;
                     clip:true;visible:!root.now;
                     VerticalLayout {
                         height:parent.height;width:parent.width;padding-left:12px;padding-right:12px;padding-top:20px;spacing:2px;
@@ -634,6 +637,7 @@ export component Main inherits Window {
                             Action {name:root.selecting?"Cancel":"Select";hit=>{root.selecting=!root.selecting;root.action("search",0);}}
                         }
                         if (root.home && root.total>0) || root.page=="Playlists": home-scroll:=ScrollView {
+                            content-y <=> root.list-offset;
                             VerticalLayout {padding-top:root.expanded-dock?12px:21px;spacing:root.expanded-dock?26px:36px;
                                 if root.home: HorizontalLayout {height:90px;spacing:12px;alignment:start;
                                     for tile[i] in ["Liked Songs","All Songs"]: Click {
@@ -774,7 +778,7 @@ export component Main inherits Window {
                                 width:min(root.page=="Lyrics"?340px:380px,root.height - 294px);
                                 Rectangle {height:parent.width + 6px;
                                     Rectangle {
-                                        y:(parent.width - self.height)/2;
+                                        y:(parent.width - self.height)/2 + 12px * (1 - root.player-progress);
                                         width:parent.width * (root.playing?1:0.94);height:self.width;border-radius:20px;
                                         background:Theme.ink.with-alpha(0.035);
                                         animate width {duration:root.reduced?0ms:300ms;easing:cubic-bezier(0.22,1,0.36,1);}
@@ -897,7 +901,7 @@ export component Main inherits Window {
                                     }
                                     Rectangle {}
                                 }
-                                settings:=ScrollView {min-height:0px;
+                                settings:=ScrollView {min-height:0px;content-y <=> root.list-offset;
                                 VerticalLayout {spacing:10px;padding:4px;
                                 Label {text:"Appearance";font-size:16px;font-weight:600;}
                                 Label {text:"Theme, motion and how playback surfaces are presented.";color:Theme.faint;}
@@ -1067,7 +1071,7 @@ export component Main inherits Window {
                 }
             }
             if !root.now && root.track!="": Rectangle {height:root.dock-height;
-                Rectangle {width:parent.width - 24px;y:0;height:parent.height - 12px;border-radius:18px;
+                Rectangle {width:parent.width - 24px;y:12px * root.player-progress;height:parent.height - 12px;border-radius:18px;
                     background:root.ambient?Theme.surface.mix(Theme.canvas,0.55).with-alpha(0.65):Theme.surface;
                     if root.expanded-dock: HorizontalLayout {height:70px;y:0;padding-left:18px;padding-right:18px;spacing:16px;
                         Click {width:(parent.width - 52px)/2;height:56px;name:"Lyrics";hit=>{root.navigate("Lyrics");}
@@ -1107,8 +1111,8 @@ export component Main inherits Window {
                                 icon:root.expanded-dock?@image-url("icons/ChevronDown.svg"):@image-url("icons/ChevronUp.svg");
                                 hit=>{root.choose-dock(root.expanded-dock?"Standard":"Expanded");}
                             }
-                            if root.width>=980px: Tool {name:"Fullscreen";icon:@image-url("icons/Fullscreen.svg");hit=>{root.chrome("fullscreen");}}
-                            DockMenu {narrow:root.width<980px;fullscreen=>{root.chrome("fullscreen");}mode:root.dock-mode;island:root.island-open;choose(mode)=>{root.choose-dock(mode);}toggle-island=>{root.island-open=!root.island-open;}}
+                            if root.width>=980px: Tool {name:"Expand to full player";icon:@image-url("icons/Fullscreen.svg");hit=>{root.navigate("Now Playing");}}
+                            DockMenu {narrow:root.width<980px;open-player=>{root.navigate("Now Playing");}mode:root.dock-mode;island:root.island-open;choose(mode)=>{root.choose-dock(mode);}toggle-island=>{root.island-open=!root.island-open;}}
                         }
                     }
                 }

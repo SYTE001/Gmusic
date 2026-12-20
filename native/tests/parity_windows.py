@@ -201,10 +201,18 @@ def run(proc, folder):
             (424, 135, "artists"), (75, 248, "broken"), (75, 331, "liked"),
             (75, 415, "recent"), (75, 455, "settings"), (w-105, 325, "ambient"),
             (w-180, 325, None), (75, 371, "playlist"), (75, 203, "restored-artists"), (272, 135, "songs"),
-            (775 if w == 1200 else 893, h-49, "queue"), (245, 385, None), (130, h-49, "player"),
+            (775 if w == 1200 else 893, h-49, "queue"), (245, 385, None), (w-77, h-49, "player"),
             (w-75, 65, "lyrics"), (40, 65, None)
         ]:
+            if label == "player":
+                bounds = gui.GetWindowRect(hwnd)
             tap(x, y, f"{w}-{label}" if label else None)
+            if label == "player":
+                # The four-corner dock icon opens Now Playing inside the same window.
+                assert gui.GetWindowRect(hwnd) == bounds
+                with Image.open(folder / f"{w}-player.png") as frame:
+                    close = frame.crop((30, 54, 52, 76)).convert("L")
+                    assert close.getextrema()[1] > 150
     resize(1200, 680)
     tap(75, 455)
     for y, label in [(218, "playback"), (257, "lyrics-settings"), (296, "storage")]:

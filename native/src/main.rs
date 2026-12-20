@@ -244,7 +244,8 @@ impl App {
             u.set_queue_open(!u.get_queue_open());
             return;
         }
-        if !matches!(u.get_page().as_str(), "Lyrics" | "Now Playing") {
+        let in_player = matches!(u.get_page().as_str(), "Lyrics" | "Now Playing");
+        if !in_player {
             u.set_return_page(u.get_page());
         }
         u.set_queue_open(false);
@@ -277,7 +278,14 @@ impl App {
                 u.set_storage(e.into());
             }
         }
-        let offset = self.library_offsets.get(&page).copied().unwrap_or_default();
+        // Neither player stage owns the underlying page's scroll offset.
+        let offset = if matches!(page.as_str(), "Lyrics" | "Now Playing")
+            || (in_player && page == u.get_return_page().as_str())
+        {
+            u.get_list_offset()
+        } else {
+            self.library_offsets.get(&page).copied().unwrap_or_default()
+        };
         u.set_page(page.into());
         self.view(u);
         u.set_list_offset(offset);
