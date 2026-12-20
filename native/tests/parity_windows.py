@@ -1,7 +1,7 @@
 """Windows 96 DPI parity run. Requires FFmpeg, Pillow and pywin32.
 
-Run from native with a new output path. The preview can send synthetic track
-metadata to the configured discovery providers. No pre-existing profile is used.
+Run from native with a new output path. Disable both discovery providers
+in a fresh, empty profile before importing any synthetic metadata.
 """
 import argparse
 import ctypes
@@ -112,11 +112,21 @@ def run(proc, folder):
     tap(585, 630, "paused")
     tap(130, 630)
     tap(1125, 65, "empty-lyrics")
-    tap(736, 652)
+    tap(674, 639)
     select_file(proc.pid, folder / "fixture.lrc")
     wait_for(lambda: rows("SELECT count(*) FROM lyrics") == [(1,)])
     time.sleep(4.5)
-    tap(163, 560, "timed-lyrics")
+    tap(163, 552, "timed-lyrics")
+    # Escape from Lyrics must return to the album stage. The next Escape
+    # returns to the library, where the playlist action is available.
+    gui.PostMessage(hwnd, wc.WM_KEYDOWN, wc.VK_ESCAPE, 1)
+    gui.PostMessage(hwnd, wc.WM_KEYUP, wc.VK_ESCAPE, 0xc0000001)
+    shot("return-to-player")
+    with Image.open(folder / "return-to-player.png") as image:
+        assert image.crop((1080, 40, 1180, 88)).convert("L").getextrema()[1] > 150
+        # Only the album stage centers the bright circular transport here.
+        center = image.crop((580, 597, 620, 630)).convert("L")
+        assert sum(center.histogram()[200:]) > 700
     tap(40, 65)
     tap(188, 285)
     tap(476, 320)
@@ -166,6 +176,21 @@ def main():
     files = sorted((folder / "audio").glob("*.mp3"))
     assert len(files) == 6
     with (folder / "application.log").open("wb") as log:
+        # Let the app create its own schema. Only edit the closed test copy.
+        with subprocess.Popen([args.exe.resolve(), "--profile", folder], stdout=log, stderr=log) as empty:
+            try:
+                hwnd = wait_for(lambda: main_window(empty.pid), 20)
+                gui.PostMessage(hwnd, wc.WM_CLOSE, 0, 0)
+                assert empty.wait(15) == 0
+            finally:
+                if empty.poll() is None:
+                    empty.kill()
+        db = folder / "com.gmusic.native.preview" / "native.sqlite3"
+        with sqlite3.connect(db.as_uri() + "?mode=rw", uri=True) as conn:
+            conn.execute("INSERT OR REPLACE INTO prefs(name,payload_json,updated_at) VALUES (?,?,?)",
+                         ("nativeAppearance", json.dumps(dict(autoLyrics=False, autoArt=False,
+                                                              startupAnimation=False)), 0))
+        conn.close()
         proc = subprocess.Popen([args.exe.resolve(), "--profile", folder, *files], stdout=log, stderr=log)
         try:
             run(proc, folder)

@@ -59,6 +59,35 @@ impl Catalog {
             search,
         }
     }
+    fn is_broken(&self, i: usize) -> bool {
+        let t = &self.songs[i];
+        self.history
+            .borrow()
+            .get(&i)
+            .map(|x| x.1)
+            .unwrap_or_else(|| {
+                t.broken.as_ref().is_some_and(|b| b.is_broken)
+                    || matches!(
+                        t.availability.as_str(),
+                        "broken" | "missing" | "unsupported" | "permission-required"
+                    )
+            })
+    }
+
+    pub fn random_pool(&self) -> Vec<String> {
+        let mut ids: Vec<_> = self
+            .songs
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !self.is_broken(*i))
+            .map(|(_, t)| t.id.clone())
+            .collect();
+        if ids.is_empty() {
+            ids.extend(self.songs.iter().map(|t| t.id.clone()));
+        }
+        ids
+    }
+
     pub fn track(&self, id: &str) -> Option<&TrackDto> {
         self.by_id.get(id).map(|&n| &self.songs[n])
     }
@@ -131,13 +160,7 @@ impl Catalog {
                 && match page {
                     "Liked Songs" => t.is_liked,
                     "Recent" | "HomeRecent" => last(i).is_some(),
-                    "Broken" => history.get(&i).map(|x| x.1).unwrap_or(
-                        t.broken.is_some()
-                            || matches!(
-                                t.availability.as_str(),
-                                "broken" | "missing" | "unsupported" | "permission-required"
-                            ),
-                    ),
+                    "Broken" => self.is_broken(i),
                     _ => true,
                 }
         });
@@ -286,6 +309,7 @@ impl Rows {
 
     pub fn show_image(&self, i: usize, pic: slint::Image) {
         let mut pictures = self.pictures.borrow_mut();
+        pictures.retain(|(row, _)| *row != i);
         if pictures.len() >= 80 {
             pictures.pop_front();
         }
@@ -367,6 +391,28 @@ impl Model for Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn random_playback_skips_known_failures_until_every_track_is_unavailable() {
+        let catalog = Catalog::new(
+            ["missing", "available", "unsupported"]
+                .into_iter()
+                .map(|state| TrackDto {
+                    id: state.into(),
+                    availability: state.into(),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+        assert_eq!(catalog.random_pool(), ["available"]);
+        catalog.history.borrow_mut().insert(1, (None, true));
+        assert_eq!(
+            catalog.random_pool(),
+            ["missing", "available", "unsupported"]
+        );
+        catalog.history.borrow_mut().insert(0, (Some(5), false));
+        assert_eq!(catalog.random_pool(), ["missing"]);
+    }
+
     #[test]
     fn playlist_tiles_keep_empty_slots_and_share_first_track_artwork() {
         let catalog = Rc::new(Catalog::new(vec![TrackDto {

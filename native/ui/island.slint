@@ -3,9 +3,10 @@ component Meter inherits HorizontalLayout {
     in property <bool> playing;
     in property <bool> reduced;
     width:22px;height:16px;spacing:2px;alignment:center;
-    for level in [4,11,7,14,4]: Rectangle {
+    in property <float> position;
+    for bar in 5: Rectangle {
         width:2px;
-        Rectangle {height:root.playing ? level * 1px : 4px;background:#efeff4;border-radius:1px;
+        Rectangle {height:root.playing && !root.reduced ? 5px + mod(floor(root.position / 180) + bar * 2,5) * 2px : 4px;background:#efeff4;border-radius:1px;
             animate height {duration:root.reduced?0ms:160ms;easing:ease-out;}}
     }
 }
@@ -32,7 +33,7 @@ export component Island inherits Window {
         width:root.expanded?40px:22px;height:self.width;border-radius:root.expanded?9px:5px;
         animate x,y,width {duration:root.reduced?0ms:230ms;easing:ease-out;}
     }
-    Meter {reduced:root.reduced;x:root.expanded?296px:195px;y:root.expanded?22px:9px;playing:root.playing;
+    Meter {reduced:root.reduced;position:root.position;x:root.expanded?296px:195px;y:root.expanded?22px:9px;playing:root.playing;
         animate x,y {duration:root.reduced?0ms:230ms;easing:ease-out;}
     }
     if !root.expanded: Tool {

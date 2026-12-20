@@ -305,7 +305,13 @@ impl Panel {
         if self.ui.get_playing() != m.get_playing() {
             self.ui.set_playing(m.get_playing())
         }
-        if self.mode.get() == Mode::Expanded {
+        let expanded = self.mode.get() == Mode::Expanded;
+        if (expanded || (m.get_playing() && !m.get_reduced()))
+            && self.ui.get_position() != m.get_position()
+        {
+            self.ui.set_position(m.get_position())
+        }
+        if expanded {
             if self.ui.get_artist() != m.get_artist() {
                 self.ui.set_artist(m.get_artist())
             }
@@ -317,9 +323,6 @@ impl Panel {
             }
             if self.ui.get_duration() != m.get_duration() {
                 self.ui.set_duration(m.get_duration())
-            }
-            if self.ui.get_position() != m.get_position() {
-                self.ui.set_position(m.get_position())
             }
         }
     }

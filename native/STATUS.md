@@ -248,3 +248,11 @@ The previous local changes are included. The desktop tests used a disposable pro
 Local review folder under native/target is native-restoration-4c38321-local. Verify GMusicNative.exe SHA-256 9ecb629eeb4ac6348bd3bc7692442dd0e8589665409f777893654a6cce9b8c83. Use a new --profile directory. The ZIP name uses the documentation commit. Do not use the old installer hashes for this build.
 
 Next review should compare transparent cover bounds and hover controls, exercise unsupported graphics and device changes, and profile the 122.84 MiB playback working set. Check the open matrix rows before approval. Keep the restoration brief while material parity gaps remain.
+
+## Follow-up from 5a1aefd
+
+On dev/native-v2, music-6tw. Reuse the R0 tag, isolated six-track profile and prior Windows comparisons. Check R1 recovery, profile R2 working set, compare R3 and R4 player, hover and multiline geometry in ui/main.slint, then verify remaining R5–R7 interactions and R8 build and portable. Keep live accounts, physical hardware and installer gates open.
+
+R1–R7 follow-up. The old portable exited the entire player on Escape from Lyrics. The portable settings test lost visualMode and the artwork tests reproduced deep copies and repeated first-page submissions. Focused cache and recovery checks now pass. Changed actions, main, migration, model, operations, visual, Island, Slint UI and the Windows and migration tests. R8 next, run release verification, matched Windows captures and packaging. The review PC was heavily loaded during compilation. Record playback separately.
+
+R8 first pass. Release tests passed (174 plus one Windows device test), as did Island, search, batch add and both drag workflows. Import and Escape passed after updating the old Import location. The reference run then failed before Duration sort because Broken displaced the remembered library tab. R2 Full measured 147.36 MiB versus 114.45 in Balanced. Replace the expensive animated blur, fix the route, selection marks and wrapped lyric placement, then rerun the affected checks.

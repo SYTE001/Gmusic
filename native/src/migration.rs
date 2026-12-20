@@ -36,6 +36,14 @@ pub fn motion_mode(value: &Value) -> &'static str {
     }
 }
 
+pub fn visual_mode(value: &Value) -> &'static str {
+    match value.as_str() {
+        Some("lite") => "lite",
+        Some("balanced") => "balanced",
+        _ => "full",
+    }
+}
+
 const ART: &str = "persistent-artwork-v1";
 pub struct Preview {
     pub summary: String,
@@ -308,7 +316,34 @@ impl Preview {
             session.index = 0;
             session.position_ms = 0
         }
-        let appearance = json!({"light":prefs["theme"]=="light","systemTheme":prefs["theme"]=="system","ambient":prefs["appearancePreset"]=="soft-ambient","reduced":motion_mode(&prefs["reducedMotion"]),"centered":prefs["lyricAlignment"]=="center","size":prefs["lyricFontSize"].as_i64().unwrap_or(24).clamp(18,32)});
+        // V1 uses named font sizes. Native exports also support exact pixel values.
+        let size = match prefs["lyricFontSize"].as_str() {
+            Some("sm") => 26,
+            Some("md") => 32,
+            Some("lg") => 36,
+            _ => prefs["lyricFontSize"].as_i64().unwrap_or(24).clamp(18, 36),
+        };
+        let appearance = json!({
+            "light": prefs["theme"] == "light",
+            "systemTheme": prefs["theme"] == "system",
+            "ambient": prefs["appearancePreset"] == "soft-ambient",
+            "reduced": motion_mode(&prefs["reducedMotion"]),
+            "visualMode": visual_mode(&prefs["visualMode"]),
+            "artTint": prefs["artworkTint"] != false,
+            "startupAnimation": prefs["showStartupAnimation"] != false,
+            "autoArt": prefs["autoArt"] != false,
+            "autoLyrics": prefs["autoFetchLyrics"] != false,
+            "dockMode": match prefs["miniPlayerMode"].as_str() {
+                Some("expanded") => "Expanded",
+                Some("standard") => "Standard",
+                Some("compact") => "Compact",
+                _ => "Auto",
+            },
+            "lineByLine": prefs["lyricsStyle"] != "word",
+            "centered": prefs["lyricAlignment"] == "center",
+            "lyricSpacing": prefs["lyricLineSpacing"].as_f64().unwrap_or(1.5).clamp(1.1,2.2),
+            "size": size,
+        });
         drop(db);
         let size = to
             .metadata()?
@@ -386,9 +421,18 @@ impl Preview {
                     }
                 }
             }
+            // A backup can disable discovery, but never undo a local opt-out.
+            // Read at confirmation so changes made since preview also win.
+            let local = repo::get_pref_json(&tx, "nativeAppearance")?.unwrap_or_default();
+            let mut appearance = self.appearance;
+            for key in ["autoArt", "autoLyrics"] {
+                if local[key] == false {
+                    appearance[key] = json!(false);
+                }
+            }
             for (key, value) in [
                 ("native-session", serde_json::to_value(self.session)?),
-                ("nativeAppearance", self.appearance),
+                ("nativeAppearance", appearance),
                 ("native-import", json!(true)),
             ] {
                 tx.execute("INSERT OR REPLACE INTO main.prefs(name,payload_json,updated_at) VALUES (?,?,?)",rusqlite::params![key,value.to_string(),repo::now_ms()])?;
@@ -459,6 +503,14 @@ pub fn export(l: &Library, path: &Path) -> Result<String> {
         "shuffle": s.shuffle,
         "repeatMode": s.repeat,
         "reducedMotion": motion_mode(&p["reduced"]),
+        "visualMode": visual_mode(&p["visualMode"]),
+        "showStartupAnimation": p["startupAnimation"] != false,
+        "artworkTint": p["artTint"] != false,
+        "autoArt": p["autoArt"] != false,
+        "autoFetchLyrics": p["autoLyrics"] != false,
+        "miniPlayerMode": p["dockMode"].as_str().unwrap_or("Auto").to_ascii_lowercase(),
+        "lyricsStyle": if p["lineByLine"] == true { "line" } else { "word" },
+        "lyricLineSpacing": p["lyricSpacing"].as_f64().unwrap_or(1.5),
         "lyricFontSize": p["size"].as_u64().unwrap_or(24),
         "lyricAlignment": if p["centered"] == true { "center" } else { "left" }
     });

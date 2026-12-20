@@ -184,6 +184,14 @@ impl App {
                     ],
                 );
             }
+            "random" => {
+                let songs = self.catalog.random_pool();
+                if songs.is_empty() {
+                    return Err("Add music to your library first.".into());
+                }
+                let start = (uuid::Uuid::new_v4().as_u128() % songs.len() as u128) as usize;
+                return send(Cmd::Start(songs, start));
+            }
             "toggle" => return send(Cmd::Toggle),
             "next" => return send(Cmd::Next),
             "previous" => return send(Cmd::Previous),
@@ -358,7 +366,7 @@ impl App {
                 }
                 let mut items = vec!["Play next", "Add to queue", "Add to playlist"];
                 if a == "current-options" {
-                    items.extend(["Open floating player", "Sleep timer"]);
+                    items.extend(["Open queue", "Open floating player", "Sleep timer"]);
                 }
                 if page.as_str() == "Playlist" {
                     if index > 0 {
@@ -530,6 +538,10 @@ impl App {
             return Err("Song no longer available.".into());
         }
         match choice.as_str() {
+            "Open queue" => {
+                u.invoke_dismiss();
+                u.set_queue_open(true);
+            }
             "Open floating player" => {
                 u.invoke_dismiss();
                 u.set_island_open(true);

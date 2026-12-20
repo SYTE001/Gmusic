@@ -30,6 +30,15 @@ fn portable_is_metadata_only_and_never_replaces() {
     let mut data = backup();
     data["preferences"]["reducedMotion"] = json!("on");
     data["preferences"]["appearancePreset"] = json!("soft-ambient");
+    data["preferences"]["visualMode"] = json!("lite");
+    data["preferences"]["autoArt"] = json!(false);
+    data["preferences"]["autoFetchLyrics"] = json!(false);
+    data["preferences"]["showStartupAnimation"] = json!(false);
+    data["preferences"]["artworkTint"] = json!(false);
+    data["preferences"]["miniPlayerMode"] = json!("expanded");
+    data["preferences"]["lyricsStyle"] = json!("line");
+    data["preferences"]["lyricFontSize"] = json!(36);
+    data["preferences"]["lyricLineSpacing"] = json!(1.9);
     data["tracks"][0]["desktopPath"] = json!("C:/unexpected.wav");
     fs::write(&file, data.to_string()).unwrap();
     let p = Preview::read(&l, &file).unwrap();
@@ -58,12 +67,44 @@ fn portable_is_metadata_only_and_never_replaces() {
         .unwrap()
         .unwrap();
     assert_eq!(restored["ambient"], true);
+    assert_eq!(restored["visualMode"], "lite");
+    assert_eq!(restored["autoArt"], false);
+    assert_eq!(restored["autoLyrics"], false);
+    assert_eq!(restored["artTint"], false);
+    assert_eq!(restored["startupAnimation"], false);
+    assert_eq!(restored["dockMode"], "Expanded");
+    assert_eq!(restored["lineByLine"], true);
+    assert_eq!(restored["size"], 36);
+    assert_eq!(restored["lyricSpacing"], 1.9);
     assert_eq!(restored["reduced"], "on");
     assert!(
         !fs::read_to_string(exported)
             .unwrap()
             .contains("desktopPath")
     );
+}
+#[test]
+fn import_honors_local_discovery_opt_out_at_confirmation() {
+    let root = tempfile::tempdir().unwrap();
+    let mut target = Library::open(&root.path().join("empty")).unwrap();
+    let file = root.path().join("v1.json");
+    let mut data = backup();
+    data["preferences"]["autoFetchLyrics"] = json!(true);
+    fs::write(&file, data.to_string()).unwrap();
+    let preview = Preview::read(&target, &file).unwrap();
+    repo::put_pref_json(
+        &mut target.db,
+        "nativeAppearance",
+        &json!({"autoArt":false,"autoLyrics":false}),
+    )
+    .unwrap();
+    preview.apply(&mut target).unwrap();
+    let p = repo::get_pref_json(&target.db, "nativeAppearance")
+        .unwrap()
+        .unwrap();
+    assert_eq!(p["autoArt"], false);
+    assert_eq!(p["autoLyrics"], false);
+    assert_eq!(p["lineByLine"], true);
 }
 #[test]
 fn invalid_backup_and_late_conflict_leave_target_intact() {

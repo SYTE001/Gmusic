@@ -229,35 +229,61 @@ pub fn statistics(lib: &Library) -> rusqlite::Result<String> {
 }
 
 pub fn recover_covers(
-    lib: &Library,
+    lib: &mut Library,
     sender: &crate::discovery::CoverJobs,
 ) -> Result<String, String> {
     // Exclude protected and stored artwork without loading blobs. Backpressure
     // must never make the library wait for the network.
-    const SQL: &str = "SELECT t.id FROM tracks t LEFT JOIN artwork_refs a ON t.id=a.track_id
-        WHERE a.track_id IS NULL AND coalesce(t.custom_artwork,0)=0 ORDER BY t.added_at DESC";
-    let mut stmt = lib.db.prepare(SQL).map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|e| e.to_string())?;
+    // Resume after the last submitted row even if it had no online match.
+    // The stable tie-breaker matters for tracks imported together.
+    const KEY: &str = "nativeArtworkCursor";
+    let cursor = gmusic_probe::persistence::repository::get_pref_json(&lib.db, KEY)?
+        .and_then(|v| serde_json::from_value::<(i64, String)>(v).ok());
     let mut queued = 0;
-    for row in rows {
-        let id = row.map_err(|e| e.to_string())?;
-        let query = media::prepare_cover(&lib.db, &lib.art, &id)?;
-        if !query.searchable() {
-            continue;
+    let mut last = cursor;
+    let mut more = false;
+    {
+        let mut stmt = lib
+            .db
+            .prepare(
+                "SELECT t.added_at, t.id FROM tracks t LEFT JOIN artwork_refs a ON t.id=a.track_id
+             WHERE a.track_id IS NULL AND coalesce(t.custom_artwork,0)=0
+             AND (?1 IS NULL OR (t.added_at,t.id) < (?1,?2))
+             ORDER BY t.added_at DESC,t.id DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(
+                rusqlite::params![last.as_ref().map(|v| v.0), last.as_ref().map(|v| &v.1)],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+            )
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (added, id) = row.map_err(|e| e.to_string())?;
+            let query = media::prepare_cover(&lib.db, &lib.art, &id)?;
+            if !query.searchable() {
+                continue;
+            }
+            if queued == 24 || sender.capacity() == 0 {
+                more = true;
+                break;
+            }
+            sender
+                .try_send((id.clone(), query))
+                .map_err(|_| "Artwork queue unavailable. Try again.")?;
+            last = Some((added, id));
+            queued += 1;
         }
-        if sender.capacity() == 0 || queued == 24 {
-            return Ok(format!(
-                "Queued {queued} artwork searches. More tracks remain."
-            ));
-        }
-        sender
-            .try_send((id, query))
-            .map_err(|_| "Artwork queue unavailable. Try again.")?;
-        queued += 1;
     }
-    Ok(format!("Queued {queued} artwork searches."))
+    let resume = if more { last } else { None };
+    gmusic_probe::persistence::repository::put_pref_json(
+        &mut lib.db,
+        KEY,
+        &serde_json::json!(resume),
+    )?;
+    let suffix = if more { " More tracks remain." } else { "" };
+    let noun = if queued == 1 { "search" } else { "searches" };
+    Ok(format!("Queued {queued} artwork {noun}.{suffix}"))
 }
 
 #[cfg(test)]
@@ -291,11 +317,21 @@ mod tests {
                 .starts_with("4 tracks · 0 stored audio files")
         );
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-        assert!(recover_covers(&lib, &tx).unwrap().contains("More tracks"));
+        assert!(
+            recover_covers(&mut lib, &tx)
+                .unwrap()
+                .contains("More tracks")
+        );
         assert_eq!(rx.try_recv().unwrap().0, "3");
+        // A no-match for the first item must not starve older missing covers.
+        assert_eq!(
+            recover_covers(&mut lib, &tx).unwrap(),
+            "Queued 1 artwork search."
+        );
+        assert_eq!(rx.try_recv().unwrap().0, "2");
         let (tx, mut rx) = tokio::sync::mpsc::channel(4);
         assert_eq!(
-            recover_covers(&lib, &tx).unwrap(),
+            recover_covers(&mut lib, &tx).unwrap(),
             "Queued 2 artwork searches."
         );
         assert_eq!(rx.try_recv().unwrap().0, "3");

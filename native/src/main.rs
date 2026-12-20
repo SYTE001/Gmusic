@@ -56,7 +56,7 @@ fn hwnd(u: &impl ComponentHandle) -> isize {
         _ => 0,
     }
 }
-fn image(p: Picture) -> Image {
+fn image(p: Arc<Picture>) -> Image {
     Image::from_rgba8(
         slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
             &p.bytes, p.width, p.height,
@@ -83,9 +83,10 @@ enum Reply {
     Updated(String, bool),
     History(Box<gmusic_probe::persistence::models::TrackDto>),
     Library(Catalog, Vec<PlaylistDto>, HashMap<String, Input>),
-    Init(Session, serde_json::Value),
-    Details(String, Option<TrackLyricsDto>, Option<Picture>),
-    Thumb(u64, i32, usize, String, Picture),
+    Appearance(serde_json::Value),
+    Init(Session),
+    Details(String, Option<TrackLyricsDto>, Option<Arc<Picture>>),
+    Thumb(u64, i32, usize, String, Arc<Picture>),
     Done(String, Result<String, String>),
     Pick(String, String, Result<Vec<PathBuf>, String>),
 }
@@ -175,8 +176,11 @@ impl App {
                 let result = gmusic_probe::import::import(&mut lib.db, &lib.art, &files);
                 let _ = send.send(Reply::Done("audio".into(), result));
             }
+            // Apply discovery opt-outs before any visible row asks for art.
+            send.send(Reply::Appearance(appearance))
+                .map_err(|e| e.to_string())?;
             snapshot(lib, &worker.lock().unwrap(), &send)?;
-            send.send(Reply::Init(lib.session()?, appearance))
+            send.send(Reply::Init(lib.session()?))
                 .map_err(|e| e.to_string())
         })?;
         Ok(Self {
@@ -213,7 +217,7 @@ impl App {
             "dockMode":u.get_dock_mode().as_str(), "systemTheme":u.get_system_theme(), "artTint":u.get_art_tint(),
             "startupAnimation":u.get_startup_animation(), "autoArt":u.get_auto_art(), "autoLyrics":u.get_auto_lyrics(),
             "collapsed":u.get_collapsed(), "sort":u.get_sort().as_str(),
-            "light":u.get_light(), "ambient":u.get_ambient(),
+            "light":u.get_light(), "ambient":u.get_ambient(), "visualMode":u.get_visual_mode().as_str(),
             "reduced":u.get_motion_mode().as_str(), "centered":u.get_centered(), "size":u.get_lyric_size(), "lineByLine":u.get_line_by_line(), "lyricSpacing":u.get_lyric_spacing()
         });
         self.db
@@ -598,13 +602,15 @@ impl App {
                         let msg = outcome?;
                         if !matches!(a.as_str(), "backup" | "export") {
                             art.lock().unwrap().invalidate(&id);
+                            if importing {
+                                let appearance = repo::get_pref_json(&l.db, "nativeAppearance")?
+                                    .unwrap_or_default();
+                                tx.send(Reply::Appearance(appearance))
+                                    .map_err(|e| e.to_string())?;
+                            }
                             snapshot(l, &ops, &tx)?;
-                            if a == "import-confirm" {
-                                let _ = tx.send(Reply::Init(
-                                    l.session()?,
-                                    repo::get_pref_json(&l.db, "nativeAppearance")?
-                                        .unwrap_or_default(),
-                                ));
+                            if importing {
+                                let _ = tx.send(Reply::Init(l.session()?));
                             }
                         }
                         return Ok(msg);
@@ -649,7 +655,7 @@ impl App {
                     }
                 }
             }
-            Reply::Init(s, p) => {
+            Reply::Appearance(p) => {
                 u.set_sort(p["sort"].as_str().unwrap_or("Added").into());
                 u.set_light(p["light"] == true);
                 u.set_system_theme(p["systemTheme"] == true);
@@ -660,6 +666,7 @@ impl App {
                 u.set_dock_mode(mode.into());
                 u.set_art_tint(p["artTint"] != false);
                 u.set_ambient(p["ambient"] == true);
+                u.set_visual_mode(migration::visual_mode(&p["visualMode"]).into());
                 u.set_motion_mode(migration::motion_mode(&p["reduced"]).into());
                 u.set_startup_animation(p["startupAnimation"] != false);
                 u.set_centered(p["centered"] == true);
@@ -673,8 +680,8 @@ impl App {
                 u.set_auto_art(self.auto_art);
                 u.set_auto_lyrics(p["autoLyrics"] != false);
                 u.set_lyric_size(p["size"].as_i64().unwrap_or(32).clamp(18, 36) as i32);
-                self.transport.send(Cmd::Restore(s))?
             }
+            Reply::Init(s) => self.transport.send(Cmd::Restore(s))?,
             Reply::Library(c, ps, inputs) => {
                 self.transport.send(Cmd::Sources(inputs))?;
                 self.catalog = Rc::new(c);
@@ -1288,6 +1295,27 @@ fn main() {
 #[cfg(test)]
 mod shutdown_tests {
     use super::*;
+    #[test]
+    fn discovery_preferences_precede_the_first_catalog() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(temp.path()).unwrap();
+        repo::put_pref_json(
+            &mut lib.db,
+            "nativeAppearance",
+            &serde_json::json!({"autoArt":false, "autoLyrics":false}),
+        )
+        .unwrap();
+        drop(lib);
+        let mut app = App::new(temp.path().to_owned(), vec![]).unwrap();
+        let receive = || app.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(receive(), Reply::Startup { .. }));
+        assert!(
+            matches!(receive(), Reply::Appearance(p) if p["autoArt"] == false && p["autoLyrics"] == false)
+        );
+        assert!(matches!(receive(), Reply::Library(..)));
+        assert!(matches!(receive(), Reply::Init(..)));
+        app.shutdown().unwrap();
+    }
     #[test]
     fn close_during_confirm_does_not_erase_imported_volume() {
         let temp = tempfile::tempdir().unwrap();

@@ -1,6 +1,6 @@
 # Windows parity comparison
 
-See [the most recent Windows comparison](#windows-restoration-review) for current evidence. Older screenshots, metrics and hashes apply only to their named builds.
+See [the most recent Windows comparison](#native-follow-up-against-v120) for current evidence. Older screenshots, metrics and hashes apply only to their named builds.
 
 The review branch is dev/native-v2. The previous preview at 958e2cc failed manual acceptance. Compilation, CI and installer smoke results do not close the three reopened gates.
 
@@ -348,3 +348,23 @@ Process CPU time divided by elapsed time and logical CPU count. Mean working set
 | Minimized | 6 | 0.390% | 117.57 MiB |
 
 From native, cargo fmt -- --check and git diff --check passed. Cargo used --release --locked --offline -j 2 for build and test. Library 112 passed, the one ignored windows_playback test passed separately with PROBE_MP3 set to a silent 90-second fixture. Application 39, codecs 13 and migration 7 passed. Run python -B tests/window_smoke.py GMusicNative.exe with --island, --require-gpu or --software separately. The GPU check verifies context initialization. The draw log and motion recording verify actual playback rendering. The local capture helper target/parity/restoration_final.py and baseline profile are outside Git.
+
+## Native follow-up against v1.2.0
+
+Resumed from 5a1aefd on dev/native-v2. The remote draft head matched the clean native checkout. The v1.2.0 tag resolves to c13cfc4 and its src and src-tauri match the native branch. The separate offline UX worktree and installed app are excluded. Reuse the paired Windows reference captures above. The following rows supersede historical open items for the named controls only.
+
+| Phase and priority | V1 owner | Native owner | Behavior and review status |
+| --- | --- | --- | --- |
+| R0 P1 | Windows v1.2.0, AppShell | Main, tests/parity_windows.py | The reference is the isolated V1 Windows capture. Compare both client sizes at 96 DPI. |
+| R1 P1 | artworkService, lyricsService, MatchPickerDialog | media.rs, discovery.rs, operations.rs | Artist, title, album, duration, difference, provider and capability inform selection. V1 offers selection without a lyric-text preview. The missing-cover batch resumes after the last submitted song using added time and ID. A capacity-one test reproduces starvation after an unmatched first request. The count describes submissions only. |
+| R2 P1 | AmbientBackdrop, FullscreenAmbient, visualMode | warp.rs, visual.rs, Main | V1 uses a static page crop outside Now Playing. Full and Balanced keep the GL warp during visible playback and pause. Lite and reduced motion use a static cover. Full adds the player shadow. Native does not execute browser effect scripts or reproduce CSS glass filters. |
+| R2 P1 | Artwork, artworkCache | ArtCache, Rows::show_image | Decoded player covers are shared across worker replies. Only one full-size cover remains in the worker cache, with the existing 16 MiB overall limit. A repeated row replaces the prior image. The UI still owns its own Slint images. The regression checks allocation identity and eviction with an outstanding reader. |
+| R3 P1 | NowPlayingPage desktop layout, Artwork | Cover, Seek, Transport | Match object-cover, 94% paused scale, centered header between the close and right actions, and 44 px time columns. Escape unwinds Lyrics to Now Playing before leaving the player. Queue remains available with Q and in Track options. |
+| R3 P1 | LyricsView, AmllLyricPlayer | Main verses, App::sync | Timed rows still read the native clock. Follow requests include the active row after neighbors to protect wrapped lines. Controls appear on hover or keyboard focus. Slint uses row scrolling and timed word color instead of the V1 scroll transform and word reveal. |
+| R4 P2 | Sidebar, Windows musicOnly search, IntroSplash | Main, palette.rs, intro.rs | Collapsible navigation, startup preference, search and music-only result selection retained. Compare keyboard focus and real window hit targets. Windows font metrics and native menu layout differ. |
+| R5 P1 | LibraryPage, PlaylistDetailPage | Catalog::view, App::navigate, actions.rs | Six sort keys, remembered library offsets, grouped albums, recent history, likes, selection, membership and drag order. The V1 album action starts playback and Artists uses a generic icon. Native text sorting still differs from locale-aware numerical ordering. |
+| R6 P1 | playbackStore, queue.ts, commands.ts | transport.rs, Catalog::random_pool | Play Random uses the same filtered IDs for the selected index and queue. Known native failures are excluded unless all tracks are unavailable. The queue drawer retains explicit move buttons and drag handles. Volume stays inline. |
+| R7 P1 | SettingsPage, buildCommandCatalog | Main Settings, App::action | The shipped desktop settings list runs commands, without key rebinding. Navigation, current track controls, queue, playlist creation and random playback use the existing callbacks. Visual quality remains independent of reduced motion. |
+| R7 P1 | Notch | island.rs, island.slint, mode.rs | Compact and expanded meters use playback position. Paused and reduced-motion meters stay still. Native region transitions remain discrete around the animated content. |
+| R8 P1 | backupService, app preferences | migration.rs, App::reply | Portable round trips include quality, startup, artwork tint, dock, lyric style, spacing and discovery switches. V1 named lyric sizes map to 26, 32 and 36 px within native limits. A local discovery opt-out wins at import confirmation. Preferences arrive before the library, and sources still arrive before session restore. |
+| R8 P1 | cloudStore, migrationService | cloud.rs, cloud/sync.rs, library.rs | Offline tests cover origin and ownership checks, conflicting updates, rejected local paths, account binding, migration integrity and rollback. No live credentials, uploads or production records used. Keep V1 and web available for cloud-only libraries. |

@@ -6,9 +6,9 @@ use gmusic_probe::{
     persistence::{models::TrackLyricsDto, repository},
 };
 use image::{ImageReader, Limits};
-use std::{collections::VecDeque, fmt::Write, io::Cursor};
+use std::{collections::VecDeque, fmt::Write, io::Cursor, sync::Arc};
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Picture {
     pub bytes: Vec<u8>,
     pub width: u32,
@@ -174,7 +174,7 @@ impl Picture {
 struct Entry {
     id: String,
     size: u32,
-    picture: Option<Picture>,
+    picture: Option<Arc<Picture>>,
 }
 
 impl Entry {
@@ -199,7 +199,12 @@ pub struct ArtCache {
 }
 
 impl ArtCache {
-    pub fn load(&mut self, lib: &Library, id: &str, size: u32) -> Result<Option<Picture>, String> {
+    pub fn load(
+        &mut self,
+        lib: &Library,
+        id: &str,
+        size: u32,
+    ) -> Result<Option<Arc<Picture>>, String> {
         let size = size.clamp(1, 1024);
         if let Some(i) = self
             .entries
@@ -213,7 +218,14 @@ impl ArtCache {
         }
         let picture = repository::get_artwork(&lib.db, &lib.art, id)?
             .map(|a| Picture::decode(&a.bytes, size))
-            .transpose()?;
+            .transpose()?
+            .map(Arc::new);
+        // Only the current player needs a large decoded cover. The UI owns
+        // its transition images, so evict old player pixels before caching.
+        if size >= 600 {
+            self.entries.retain(|e| e.size < 600);
+            self.bytes = self.entries.iter().map(Entry::bytes).sum();
+        }
         let entry = Entry {
             id: id.to_owned(),
             size,
@@ -477,5 +489,15 @@ mod tests {
         cache.invalidate("test");
         assert_eq!(cache.bytes, 0);
         assert!(Picture::decode(&[0; 256], 32).is_err());
+        let player = cache.load(&lib, "test", 600).unwrap().unwrap();
+        let hit = cache.load(&lib, "test", 600).unwrap().unwrap();
+        assert_eq!(
+            player.bytes.as_ptr(),
+            hit.bytes.as_ptr(),
+            "cache hit copied player pixels"
+        );
+        cache.load(&lib, "test", 640).unwrap();
+        assert_eq!(cache.entries.iter().filter(|e| e.size >= 600).count(), 1);
+        assert_eq!(player.bytes.len(), 80 * 40 * 4);
     }
 }
