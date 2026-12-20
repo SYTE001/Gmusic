@@ -1,6 +1,16 @@
 # Windows parity comparison
 
-See [the most recent Windows comparison](#native-follow-up-against-v120) for current evidence. Older screenshots, metrics and hashes apply only to their named builds.
+## Player and lyric follow-up
+
+The previous list requested instant visibility and animated the same offset. Highlighting changed the font size and available width, so wrapped rows could change height mid-transition. The native view now uses the laid-out row positions, one animated offset and fixed text metrics. Manual scrolling temporarily suspends follow. The native audio clock still selects lines and real word timestamps.
+
+[Frame displacement](review/refinement49/motion.csv) comes from a 1200 × 680 Windows playback capture of synthetic numbered lyrics every 850 ms, with every fourth entry wrapping to three lines. The 5.19 s sample contains 78 frames and six advances. Matching horizontal text edges across successive frames (normalized correlation of row counts within ±70 px) measured 565 px upward and zero downward steps. This measures sampled text movement, not display frame rate. The local lossless recording remains in `target/parity/parity49-jitter-1797771811251709000/motion.webp`. The capture preceded the final pre-roll reset and control polish.
+
+Windows 96 DPI, Intel HD 520 OpenGL, isolated synthetic profiles. Source 59732bc passed `python -B tests/parity_windows.py target/GMusicUi49.exe target/parity/refine49-final`, including manual scroll and return, offsets, centered transport and queue at 1200 × 680 and [1366 × 768](review/refinement49/wide.png). Additional checks covered rapid seeks, [volume](review/refinement49/volume.png) drag (32.8%), wheel (37.8%), mute, Escape, fullscreen restore, and [light Settings](review/refinement49/settings.png) persistence. The dock uses translucent composition over the existing scene. No new blur pass.
+
+Synthetic provider cache tests during development verified automatic attachment from Home, two identical records yielding one [preview and selection](review/refinement49/matches.png), and both saves in SQLite. The native UI uses English. Live providers, physical high DPI, unusually long documents (all lyric rows are laid out), and exact parity remain unverified. Offline and unreachable hosts may share the same provider error.
+
+At 1200 × 680 after resize and warm-up, mean working set and CPU were 115.63 MiB / 2.91% playing (15 s) and 113.02 MiB / 0.71% minimized (6 s), versus 115.12 / 2.76% and 100.71 / 0.65% previously. Earlier sampling without that warm-up gave 123.72 / 3.53% and 112.48 / 1.04%. Minimized memory remains above baseline. These are short local observations. The earlier library run passed 114 tests with one ignored, then 13 targeted media tests passed including tempo guards. Formatting and diff checks passed.
 
 The review branch is dev/native-v2. The previous preview at 958e2cc failed manual acceptance. Compilation, CI and installer smoke results do not close the three reopened gates.
 

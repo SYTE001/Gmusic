@@ -1,6 +1,8 @@
 # Native parity worktree • active handoff
 
-Latest tested application source is cf49909 on dev/native-v2, draft PR #49. Start at [current Windows evidence](PARITY.md#native-follow-up-against-v120) and [current handoff](#windows-follow-up-handoff). Old installer hashes and previous performance results describe earlier builds.
+Latest tested native source is 59732bc on dev/native-v2, draft PR #49. See [the player and lyric checks](PARITY.md#player-and-lyric-follow-up). Earlier portable hashes and benchmarks apply only to those builds.
+
+The focused follow-up covers wrapped lyric motion, cached match selection, embedded lyrics on import, a centered dock with vertical volume, fullscreen, and Settings. Build from native with `cargo build --release --locked --offline -j 2`. Run `python -B tests/parity_windows.py target/release/gmusic-probe.exe target/parity/new-review` with an unused output directory. This creates an isolated synthetic profile. Review remains open for minimized memory, very long lyric documents, live providers and broader visual acceptance. No installer or release changes.
 
 # Native parity review — acceptance reopened
 
