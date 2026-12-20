@@ -1,6 +1,6 @@
 # Native parity worktree • active handoff
 
-Latest tested source is 29a699c on dev/native-v2, draft PR #49. Start at [Windows restoration review](PARITY.md#windows-restoration-review) and the final section below. The installed v1 application and user storage are out of scope. The numbered phase history and old installer hashes describe earlier builds.
+Latest tested application source is cf49909 on dev/native-v2, draft PR #49. Start at [current Windows evidence](PARITY.md#native-follow-up-against-v120) and [current handoff](#windows-follow-up-handoff). Old installer hashes and previous performance results describe earlier builds.
 
 # Native parity review — acceptance reopened
 
@@ -260,3 +260,15 @@ R8 first pass. Release tests passed (174 plus one Windows device test), as did I
 After ac0c09f, wrapped seeks at 1200 by 680 follow the 36% anchor. Selection marks, playlist drag, Lite and software timed seeks passed. Missing synthetic audio retained metadata and playback moved to the next song. New reproductions include incorrect numeric title order in model.rs and manual wheel browsing that never resumed on a paused 65-line fixture. Apply the timer fix in ui/main.slint, verify the new Windows regression and sample the final executable before packaging.
 
 The numeric-order regression failed with byte sorting and passed with Windows keys. All 42 binary tests passed. The 65-line manual-scroll capture returned to its original pixels at 51680 ms after starting the timer. The successful +500 ms notification intercepted the next offset click. Move player messages to the title area and recheck both offsets in SQLite. Intermediate Full playback measured 116.26 MiB on the new mask.
+
+## Windows follow-up handoff
+
+Application cf49909 follows ac0c09f on dev/native-v2. Scope includes R1 artwork recovery and preference safety, R2 shared decoded art and a single cover shadow mask, R3 measured lyric position, browsing recovery, offsets and Escape, R4–R7 selection, library navigation, Windows sorting, commands, random-play pool and Island meters. R8 produced an unsigned local review build. See [parity results, commands and open gates](PARITY.md#native-follow-up-against-v120) for exact coverage. Existing V1, web, production and unrelated worktree changes are untouched.
+
+176 distinct native tests passed across the suite, binary rerun and one Windows audio test. Desktop checks included both reference sizes, the 860 × 560 minimum, a 65-line paused scroll, missing-file relink and playlist and queue persistence. A capture at the exact monitor bounds showed stale content. The passing windowed run used a 12 px desktop inset and verified the actual rendered frame. Full animated playback at 1200 × 680 averaged 115.12 MiB and 2.755% CPU. This remains above the 60–100 MiB goal.
+
+Build from native using `cargo build --release --locked --offline -j 2`. Review `target/GMusic-Native-Parity-cf49909-x64.zip` locally. The GMusicNative.exe SHA-256 is `c9a17ef236e397f10119aa505b29c5a0c4610e2e14a798a4704c6bc881532061`. Use the isolated launch command in PREVIEW.md inside the ZIP.
+
+Draft only. Keep music-9az, music-4j4 and music-6ux open. Next check continuous word reveal, native Island morphing and hit regions, screen-sized presentation, large-library memory and long playback on hardware. Live provider, cloud, device, Windows 10, DPI, installer, signing and release acceptance remain open. Retain the temporary brief while these implementation differences are unresolved.
+
+Reopened the local ZIP, checked its CRCs and compared all 13 entries with their inputs. ZIP SHA-256 is `29cef04eb22fe7b4e23c2b06bce86cf052c3fe63a19ec3b1386e1e676839a7e9`. Windows reports NotSigned. The archive predates this checksum note.
