@@ -423,7 +423,12 @@ impl Ops {
                 };
                 format!(
                     "{artist} — {title}{album}\n{}{duration}{difference} · {}",
-                    label(&c.capability),
+                    match c.capability.as_str() {
+                        "word" => "Word synced",
+                        "line" => "Line synced",
+                        "instrumental" => "Instrumental",
+                        _ => "Plain",
+                    },
                     label(&r.provider)
                 )
             })

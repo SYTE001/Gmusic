@@ -95,6 +95,7 @@ enum Reply {
         String,
         Result<Box<gmusic_probe::media::LyricsMatches>, String>,
     ),
+    Attached(u64, String),
     Updated(String, bool),
     History(Box<gmusic_probe::persistence::models::TrackDto>),
     Library(Catalog, Vec<PlaylistDto>, HashMap<String, Input>),
@@ -108,7 +109,7 @@ enum Reply {
 impl Reply {
     fn attachment(generation: u64, id: String, result: Result<bool, String>) -> Self {
         let reason = match result {
-            Ok(true) => return Self::Updated(id, true),
+            Ok(true) => return Self::Attached(generation, id),
             Ok(false) => "Track or lyrics changed.".to_owned(),
             Err(error) => format!("Could not save lyrics. {error}"),
         };
@@ -125,7 +126,7 @@ fn automatic_search_reports_storage_failure_to_the_original_request() {
         );
     }
     assert!(
-        matches!(Reply::attachment(7, "a".into(), Ok(true)), Reply::Updated(id, true) if id == "a")
+        matches!(Reply::attachment(7, "a".into(), Ok(true)), Reply::Attached(7,id) if id == "a")
     );
 }
 
@@ -409,6 +410,7 @@ impl App {
                 u.invoke_dismiss();
             }
             self.pending_matches = None;
+            u.set_match_count(0);
             u.set_discovery_status(Default::default());
             u.set_cover_status(Default::default());
             u.set_track(id.as_str().into());
@@ -502,6 +504,7 @@ impl App {
             Ok(())
         })?;
         self.pending_matches = None;
+        u.set_match_count(0);
         self.manual_search = Some(request);
         u.set_discovery_status("Finding lyrics...".into());
         u.set_message("Searching lyrics providers...".into());
@@ -752,6 +755,13 @@ impl App {
             Reply::Updated(id, false) => {
                 self.cover_attempts.borrow_mut().remove(&id);
             }
+            Reply::Attached(generation, id)
+                if generation == self.discovery.lyrics.generation()
+                    && id == u.get_track().as_str() =>
+            {
+                u.set_message("Lyrics matched and saved".into());
+                self.details(u, id)?;
+            }
             Reply::Updated(id, true) => {
                 for (source, rows) in [
                     (0, &self.rows),
@@ -785,6 +795,13 @@ impl App {
                 u.set_message(Default::default());
                 u.set_discovery_status(Default::default());
                 let found = result?;
+                u.set_previews(list(
+                    found
+                        .previews()
+                        .into_iter()
+                        .map(SharedString::from)
+                        .collect(),
+                ));
                 let labels = self
                     .ops
                     .try_lock()
@@ -823,8 +840,16 @@ impl App {
                             })?;
                     }
                     Ok(found) if !found.result().candidates.is_empty() => {
+                        let n = found.result().candidates.len();
                         self.pending_matches = Some(found);
-                        u.set_discovery_status("Choose a lyrics match".into())
+                        u.set_match_count(n as i32);
+                        u.set_discovery_status(
+                            format!(
+                                "{n} close {} found",
+                                if n == 1 { "match" } else { "matches" }
+                            )
+                            .into(),
+                        )
                     }
                     Ok(found) => u.set_discovery_status(found.empty_status().into()),
                     Err(message) => u.set_discovery_status(message.into()),
@@ -833,6 +858,7 @@ impl App {
             Reply::Details(id, lyrics, pic) if id == u.get_track().as_str() => {
                 if lyrics.is_some() {
                     self.pending_matches = None;
+                    u.set_match_count(0);
                     u.set_discovery_status(Default::default());
                 }
                 if let Some(p) = pic {
@@ -905,6 +931,7 @@ impl App {
                 let msg = result?;
                 if a == "edit" || a == "relink" || a == "import-confirm" {
                     self.pending_matches = None;
+                    u.set_match_count(0);
                     self.cover_attempts.borrow_mut().clear();
                     u.set_discovery_status(Default::default());
                     self.details(u, u.get_track().to_string())?;
@@ -1200,7 +1227,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if a == "close" {
             let _ = slint::quit_event_loop();
         } else {
-            dialog::chrome(hwnd(&w.unwrap()), &a)
+            let ui = w.unwrap();
+            if a == "fullscreen" {
+                ui.set_fullscreen_active(!ui.get_fullscreen_active());
+                ui.window().set_fullscreen(ui.get_fullscreen_active());
+            } else {
+                dialog::chrome(hwnd(&ui), &a)
+            }
         }
     });
     let timer = slint::Timer::default();

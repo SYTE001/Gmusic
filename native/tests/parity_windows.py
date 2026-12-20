@@ -108,6 +108,13 @@ def run(proc, folder):
             wait_for(drawer_visible)
         else:
             capture(hwnd, path)
+        if name in {"1200-home", "1366-home"}:
+            with Image.open(path) as image:
+                cx, cy = image.width // 2, image.height - 48
+                # Only the transport disc should be bright in this strip.
+                strip = image.crop((cx - 40, cy - 3, cx + 40, cy + 3)).convert("L")
+                bounds = strip.point(lambda v: 255 if v > 200 else 0).getbbox()
+                assert bounds and abs(bounds[0] + bounds[2] - 80) <= 2, (name, bounds)
         print(name, flush=True)
 
     def tap(x, y, name=None):
@@ -127,7 +134,7 @@ def run(proc, folder):
     tap(80, 203, "import")
     tap(385, 296)
     time.sleep(.8)
-    tap(585, 630, "paused")
+    tap(600, 630, "paused")
     tap(130, 630)
     tap(1125, 65, "empty-lyrics")
     tap(674, 639)
@@ -172,7 +179,7 @@ def run(proc, folder):
     with Image.open(folder / "return-to-player.png") as image:
         assert image.crop((1080, 40, 1180, 88)).convert("L").getextrema()[1] > 150
         # Only the album stage centers the bright circular transport here.
-        center = image.crop((580, 597, 620, 630)).convert("L")
+        center = image.crop((563, 597, 603, 630)).convert("L")
         assert sum(center.histogram()[200:]) > 700
     tap(40, 65)
     tap(188, 285)
@@ -194,7 +201,7 @@ def run(proc, folder):
             (424, 135, "artists"), (75, 248, "broken"), (75, 331, "liked"),
             (75, 415, "recent"), (75, 455, "settings"), (w-105, 325, "ambient"),
             (w-180, 325, None), (75, 371, "playlist"), (75, 203, "restored-artists"), (272, 135, "songs"),
-            (850 if w == 1200 else 963, h-49, "queue"), (245, 385, None), (130, h-49, "player"),
+            (775 if w == 1200 else 893, h-49, "queue"), (245, 385, None), (130, h-49, "player"),
             (w-75, 65, "lyrics"), (40, 65, None)
         ]:
             tap(x, y, f"{w}-{label}" if label else None)

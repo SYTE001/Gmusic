@@ -207,6 +207,7 @@ pub struct Playback {
     pub sleep_until: Option<Instant>,
     pub sleep_after_track: bool,
     pub volume: f32,
+    last_audible: f32,
     pub muted: bool,
     stream: Option<Stream>,
     sink: Option<MixerDeviceSink>,
@@ -249,6 +250,7 @@ impl Default for Playback {
             sleep_until: None,
             sleep_after_track: false,
             volume: 1.,
+            last_audible: 0.9,
             muted: false,
             stream: None,
             sink: None,
@@ -338,12 +340,22 @@ impl Playback {
         self.set_gain(self.volume, self.muted);
         self.progress = (offset, Instant::now());
     }
+    pub fn toggle_mute(&mut self) {
+        if self.volume == 0. {
+            self.set_gain(self.last_audible, false);
+        } else {
+            self.set_gain(self.volume, !self.muted);
+        }
+    }
     pub fn set_gain(&mut self, volume: f32, muted: bool) {
         self.volume = if volume.is_finite() {
             volume.clamp(0., 1.)
         } else {
             0.
         };
+        if self.volume > 0. {
+            self.last_audible = self.volume;
+        }
         self.muted = muted;
         if let Some(s) = &self.stream {
             s.pipe
@@ -490,6 +502,18 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn speaker_restores_previous_gain_after_zero() {
+        let mut p = Playback::default();
+        p.set_gain(0.42, false);
+        p.set_gain(0., false);
+        p.toggle_mute();
+        assert_eq!((p.volume, p.muted), (0.42, false));
+        p.toggle_mute();
+        assert!(p.muted);
+        p.toggle_mute();
+        assert_eq!((p.volume, p.muted), (0.42, false));
+    }
     #[test]
     fn silence_is_not_playback_and_stale_output_stops() {
         let p = Arc::new(Pipe::new());

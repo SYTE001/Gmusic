@@ -308,6 +308,7 @@ impl App {
             "prefs" | "discovery-prefs" => {
                 if !u.get_auto_lyrics() && self.manual_search.is_none() {
                     self.pending_matches = None;
+                    u.set_match_count(0);
                     self.discovery.lyrics.reset();
                     u.set_discovery_status(Default::default());
                 }
@@ -428,6 +429,14 @@ impl App {
                             .try_lock()
                             .map_err(|_| "Library busy. Retry search.")?;
                         let found = self.pending_matches.take().unwrap();
+                        u.set_previews(crate::list(
+                            found
+                                .previews()
+                                .into_iter()
+                                .map(SharedString::from)
+                                .collect(),
+                        ));
+                        u.set_match_count(0);
                         let labels = ops.offer_matches(&current, *found)?;
                         let track = self.catalog.track(&current).ok_or("Select a song first.")?;
                         let (title, artist) = gmusic_probe::media::discovery_identity(track)

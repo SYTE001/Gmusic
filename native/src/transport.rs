@@ -299,7 +299,7 @@ impl Controller {
             Cmd::Gain(value) => self
                 .player
                 .set_gain(value, self.player.muted && value <= 0.),
-            Cmd::Mute => self.player.set_gain(self.player.volume, !self.player.muted),
+            Cmd::Mute => self.player.toggle_mute(),
             Cmd::Shuffle => self.player.queue.set_shuffle(!self.player.queue.shuffled),
             Cmd::Repeat => {
                 self.player.queue.repeat = match self.player.queue.repeat {

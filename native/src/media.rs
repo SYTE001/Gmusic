@@ -32,6 +32,23 @@ pub fn edit_lyrics(
     name: &str,
     text: &str,
 ) -> Result<TrackLyricsDto, String> {
+    store_text(conn, id, name, text, "manual")
+}
+
+pub(crate) fn import_embedded(conn: &mut Connection, id: &str, text: &str) -> Result<(), String> {
+    if db::get_lyrics(conn, id)?.is_none() {
+        store_text(conn, id, "Embedded lyrics", text, "embedded")?;
+    }
+    Ok(())
+}
+
+fn store_text(
+    conn: &mut Connection,
+    id: &str,
+    name: &str,
+    text: &str,
+    kind: &str,
+) -> Result<TrackLyricsDto, String> {
     track(conn, id)?;
     // Each leading timestamp can duplicate the entire line in an LRC.
     if text.len() > 2 * 1024 * 1024
@@ -65,7 +82,7 @@ pub fn edit_lyrics(
             lines: record.lines,
             skipped_lines: parsed.skipped_lines as i64,
             origin: Some(LyricOriginDto {
-                kind: "manual".into(),
+                kind: kind.into(),
                 capability: capability.into(),
                 fetched_at: db::now_ms(),
                 ..Default::default()
@@ -111,6 +128,20 @@ pub fn prepare_lyrics(conn: &Connection, id: &str) -> Result<LyricsLookup, Strin
 pub struct LyricsMatches {
     lookup: LyricsLookup,
     result: DiscoveryResult,
+}
+
+// The shared ranker strips bracketed qualifiers. Tempo edits can have
+// the same title and artist but a different lyric timeline.
+fn tempo_version(title: &str) -> (bool, bool) {
+    let title = lyrics::matching::normalize(title);
+    let words = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    (
+        words.contains(&"slowed"),
+        words.contains(&"spedup") || words.windows(2).any(|pair| pair == ["sped", "up"]),
+    )
 }
 
 fn revalidate_candidates(track: &TrackQuery, result: &mut DiscoveryResult) {
@@ -226,8 +257,12 @@ impl LyricsLookup {
             // ambiguity decisions even when a fresh ranking is more permissive.
             revalidate_candidates(&query, &mut result);
         }
-        if reversed {
-            for candidate in &mut result.candidates {
+        let version = tempo_version(&query.title);
+        result.candidates.retain(|candidate| {
+            version == tempo_version(candidate.record.track_name.as_deref().unwrap_or_default())
+        });
+        for candidate in &mut result.candidates {
+            if reversed || query.artist.is_empty() || candidate.capability == "instrumental" {
                 candidate.auto_acceptable = false;
             }
         }
@@ -243,6 +278,25 @@ impl LyricsMatches {
         &self.result
     }
 
+    pub fn previews(&self) -> Vec<String> {
+        self.result
+            .candidates
+            .iter()
+            .map(|candidate| {
+                candidate
+                    .record
+                    .lines
+                    .iter()
+                    .map(|line| line.text.trim())
+                    .filter(|s| !s.is_empty())
+                    .take(3)
+                    .map(|s| s.chars().take(96).collect::<String>())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .collect()
+    }
+
     pub fn empty_status(&self) -> &'static str {
         if self
             .result
@@ -251,6 +305,14 @@ impl LyricsMatches {
             .any(|e| e.contains("rate-limited"))
         {
             "Lyrics provider rate limit reached. Retry later."
+        } else if !self.result.errors.is_empty()
+            && self
+                .result
+                .errors
+                .iter()
+                .all(|e| e.contains("network request failed"))
+        {
+            "Offline or unreachable. Check your connection and retry."
         } else if !self.result.errors.is_empty() {
             "Lyrics lookup unavailable. Retry with Search online."
         } else if self.result.offline && !self.result.from_cache {
@@ -630,6 +692,49 @@ mod tests {
         assert!(!lyrics::matching::is_safe_match(&q, &record));
     }
 
+    #[test]
+    fn alternate_recordings_are_not_interchangeable() {
+        let regular = tempo_version("After Rain");
+        assert_ne!(regular, tempo_version("After Rain (SLOWED + Reverb)"));
+        assert_ne!(regular, tempo_version("After Rain [Sped-Up]"));
+        let query = TrackQuery {
+            id: "a".into(),
+            title: "After Rain".into(),
+            artist: "".into(),
+            album: "".into(),
+            duration_ms: Some(65000),
+        };
+        let mut record = lyrics::Record {
+            track_name: Some(query.title.clone()),
+            artist_name: Some("Pacific Ensemble".into()),
+            duration: Some(65.),
+            ..Default::default()
+        };
+        assert!(!lyrics::matching::is_safe_match(&query, &record));
+        let query = TrackQuery {
+            artist: "Pacific Ensemble".into(),
+            ..query
+        };
+        for title in ["After Rain (Remix)", "After Rain (Live)"] {
+            record.track_name = Some(title.into());
+            assert!(!lyrics::matching::is_safe_match(&query, &record));
+        }
+    }
+
+    #[test]
+    fn embedded_text_never_replaces_a_manual_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = library(dir.path());
+        import_embedded(&mut conn, "a", "[00:02]from file").unwrap();
+        assert_eq!(
+            db::get_lyrics(&conn, "a").unwrap().unwrap().lines[0].time_ms,
+            Some(2000)
+        );
+        let saved = edit_lyrics(&mut conn, "a", "editor", "mine").unwrap();
+        import_embedded(&mut conn, "a", "second import").unwrap();
+        assert_eq!(db::get_lyrics(&conn, "a").unwrap(), Some(saved));
+    }
+
     #[tokio::test]
     async fn offline_discovery_needs_selection_and_rejects_late_results() {
         let dir = tempfile::tempdir().unwrap();
@@ -647,7 +752,7 @@ mod tests {
             synced_lyrics: Some("[00:01]one\n[00:02]two".into()),
             ..Default::default()
         };
-        let matches = lyrics::matching::rank(&lookup.query, vec![record]);
+        let matches = lyrics::matching::rank(&lookup.query, vec![record.clone(), record]);
         cache::write(
             &dir.path().join("lyrics"),
             &cache::identity(&lookup.query, &providers),
@@ -663,6 +768,7 @@ mod tests {
             .await
             .unwrap();
         assert!(found.result().from_cache && found.result().offline);
+        assert_eq!(found.previews(), ["one\ntwo"]);
         assert!(db::get_lyrics(&conn, "a").unwrap().is_none());
         assert!(found.select(&mut conn, 1).is_err());
         let mut stale = found.result.clone();

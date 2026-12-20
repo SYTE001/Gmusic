@@ -56,6 +56,7 @@ fn valid(s: &str) -> bool {
 
 #[derive(Default)]
 struct Tags {
+    lyrics: Option<String>,
     title: Option<String>,
     artist: Option<String>,
     album: Option<String>,
@@ -82,6 +83,12 @@ fn tags(path: &Path) -> Tags {
     };
     let text = |s: std::borrow::Cow<'_, str>| s.trim().to_owned();
     Tags {
+        lyrics: tag
+            .get_string(ItemKey::Lyrics)
+            .or_else(|| tag.get_string(ItemKey::UnsyncLyrics))
+            .map(str::trim)
+            .filter(|s| valid(s) && s.len() <= 2 * 1024 * 1024)
+            .map(str::to_owned),
         title: tag.title().map(text).filter(|s| {
             valid(s)
                 && !matches!(
@@ -396,6 +403,11 @@ impl Library {
             repository::put_track_with_files(conn, art, &track, picture.as_ref(), None, false)?;
             if picture.is_some() {
                 self.artwork.insert(track.id.clone());
+            }
+            if let Some(text) = tags.lyrics.as_deref()
+                && let Err(error) = crate::media::import_embedded(conn, &track.id, text)
+            {
+                warning = Some(format!("{} Lyrics: {error}", warning.unwrap_or_default()));
             }
             self.insert(track);
             if updated {
