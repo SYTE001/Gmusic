@@ -21,6 +21,15 @@ pub fn listen(
     let weak = u.as_weak();
     window.on_winit_window_event(move |_, event| {
         if let Some(m) = weak.upgrade() {
+            if matches!(
+                event,
+                WindowEvent::CursorMoved { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::MouseInput { .. }
+            ) && m.get_page() == "Lyrics"
+            {
+                m.invoke_reveal_lyric_tools();
+            }
             if let WindowEvent::ThemeChanged(theme) = event {
                 m.set_system_light(*theme == Theme::Light);
             }

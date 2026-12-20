@@ -410,6 +410,12 @@ export component Main inherits Window {
     in property <image> cover-shadow;
     in-out property <color> cover-accent <=> Theme.cover-accent;
     in-out property <image> stage;
+    // Pointer activity must not postpone returning to the timed line.
+    lyric-tools:=Timer {running:false;interval:2500ms;triggered=>{self.stop();}}
+    public function reveal-lyric-tools() {
+        if lyric-tools.running {lyric-tools.restart();} else {lyric-tools.start();}
+    }
+    changed page=>{if root.page=="Lyrics" {root.reveal-lyric-tools();} else {lyric-tools.stop();}}
     private property <bool> browsing-lyrics;
     lyric-resume:=Timer {running:false;interval:2500ms;triggered=>{self.stop();root.browsing-lyrics=false;}}
     changed track => {lyric-resume.stop();root.browsing-lyrics=false;}
@@ -798,8 +804,10 @@ export component Main inherits Window {
                                 }
                                 HorizontalLayout {height:56px;alignment:center;Transport {diameter:56px;playing:root.playing;shuffle:root.shuffle;repeat-mode:root.repeat-mode;command(a)=>{root.action(a,0);}}Rectangle {width:34px;VolumeControl {open<=>root.volume-open;volume:root.volume;muted:root.muted;gain(v)=>{root.gain(v);}mute=>{root.action("mute",0);}}}}
                             }
-                            if root.page=="Lyrics": lyric-pane:=TouchArea {width:max(442px,(root.width - 48px)*0.53);
-                            VerticalLayout {spacing:8px;padding-left:root.width>1040px?20px:0px;
+                            if root.page=="Lyrics": Rectangle {width:max(442px,(root.width - 48px)*0.53);
+                            VerticalLayout {spacing:8px;
+                                padding-left:root.width>1040px?(root.centered?10px:20px):0px;
+                                padding-right:root.width>1040px && root.centered?10px:0px;
                                 if root.lines.length==0: VerticalLayout {
                                     alignment:center;spacing:12px;
                                     Rectangle {height:32px;
@@ -813,6 +821,7 @@ export component Main inherits Window {
                                 if root.lines.length>0: Rectangle {height:clamp((root.height - 680px)*0.36,0px,72px);}
                                 if root.lines.length>0: verses:=ScrollView {
                                     horizontal-scrollbar-policy:always-off;
+                                    vertical-scrollbar-policy:always-off;
                                     content-height:lyrics-stack.preferred-height;
                                     property <int> active:root.active-line;
                                     changed active=>{if self.active<0 && !self.browsing {self.follow-y=0px;}}
@@ -850,7 +859,7 @@ export component Main inherits Window {
                                         height:max(48px,verse-text.preferred-height + root.lyric-size * 1px * (root.lyric-spacing - 1) + 14px);
                                         hit=>{if verse.timed {root.action("line",i);}}
                                         verse-text:=StyledText {
-                                            x:parent.current || root.centered || !verse.timed ? 0px : 20px;width:parent.width - 20px;
+                                            x:root.centered ? 10px : parent.current || !verse.timed ? 0px : 20px;width:parent.width - 20px;
                                             animate x {duration:root.reduced?0ms:240ms;easing:ease-out;}
                                             text:!root.line-by-line && root.active-line==i && root.word!="" ? @markdown("**\{root.before}<font color='\{Theme.ink}'>\{root.word}</font>\{root.after}**") : @markdown("**\{verse.text}**");
                                             default-font-size:root.lyric-size * 1px;
@@ -863,7 +872,9 @@ export component Main inherits Window {
                                 }
                                 controls:=TouchArea {height:34px;
                                     HorizontalLayout {spacing:4px;alignment:center;
-                                    opacity:root.lines.length==0 || lyric-pane.has-hover || controls.has-hover || importer.key-focused || editor.key-focused || lookup.key-focused || earlier.key-focused || later.key-focused ? 1 : 0;
+                                    opacity:lyric-tools.running || root.busy || root.modal!="" || controls.pressed
+                                        || importer.pressed || editor.pressed || lookup.pressed || earlier.pressed || later.pressed
+                                        || importer.key-focused || editor.key-focused || lookup.key-focused || earlier.key-focused || later.key-focused ? 1 : 0;
                                     animate opacity {duration:root.reduced?0ms:150ms;easing:ease-out;}
                                     importer:=Action {name:"Import";hit=>{root.action("lyrics",0);}}
                                     editor:=Action {name:"Edit";hit=>{root.action("edit-lyrics",0);}}
