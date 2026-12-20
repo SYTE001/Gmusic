@@ -356,6 +356,7 @@ export component Main inherits Window {
     in-out property <string> state;
     in-out property <bool> liked;
     in-out property <image> cover;
+    in property <image> cover-shadow;
     in-out property <color> cover-accent <=> Theme.cover-accent;
     in-out property <image> stage;
     private property <bool> browsing-lyrics;
@@ -662,8 +663,17 @@ export component Main inherits Window {
                                             }
                                         }
                                     }
-                                    if root.selecting: Click {width:30px;name:row.selected?"Deselect":"Select";selected:row.selected;hit=>{root.action("select",i);}
-                                        Label {text:row.selected?"☑":"☐";horizontal-alignment:center;color:Theme.faint;}}
+                                    if root.selecting: Click {width:30px;height:54px;name:row.selected?"Deselect":"Select";selected:row.selected;hit=>{root.action("select",i);}
+                                        Rectangle {
+                                            width:16px;height:16px;border-radius:4px;border-width:1px;
+                                            border-color:row.selected?Theme.ink:Theme.faint;
+                                            background:row.selected?Theme.ink:transparent;
+                                            if row.selected: Path {
+                                                x:3px;y:4px;width:10px;height:8px;
+                                                commands:"M 0 4 L 4 8 L 10 0";stroke:Theme.paper;stroke-width:2px;
+                                            }
+                                        }
+                                    }
                                     play-row:=Click {name:"Play "+row.title;horizontal-stretch:1;height:54px;
                                         hit=>{root.action(root.selecting?"select":"play",i);}
                                         HorizontalLayout {spacing:12px;padding-top:7px;padding-bottom:7px;
@@ -707,10 +717,12 @@ export component Main inherits Window {
                                         y:(parent.width - self.height)/2;
                                         width:parent.width * (root.playing?1:0.94);height:self.width;border-radius:20px;
                                         background:Theme.ink.with-alpha(0.035);
-                                        drop-shadow-color:root.visual-mode=="full"?#00000040:transparent;
-                                        drop-shadow-blur:root.visual-mode=="full"?28px:0px;
-                                        drop-shadow-offset-y:12px;
                                         animate width {duration:root.reduced?0ms:300ms;easing:cubic-bezier(0.22,1,0.36,1);}
+                                        if root.visual-mode=="full": Image {
+                                            width:parent.width * 1.2;height:self.width;
+                                            y:(parent.height - self.height)/2 + 12px;
+                                            source:root.cover-shadow;image-fit:fill;
+                                        }
                                         Cover {picture:root.cover;border-radius:parent.border-radius;
                                             opacity:root.cover.width>0 ? 1 : 0.65;
                                             animate opacity {duration:root.reduced?0ms:200ms;easing:ease-out;}
@@ -748,25 +760,34 @@ export component Main inherits Window {
                                 if root.lines.length>0: verses:=ListView {
                                     property <int> active:root.active-line;
                                     property <bool> browsing:root.browsing-lyrics;
-                                    scrolled=>{root.browsing-lyrics=true;lyric-resume.restart();}
-                                    changed browsing=>{if !self.browsing {self.follow();}}
+                                    property <length> follow-y;
+                                    animate follow-y {duration:root.reduced || self.browsing ? 0ms : 320ms;easing:cubic-bezier(0.22,1,0.36,1);}
+                                    changed follow-y=>{if !self.browsing {self.content-y=self.follow-y;}}
+                                    changed content-y=>{if self.browsing {self.follow-y=self.content-y;}}
+                                    scrolled=>{
+                                        root.browsing-lyrics=true;
+                                        // Slint ignores restart() until the timer has been started.
+                                        if lyric-resume.running {lyric-resume.restart();} else {lyric-resume.start();}
+                                    }
+                                    // Materialize a distant row after a seek. Visible rows use their
+                                    // measured height below, including any wrapped text.
                                     function follow() {
-                                        if self.active >= 0 && !root.browsing-lyrics {
-                                            // Keep neighboring lines in view on both backward and forward seeks.
-                                            let radius = max(0,floor(self.height / (root.lyric-size * 1px * root.lyric-spacing + 26px) / 2) - 1);
-                                            let motion = root.reduced ? ScrollBehavior.instant : ScrollBehavior.smooth;
-                                            self.ensure-row-visible(max(0,self.active - radius),motion);
-                                            self.ensure-row-visible(min(root.lines.length - 1,self.active + radius),motion);
-                                            // Wrapped neighbors can consume the whole pane.
-                                            self.ensure-row-visible(self.active,motion);
+                                        if self.active >= 0 && !self.browsing {
+                                            self.ensure-row-visible(self.active,ScrollBehavior.instant);
                                         }
                                     }
                                     init=>{self.follow();}
+                                    changed browsing=>{self.follow();}
                                     changed active=>{self.follow();}
                                     changed height=>{self.follow();}
                                     for verse[i] in root.lines: Click {
                                         name:verse.text;enabled:verse.timed;
                                         property <bool> current:root.active-line==i;
+                                        property <length> anchor:self.current && !verses.browsing
+                                            ? clamp(verses.visible-height * 0.36 - self.y - self.height / 2,
+                                                    min(0px,verses.visible-height - verses.content-height),0px)
+                                            : 1px;
+                                        changed anchor=>{if self.anchor<=0px {verses.follow-y=self.anchor;}}
                                         opacity:1;
                                         property <float> emphasis:!verse.timed || self.current || self.hovered || root.active-line<0 ? 1 : abs(root.active-line - i)>2 ? 0.18 : 0.34;
                                         background:self.pressed?Theme.ink.with-alpha(0.09):self.hovered?Theme.ink.with-alpha(0.05):transparent;
@@ -1117,7 +1138,11 @@ export component Main inherits Window {
     changed message => {if root.message!="" {notice.stop();notice.start();}}
     notice:=Timer {interval:4500ms;running:false;triggered=>{self.stop();if !root.busy && root.modal=="" {root.message="";}}}
     if root.message!="" && root.modal=="": Click {
-        name:"Dismiss notification";y:root.height - root.dock-height - 62px;width:min(600px,root.width - 40px);height:48px;background:Theme.over;
+        // The player uses the bottom edge for transport and lyric controls.
+        // Temporarily cover only the duplicate title, leaving both tool areas live.
+        name:"Dismiss notification";
+        y:root.now?41px:root.height - root.dock-height - 62px;
+        width:min(600px,root.width - (root.now?220px:40px));height:48px;background:Theme.over;
         Label {text:root.message;horizontal-alignment:center;wrap:word-wrap;font-size:13px;}
         hit=>{if !root.busy {root.message="";}}
     }

@@ -13,5 +13,11 @@ void main() {
     art *= 1. - dot(center,center) * 0.3;
     float gray = dot(art,vec3(0.299,0.587,0.114));
     art = mix(vec3(gray),art,1.3);
+    // Keep white lyrics readable as bright artwork passes underneath.
+    // Roll off highlights only on the dark, high-opacity stage.
+    if (opacity > 0.5 && gray > 0.4) {
+        float excess = gray - 0.4;
+        art *= (0.4 + excess / (1.0 + 6.0 * excess)) / gray;
+    }
     color = vec4(mix(paper,art,opacity),1.);
 }

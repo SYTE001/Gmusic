@@ -56,6 +56,21 @@ fn hwnd(u: &impl ComponentHandle) -> isize {
         _ => 0,
     }
 }
+// A fixed-size alpha mask scales with the cover. Blurring the changing
+// bounds in the renderer allocated intermediate surfaces during playback.
+fn cover_shadow() -> Image {
+    let mut mask = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(96, 96);
+    for (i, pixel) in mask.make_mut_bytes().chunks_exact_mut(4).enumerate() {
+        // 80px rounded square, 5px corners and 8px of falloff on each side.
+        let dx = ((i % 96) as f32 - 47.5).abs() - 35.;
+        let dy = ((i / 96) as f32 - 47.5).abs() - 35.;
+        let distance = dx.max(0.).hypot(dy.max(0.)) - 5.;
+        let t = (0.5 - distance / 16.).clamp(0., 1.);
+        pixel[3] = (t * t * (3. - 2. * t) * 64.).round() as u8;
+    }
+    Image::from_rgba8(mask)
+}
+
 fn image(p: Arc<Picture>) -> Image {
     Image::from_rgba8(
         slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
@@ -246,7 +261,8 @@ impl App {
         } else {
             page.to_owned()
         };
-        if matches!(page.as_str(), "Songs" | "Albums" | "Artists" | "Broken") {
+        // Broken has its own sidebar destination and no library tabs.
+        if matches!(page.as_str(), "Songs" | "Albums" | "Artists") {
             self.library_tab.clone_from(&page);
         }
         u.set_query(if page == "Songs" {
@@ -1120,6 +1136,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         selector.renderer_name("software".into()).select()?
     }
     let u = Main::new()?;
+    u.set_cover_shadow(cover_shadow());
     windows_motion::refresh(&u);
     if gpu {
         warp::install(&u);

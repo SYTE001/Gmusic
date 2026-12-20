@@ -35,6 +35,39 @@ fn played_date(ms: Option<i64>) -> String {
         .map_or_else(|| "\u{2014}".into(), |date| date.to_string())
 }
 
+// V1 uses Intl.Collator with base sensitivity and numeric ordering.
+// Compute each key once per sort, without keeping a second copy of the library.
+fn text_key(text: &str) -> Vec<u8> {
+    use std::ptr::null;
+    use windows_sys::Win32::Globalization::{
+        LCMAP_SORTKEY, LCMapStringEx, NORM_IGNORECASE, NORM_IGNORENONSPACE, SORT_DIGITSASNUMBERS,
+    };
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let wide: Vec<_> = text.encode_utf16().collect();
+    // SAFETY: wide is live for both calls. With LCMAP_SORTKEY the destination
+    // and its capacity are in bytes. Zero capacity queries the required size.
+    let map = |dest: &mut [u8]| unsafe {
+        LCMapStringEx(
+            null(),
+            LCMAP_SORTKEY | NORM_IGNORECASE | NORM_IGNORENONSPACE | SORT_DIGITSASNUMBERS,
+            wide.as_ptr(),
+            wide.len() as i32,
+            dest.as_mut_ptr().cast(),
+            dest.len() as i32,
+            null(),
+            null(),
+            0,
+        )
+    };
+    let mut key = vec![0; map(&mut []) as usize];
+    if key.is_empty() || map(&mut key) == 0 {
+        return text.to_lowercase().into_bytes();
+    }
+    key
+}
+
 pub struct Catalog {
     pub history: std::cell::RefCell<HashMap<usize, (Option<i64>, bool)>>,
     pub songs: Vec<TrackDto>,
@@ -164,30 +197,32 @@ impl Catalog {
                     _ => true,
                 }
         });
-        if !matches!(page, "Playlist" | "Queue") {
-            indices.sort_by(|&a, &b| {
-                let (x, y) = (&self.songs[a], &self.songs[b]);
-                if matches!(page, "Recent" | "HomeRecent") {
-                    last(b).cmp(&last(a))
-                } else if page == "Home" {
-                    y.added_at.cmp(&x.added_at)
-                } else {
-                    match sort {
-                        "Title" => x.title.cmp(&y.title),
-                        "Duration" => x
-                            .duration_ms
-                            .unwrap_or(i64::MAX)
-                            .cmp(&y.duration_ms.unwrap_or(i64::MAX)),
-                        "Recently played" => last(b).cmp(&last(a)),
-                        "Artist" => x.artist.cmp(&y.artist).then_with(|| x.title.cmp(&y.title)),
-                        "Album" => x
-                            .album
-                            .cmp(&y.album)
-                            .then(x.track_number.cmp(&y.track_number)),
-                        _ => y.added_at.cmp(&x.added_at),
-                    }
-                }
-            });
+        let order = match page {
+            "Playlist" | "Queue" => None,
+            "Recent" | "HomeRecent" => Some("Recently played"),
+            "Home" => Some("Added"),
+            _ => Some(sort),
+        };
+        use std::cmp::Reverse;
+        match order {
+            None => {}
+            Some("Title") => indices.sort_by_cached_key(|&i| text_key(&self.songs[i].title)),
+            Some("Artist") => indices.sort_by_cached_key(|&i| {
+                let t = &self.songs[i];
+                (text_key(group_name(t, "Artists")), text_key(&t.title))
+            }),
+            Some("Album") => indices.sort_by_cached_key(|&i| {
+                let t = &self.songs[i];
+                (
+                    text_key(group_name(t, "Albums")),
+                    t.track_number.unwrap_or(0),
+                )
+            }),
+            Some("Duration") => {
+                indices.sort_by_key(|&i| self.songs[i].duration_ms.unwrap_or(i64::MAX))
+            }
+            Some("Recently played") => indices.sort_by_key(|&i| Reverse(last(i))),
+            Some(_) => indices.sort_by_key(|&i| Reverse(self.songs[i].added_at)),
         }
         let mut groups = HashMap::new();
         if matches!(page, "Albums" | "Artists") {
@@ -465,6 +500,33 @@ mod tests {
         assert_ne!(row_date(), first);
         assert_eq!(row_date().as_str(), played_date(Some(latest)));
         assert_eq!(played_date(Some(i64::MAX)), "\u{2014}");
+    }
+
+    #[test]
+    fn library_text_sort_uses_numeric_labels_and_track_tiebreakers() {
+        let catalog = Rc::new(Catalog::new(
+            [
+                ("Song 10", "Band 2", "Record 2", Some(1)),
+                ("song 2", "band 2", "record 2", None),
+                ("Song 1", "Band 10", "Record 10", Some(1)),
+                ("Song 11", "", "", None),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (title, artist, album, track_number))| TrackDto {
+                id: i.to_string(),
+                title: title.into(),
+                artist: artist.into(),
+                album: album.into(),
+                track_number,
+                ..Default::default()
+            })
+            .collect(),
+        ));
+        let sorted = |key| catalog.view("Songs", key, "", &[]).ids();
+        assert_eq!(sorted("Title"), ["2", "1", "0", "3"]);
+        assert_eq!(sorted("Artist"), ["1", "0", "2", "3"]);
+        assert_eq!(sorted("Album"), ["1", "0", "2", "3"]);
     }
 
     #[test]

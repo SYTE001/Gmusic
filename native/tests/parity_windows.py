@@ -38,9 +38,6 @@ def capture(hwnd, path):
             # Unicode chevrons can disappear with the system font fallback.
             region = image.crop((w - 78, h - 60, w - 55, h - 36))
             assert max(channel[1] for channel in region.getextrema()) > 85, path
-        if path.stem.endswith("-queue"):
-            # The drawer is raised above the canvas, even beside a short queue.
-            assert image.getpixel((w - 15, 428)) != image.getpixel((230, 428)), path
         image.save(path)
     finally:
         target.DeleteDC()
@@ -83,13 +80,34 @@ def run(proc, folder):
         return {key: json.loads(value) for key, value in rows("SELECT name,payload_json FROM prefs")}
 
     def resize(w, h):
-        gui.SetWindowPos(hwnd, 0, 0, 0, w, h, wc.SWP_NOACTIVATE)
+        # Avoid the exclusive screen-sized presentation path on 1366x768 panels.
+        gui.SetWindowPos(hwnd, 0, 12, 12, w, h, wc.SWP_NOACTIVATE)
+        # The client rect changes before the GL swap chain presents its new
+        # dimensions. Wait for the rightmost title-bar glyph at the new edge.
+        def presented():
+            if gui.GetClientRect(hwnd)[2:] != (w, h):
+                return False
+            capture(hwnd, folder / "resize.png")
+            with Image.open(folder / "resize.png") as frame:
+                return frame.crop((w - 25, 10, w - 11, 25)).convert("L").getextrema()[1] > 85
+
         time.sleep(.65)
-        assert gui.GetClientRect(hwnd)[2:] == (w, h)
+        wait_for(presented, 12)
 
     def shot(name):
         time.sleep(.55)
-        capture(hwnd, folder / (name + ".png"))
+        path = folder / (name + ".png")
+        if name.endswith("-queue"):
+            # Verify actual presentation of the raised drawer, including the
+            # empty area below a short queue, after the opening animation.
+            def drawer_visible():
+                capture(hwnd, path)
+                with Image.open(path) as image:
+                    return image.getpixel((image.width - 15, 428)) != image.getpixel((230, 428))
+
+            wait_for(drawer_visible)
+        else:
+            capture(hwnd, path)
         print(name, flush=True)
 
     def tap(x, y, name=None):
@@ -117,6 +135,35 @@ def run(proc, folder):
     wait_for(lambda: rows("SELECT count(*) FROM lyrics") == [(1,)])
     time.sleep(4.5)
     tap(163, 552, "timed-lyrics")
+    # A paused timed lyric must resume following after a manual scroll.
+    # Measure the bright active line independently of the hover background.
+    gui.PostMessage(hwnd, wc.WM_MOUSEMOVE, 0, 685 + (280 << 16))
+    shot("before-scroll")
+    point = gui.ClientToScreen(hwnd, (685, 280))
+    gui.PostMessage(hwnd, wc.WM_MOUSEWHEEL, (-360 & 65535) << 16,
+                    (point[0] & 65535) | ((point[1] & 65535) << 16))
+    shot("manual-scroll")
+    time.sleep(2.8)
+    shot("resumed-follow")
+
+    def active_line_top(name):
+        with Image.open(folder / (name + ".png")) as image:
+            pane = image.crop((530, 128, 990, 540)).convert("L")
+            bounds = pane.point(lambda value: 255 if value > 140 else 0).getbbox()
+            assert bounds, name
+            return bounds[1]
+
+    before = active_line_top("before-scroll")
+    moved = active_line_top("manual-scroll")
+    resumed = active_line_top("resumed-follow")
+    assert moved < before - 70 and abs(resumed - before) <= 2, (before, moved, resumed)
+
+    # The confirmation must not intercept a second offset adjustment.
+    tap(1007, 639)
+    wait_for(lambda: rows("SELECT offset_ms FROM lyrics") == [(500,)])
+    tap(870, 639)
+    wait_for(lambda: rows("SELECT offset_ms FROM lyrics") == [(0,)])
+
     # Escape from Lyrics must return to the album stage. The next Escape
     # returns to the library, where the playlist action is available.
     gui.PostMessage(hwnd, wc.WM_KEYDOWN, wc.VK_ESCAPE, 1)
@@ -146,7 +193,7 @@ def run(proc, folder):
             (75, 162, "home"), (75, 203, "library"), (350, 135, "albums"),
             (424, 135, "artists"), (75, 248, "broken"), (75, 331, "liked"),
             (75, 415, "recent"), (75, 455, "settings"), (w-105, 325, "ambient"),
-            (w-180, 325, None), (75, 371, "playlist"), (75, 203, "songs"),
+            (w-180, 325, None), (75, 371, "playlist"), (75, 203, "restored-artists"), (272, 135, "songs"),
             (850 if w == 1200 else 963, h-49, "queue"), (245, 385, None), (130, h-49, "player"),
             (w-75, 65, "lyrics"), (40, 65, None)
         ]:
