@@ -342,6 +342,10 @@ impl Rows {
         }
     }
 
+    pub fn has_image(&self, i: usize) -> bool {
+        self.pictures.borrow().iter().any(|(row, _)| *row == i)
+    }
+
     pub fn show_image(&self, i: usize, pic: slint::Image) {
         let mut pictures = self.pictures.borrow_mut();
         pictures.retain(|(row, _)| *row != i);

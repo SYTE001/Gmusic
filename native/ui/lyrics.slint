@@ -1,0 +1,186 @@
+import { Verse, Placement, Motion, Theme } from "theme.slint";
+import { Label, Click, Action } from "controls.slint";
+
+export component LyricsView inherits VerticalLayout {
+    in property <length> window-width;
+    in property <bool> centered;
+    in property <[Verse]> lines;
+    in property <string> discovery-status;
+    in property <length> window-height;
+    callback resize-pane(length,length);
+    in property <bool> at-start;
+    in property <bool> at-end;
+    in property <bool> reduced;
+    in-out property <bool> browsing-lyrics;
+    callback resume-later();
+    callback wheel(length);
+    in property <[Placement]> placements;
+    in property <int> active-line;
+    callback action(string,int);
+    in property <float> gap-progress;
+    in property <float> wave;
+    in property <bool> sweep;
+    in property <int> lyric-size;
+    in property <int> token-start;
+    in property <int> token-end;
+    in property <float> sweep-progress;
+    in property <float> sustain;
+    in property <bool> tools-visible;
+    in property <bool> busy;
+    in property <string> modal;
+    in property <int> match-count;
+    in property <int> offset;
+    spacing:Theme.compact-gap;
+    padding-left:root.window-width>1040px?(root.centered?10px:20px):0px;
+    padding-right:root.window-width>1040px && root.centered?10px:0px;
+    if root.lines.length==0: VerticalLayout {
+        alignment:center;spacing:12px;
+        Rectangle {height:32px;
+            Image {width:26px;height:26px;source:@image-url("icons/Lyrics.svg");colorize:Theme.faint;}
+        }
+        Label {text:root.discovery-status==""?"No lyrics attached":root.discovery-status;
+            color:Theme.ink;font-size:19px;horizontal-alignment:center;wrap:word-wrap;}
+        Label {text:"Search online, import a file or paste lyrics.";color:Theme.faint;
+            horizontal-alignment:center;wrap:word-wrap;}
+    }
+    if root.lines.length>0: Rectangle {height:clamp((root.window-height - 680px)*0.36,0px,72px);}
+    if root.lines.length>0: verses:=Rectangle {
+        clip:true;vertical-stretch:1;
+        function resize(){
+            root.resize-pane(self.width,self.height);
+        }
+        init=>{self.resize();}
+        changed width=>{self.resize();}
+        changed height=>{self.resize();}
+        property <length> fade-top:root.at-start ? 0px : self.height * 0.22;
+        property <length> fade-bottom:root.at-end ? 0px : self.height * 0.26;
+        animate fade-top,fade-bottom {duration:root.reduced ? 0ms : 450ms;easing:Motion.standard;}
+        TouchArea {
+            scroll-event(e)=>{
+                if e.delta-y==0px {return reject;}
+                root.browsing-lyrics=true;
+                root.resume-later();
+                root.wheel(e.delta-y);
+                return accept;
+            }
+            for place in root.placements: Click {
+                property <int> idx:place.index;
+                property <Verse> verse:root.lines[self.idx];
+                property <bool> current:root.active-line==self.idx;
+                name:self.verse.gap?"Instrumental":self.verse.text;
+                y:place.top;height:place.extent;enabled:self.verse.timed;
+                opacity:1;
+                background:self.pressed?Theme.ink.with-alpha(0.09):transparent;
+                hit=>{if self.verse.timed {root.action("line",self.idx);}}
+                property <float> emphasis: !self.verse.timed || self.current || root.active-line<0 ? 1 : self.hovered ? 0.75 : Theme.light ? 0.42 : 0.35;
+                animate emphasis {duration:root.reduced ? 0ms : self.current ? Motion.emphasis : self.hovered ? Motion.feedback : 500ms;easing:Motion.standard;}
+                pure function edge(v:length)->float {
+                    return min(verses.fade-top<1px ? 1 : clamp(v / verses.fade-top,0,1),
+                        verses.fade-bottom<1px ? 1 : clamp((verses.height - v) / verses.fade-bottom,0,1));
+                }
+                property <float> alpha:self.emphasis * self.edge(clamp(self.y + self.height / 2,0px,verses.height));
+                if self.verse.gap: HorizontalLayout {
+                    property <float> alpha:parent.alpha;property <bool> current:parent.current;alignment:root.centered ? center : start;spacing:10px;height:10px;
+                    for dot in 3: Rectangle {
+                        width:9px;height:9px;border-radius:5px;
+                        background:Theme.ink.with-alpha(parent.alpha * (!parent.current || root.reduced ? 1 :
+                            0.32 + 0.43 * clamp(root.gap-progress * 3 - dot,0,1) + 0.125 * (1 + sin((root.wave - dot * 0.17) * 360deg))));
+                    }
+                }
+                if !self.verse.gap: band:=Rectangle {
+                    width:parent.width - 20px;x:root.centered?10px:0px;
+                    property <bool> live:parent.current && root.sweep;
+                    property <float> alpha:parent.alpha;
+                    property <float> strength:parent.emphasis * self.base;
+                    property <float> upper:parent.edge(parent.y);
+                    property <float> lower:parent.edge(parent.y + parent.height);
+                    property <float> peak:clamp((verses.height/2 - parent.y)/self.height,0,1);
+                    property <string> value:parent.verse.text;
+                    property <length> size:root.lyric-size * 1px;
+                    property <float> base: self.live ? 0.48 : 1;
+                    Text {
+                        height:band.height;width:band.width;text:band.value;wrap:word-wrap;font-weight:700;font-size:band.size;
+                        horizontal-alignment:root.centered?center:left;vertical-alignment:center;
+                        color:band.upper==1 && band.lower==1 ? Theme.ink.with-alpha(band.strength) :
+                            band.upper<1 && band.lower<1 && band.peak>0 && band.peak<1 ?
+                                @linear-gradient(180deg, Theme.ink.with-alpha(band.strength * band.upper),
+                                    Theme.ink.with-alpha(band.strength) band.peak*100%,Theme.ink.with-alpha(band.strength * band.lower)) :
+                                @linear-gradient(180deg,Theme.ink.with-alpha(band.strength * band.upper),Theme.ink.with-alpha(band.strength * band.lower));
+                    }
+                    if band.live: karaoke:=Rectangle {
+                        // Slint resolves byte offsets against the shaped, wrapped
+                        // paragraph. Never measure a prefix in isolation.
+                        property <Point> caret;
+                        property <Point> start;
+                        property <Point> end;
+                        property <int> first:root.token-start;
+                        property <int> last:root.token-end;
+                        property <bool> centered:root.centered;
+                        changed centered=>{self.locate();}
+                        property <string> value:band.value;
+                        function locate(){
+                            probe.set-selection-offsets(self.first,self.first);
+                            self.start=self.caret;
+                            probe.set-selection-offsets(self.last,self.last);
+                            self.end=self.caret;
+                        }
+                        init=>{self.locate();}
+                        changed width=>{self.locate();}
+                        changed height=>{self.locate();}
+                        changed first=>{self.locate();}
+                        changed last=>{self.locate();}
+                        changed value=>{self.locate();}
+                        probe:=TextInput {
+                            visible:false;read-only:true;height:band.height;width:band.width;text:band.value;wrap:word-wrap;
+                            horizontal-alignment:root.centered?center:left;vertical-alignment:center;
+                            font-weight:700;font-size:band.size;
+                            cursor-position-changed(pos)=>{karaoke.caret=pos;}
+                        }
+                        property <length> step:line-sample.preferred-height;
+                        line-sample:=Text {visible:false;text:"Ag";font-size:band.size;font-weight:700;}
+                        property <int> wraps:max(0,round((self.end.y - self.start.y)/max(1px,self.step)));
+                        property <length> span:self.end.x - self.start.x + self.wraps * self.width;
+                        property <length> distance:self.start.x + self.span * root.sweep-progress;
+                        property <int> band-index:clamp(floor(self.distance/max(1px,self.width)),0,self.wraps);
+                        property <length> cut:self.start.y + self.band-index * self.step;
+                        property <float> stop:clamp(self.distance/max(1px,self.width) - self.band-index,0,1);
+                        property <float> soft:clamp(abs(self.span)*0.10/max(1px,self.width),0.001,0.1);
+                        property <color> lit:Theme.ink.with-alpha(band.alpha);
+                        property <color> dim:Theme.ink.with-alpha(0);
+                        // Clip copies of the same paragraph, retaining its shaping
+                        // and alignment even when the active word wraps.
+                        if karaoke.cut>karaoke.step/2: Rectangle {
+                            clip:true;y:0;height:karaoke.cut;
+                            Text {y:0;height:band.height;width:band.width;text:band.value;wrap:word-wrap;font-weight:700;font-size:band.size;
+                                horizontal-alignment:root.centered?center:left;vertical-alignment:center;color:karaoke.lit;}
+                        }
+                        Rectangle {
+                            clip:true;y:karaoke.cut;height:karaoke.step;
+                            Text {
+                                y:-karaoke.cut;height:band.height;width:band.width;text:band.value;wrap:word-wrap;font-weight:700;font-size:band.size;
+                                horizontal-alignment:root.centered?center:left;vertical-alignment:center;
+                                color:karaoke.span<0px ? @linear-gradient(90deg,karaoke.dim max(0,karaoke.stop - karaoke.soft)*100%,karaoke.lit karaoke.stop*100%) :
+                                    @linear-gradient(90deg,karaoke.lit karaoke.stop*100%,karaoke.dim min(1,karaoke.stop + karaoke.soft)*100%);
+                                stroke-width:root.sustain * 0.5px;stroke:Theme.ink.with-alpha(root.sustain * 0.16);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    controls:=TouchArea {height:34px;
+        HorizontalLayout {spacing:4px;alignment:center;
+        opacity:root.tools-visible || root.busy || root.modal!="" || controls.pressed
+            || importer.pressed || editor.pressed || lookup.pressed || earlier.pressed || later.pressed
+            || importer.key-focused || editor.key-focused || lookup.key-focused || earlier.key-focused || later.key-focused ? 1 : 0;
+        animate opacity {duration:Motion.feedback;easing:Motion.standard;}
+        importer:=Action {name:"Import";hit=>{root.action("lyrics",0);}}
+        editor:=Action {name:"Edit";hit=>{root.action("edit-lyrics",0);}}
+        lookup:=Action {name:root.match-count>0?"View matches":"Search online";enabled:!root.busy;hit=>{root.action("lookup",0);}}
+        earlier:=Action {visible:root.lines.length>0;name:"−0.5 s";enabled:!root.busy && root.offset > -10000;hit=>{root.action("offset",-500);}}
+        if root.lines.length>0: Label {text:root.offset+" ms";font-size:Theme.caption;width:66px;horizontal-alignment:center;}
+        later:=Action {visible:root.lines.length>0;name:"+0.5 s";enabled:!root.busy && root.offset < 10000;hit=>{root.action("offset",500);}}
+    }
+    }
+}

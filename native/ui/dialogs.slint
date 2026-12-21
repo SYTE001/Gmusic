@@ -1,0 +1,132 @@
+import { ListView, ScrollView, LineEdit, TextEdit, AboutSlint } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Label, Click, Tool, Action } from "controls.slint";
+
+export component SearchOverlay inherits Rectangle {
+    in property <float> search-open;
+    callback dismiss();
+    in property <length> window-height;
+    in property <length> window-width;
+    in-out property <string> field;
+    in property <[string]> choices;
+    callback action(string,int);
+    in-out property <int> palette-index;
+    in property <int> palette-track-count;
+    opacity:root.search-open;
+    TouchArea {clicked=>{root.dismiss();}}
+    VerticalLayout {
+        y:root.window-height * 0.11;width:min(600px,root.window-width - 32px);spacing:4px;
+        transform-origin:{x:0px,y:0px};transform-scale:0.9 + 0.1 * root.search-open;
+        x:(parent.width - self.width)/2 * (0.78 + 0.22 * root.search-open);
+        height:54px + (root.field=="" ? 0px : 4px + min(root.window-height * 0.6,max(76px,root.choices.length * 44px + 12px)));
+        Rectangle {height:54px;background:Theme.over;border-radius:27px;
+            TouchArea {}
+            HorizontalLayout {padding-left:18px;padding-right:10px;spacing:12px;
+                Image {width:18px;source:@image-url("icons/Search.svg");colorize:Theme.faint;}
+                Rectangle {
+                    if root.field=="": Label {text:"Search songs, artists, albums, and playlists…";color:Theme.faint;}
+                    query-input:=TextInput {single-line:true;vertical-alignment:center;color:Theme.ink;
+                        accessible-label:"Search songs, artists, albums, and playlists";
+                        text <=> root.field;init=>{self.focus();}edited=>{root.action("palette-search",0);}
+                        accepted=>{root.action("palette-pick",root.palette-index);}
+                    }
+                }
+                if root.field!="": Tool {name:"Clear query";icon:@image-url("icons/Close.svg");glyph:14px;
+                    hit=>{root.field="";root.action("palette-search",0);query-input.focus();}}
+                Tool {name:"Close search";icon:@image-url("icons/Close.svg");hit=>{root.dismiss();}}
+            }
+        }
+        if root.field!="": Rectangle {background:Theme.surface;border-radius:Theme.surface-radius;
+            TouchArea {}
+            if root.choices.length==0: Label {text:"No results for “"+root.field+"”";horizontal-alignment:center;}
+            if root.choices.length>0: ListView {
+                y:6px;height:parent.height - 12px;
+                property <int> active:root.palette-index;
+                changed active=>{self.ensure-row-visible(self.active,ScrollBehavior.instant);}
+                for option[i] in root.choices: Click {height:44px;name:option;selected:i==root.palette-index;
+                    changed hovered=>{if self.hovered {root.palette-index=i;}}
+                    HorizontalLayout {padding-left:16px;padding-right:16px;spacing:12px;
+                        Label {text:option;horizontal-stretch:1;}
+                        Label {width:55px;text:i<root.palette-track-count?"Track":"Playlist";color:Theme.faint;font-size:Theme.caption;}
+                    }
+                    hit=>{root.action("palette-pick",i);}
+                }
+            }
+        }
+    }
+}
+
+export component DialogOverlay inherits Rectangle {
+    in property <float> dialog-open;
+    in property <bool> busy;
+    callback dismiss();
+    in-out property <string> modal;
+    in property <length> window-width;
+    in property <length> window-height;
+    in property <[string]> choices;
+    in-out property <string> field;
+    in-out property <string> second;
+    callback action(string,int);
+    in-out property <string> third;
+    in property <int> selection-count;
+    in property <bool> choice-dialog;
+    in-out property <int> preview-index;
+    in property <[string]> previews;
+    in property <string> message;
+    opacity:root.dialog-open;TouchArea {clicked=>{if !root.busy {root.dismiss();}}}
+    Rectangle {
+        transform-scale:0.965 + 0.035 * root.dialog-open;
+        property <bool> naming:root.modal=="New playlist" || root.modal=="Rename playlist";
+        width:naming?384px:root.modal=="Lyrics matches"?min(root.window-width - 48px,680px):500px;height:min(root.window-height - 54px,naming?210px:root.modal=="Edit lyrics"?530px:425px);
+        background:Theme.surface;border-radius:Theme.surface-radius;border-width:Theme.rule-width;border-color:Theme.rule;
+        TouchArea {}
+        VerticalLayout {padding:22px;spacing:12px;
+            HorizontalLayout {height:36px;
+                Label {text:root.modal=="Lyrics matches" ? root.modal+" ("+root.choices.length+")" : root.modal;font-weight:700;font-size:20px;}
+                Tool {name:"Dismiss";icon:@image-url("icons/Close.svg");hit=>{root.dismiss();}}
+            }
+            if root.modal=="Import library": ScrollView {
+                VerticalLayout {
+                    Label {text:root.field+"\nImport into this empty library and restore playback and appearance preferences? Disabled online lookups stay off.";wrap:char-wrap;overflow:clip;}
+                }
+            }
+            if root.modal=="About": VerticalLayout {
+                Label {text:"GMusic Native Preview   •   Windows x64";font-weight:Theme.semibold;}
+                AboutSlint {}
+            }
+            if root.modal=="Edit lyrics": TextEdit {text <=> root.field;placeholder-text:"Paste LRC or plain lyrics";wrap:word-wrap;}
+            if root.modal=="Edit track" || root.modal=="New playlist" || root.modal=="Rename playlist" || root.modal=="Sign in" || root.modal=="Create account": LineEdit {text <=> root.field;placeholder-text:root.modal=="Edit track"?"Title":root.modal=="Sign in"||root.modal=="Create account"?"Email":"Name";}
+            if root.modal=="Search lyrics": LineEdit {text <=> root.field;placeholder-text:"Song title";}
+            if root.modal=="Edit track" || root.modal=="Search lyrics": LineEdit {text <=> root.second;placeholder-text:root.modal=="Search lyrics"?"Artist (optional)":"Artist";}
+            if root.modal=="Search lyrics" && root.second!="": Action {name:"Swap title and artist";enabled:!root.busy;hit=>{root.action("swap-lyrics-query",0);}}
+            if root.modal=="Edit track": LineEdit {text <=> root.third;placeholder-text:"Album";}
+            if root.modal=="Sign in"||root.modal=="Create account": LineEdit {text <=> root.second;input-type:password;placeholder-text:"Password";}
+            if root.modal=="Remove selected songs": Label {text:"Remove "+root.selection-count+" selected songs from the library and playlists? Original files stay on disk.";wrap:word-wrap;}
+            if root.modal=="Remove song": Label {text:"Remove this song from your library and playlists? The original file will stay on disk.";wrap:word-wrap;}
+            if root.modal=="Delete playlist": Label {text:"Delete this playlist? Its songs will stay in your library.";wrap:word-wrap;}
+            if root.modal=="Upload audio": Label {text:"Upload this song to your private cloud storage?";wrap:word-wrap;}
+            if root.modal=="Lyrics matches": Action {name:"Search again";enabled:!root.busy;hit=>{root.modal="Search lyrics";}}
+            if root.choice-dialog: ListView {
+                for option[i] in root.choices: Rectangle {
+                    property <bool> match:root.modal=="Lyrics matches";
+                    height:self.match?root.preview-index==i?148px:72px:38px;
+                    if !self.match: Click {name:option;height:38px;
+                        Label {text:option;x:10px;width:parent.width - 20px;}
+                        hit=>{root.action("choose",i);}
+                    }
+                    if self.match: VerticalLayout {padding:6px;spacing:4px;
+                        HorizontalLayout {height:60px;spacing:6px;
+                            Label {text:option;wrap:word-wrap;horizontal-stretch:1;}
+                            Rectangle {width:84px;Action {name:root.preview-index==i?"Hide":"Preview";hit=>{root.preview-index=root.preview-index==i?-1:i;}}}
+                            Rectangle {width:78px;Action {name:"Select";primary:true;enabled:!root.busy;hit=>{root.action("choose",i);}}}
+                        }
+                        if root.preview-index==i: Label {text:root.previews[i];color:Theme.faint;wrap:word-wrap;}
+                    }
+                }
+            }
+            if root.modal!="Search"&&root.modal!="Import library"&&root.modal!="About"&&root.modal!="Edit lyrics"&&!root.choice-dialog: Rectangle {}
+            Label {text:root.message;font-size:Theme.action-size;color:Theme.faint;wrap:word-wrap;}
+            if root.modal!="Search"&&root.modal!="About"&&root.modal!="Track options"&&root.modal!="Lyrics matches"&&root.modal!="Add to playlist"&&root.modal!="Sleep timer": Action {name:root.busy?"Working…":root.modal=="New playlist"?"Create":"Confirm";primary:true;hit=>{if !root.busy {root.action("confirm",0);}}}
+        }
+    }
+}

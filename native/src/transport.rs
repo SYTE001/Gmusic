@@ -419,11 +419,19 @@ impl Controller {
             }
             let p = &self.player;
             let index = p.queue.index;
-            let before = p.queue.current().unwrap_or_default().to_owned();
             let playing = p.wants_play();
             if let Some(event) = self.player.poll() {
                 match event {
                     Event::Error(error) => {
+                        // Failure skips only change the queue index. Read the original
+                        // ID here so normal polls need no defensive string copy.
+                        let before = self
+                            .player
+                            .queue
+                            .ids
+                            .get(index)
+                            .cloned()
+                            .unwrap_or_default();
                         let _ = tx.send(Update::Error(before, error));
                         if index != self.player.queue.index {
                             self.reset_history();

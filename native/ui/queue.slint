@@ -1,0 +1,81 @@
+import { ListView } from "std-widgets.slint";
+import { Song, Theme } from "theme.slint";
+import { Label, Click, Tool, Action, Cover } from "controls.slint";
+
+export component QueueDrawer inherits Rectangle {
+    in-out property <bool> queue-open;
+    in property <float> drawer;
+    in property <length> window-height;
+    in property <int> queue-index;
+    in property <[Song]> upcoming;
+    callback action(string,int);
+    in property <image> cover;
+    in property <string> title-text;
+    in property <string> artist;
+    in property <string> length-text;
+    in-out property <int> queue-drop;
+    in-out property <int> queue-drag;
+    callback thumbnail(int,int);
+
+    TouchArea {enabled:root.queue-open;clicked=>{root.queue-open=false;}}
+    Rectangle {x:parent.width + 6px - (self.width + 6px) * root.drawer;y:0;width:360px;height:min(parent.height,root.window-height * 0.7);background:Theme.surface;
+        opacity:root.drawer;
+        TouchArea {}
+        VerticalLayout {padding:12px;spacing:Theme.compact-gap;
+            HorizontalLayout {height:36px;
+                Label {text:"Queue";horizontal-stretch:1;font-weight:Theme.semibold;font-size:16px;}
+                if root.queue-index + 1 < root.upcoming.length: Action {name:"Clear upcoming";border-color:transparent;hit=>{root.action("clear",0);}}
+                Tool {name:"Close queue";icon:@image-url("icons/Close.svg");hit=>{root.queue-open=false;}}
+            }
+            if root.upcoming.length==0: Label {text:"The queue is empty. Play something to start one.";wrap:word-wrap;color:Theme.faint;}
+            if root.queue-index>=0: Label {text:"NOW PLAYING";font-size:11px;color:Theme.faint;height:20px;}
+            if root.queue-index>=0: Rectangle {height:48px;background:Theme.over;border-radius:Theme.control-radius;
+                HorizontalLayout {padding:6px;spacing:10px;
+                    Cover {width:36px;height:36px;picture:root.cover;}
+                    VerticalLayout {Label {text:root.title-text;font-weight:Theme.semibold;}Label {text:root.artist;color:Theme.faint;font-size:Theme.caption;}}
+                    Label {text:root.length-text;width:42px;font-size:Theme.caption;color:Theme.faint;}
+                }
+            }
+            if root.queue-index + 1 < root.upcoming.length: Label {text:"NEXT UP";font-size:11px;color:Theme.faint;height:20px;}
+            ListView {
+                for n in max(0,root.upcoming.length - root.queue-index - 1): queue-item:=Rectangle {
+                    property <int> idx:n + root.queue-index + 1;
+                    property <Song> song:root.upcoming[idx];
+                    height:48px;background:root.queue-drop==self.idx?Theme.over:transparent;
+                    HorizontalLayout {spacing:2px;
+                        Rectangle {width:18px;
+                            Label {text:"=";color:Theme.faint;horizontal-alignment:center;}
+                            TouchArea {
+                                accessible-role:groupbox;accessible-label:"Drag to reorder";
+                                moved=>{if self.pressed && root.queue-drag==queue-item.idx {
+                                    root.queue-drop=clamp(queue-item.idx+round((self.mouse-y - self.pressed-y)/48px),root.queue-index+1,root.upcoming.length - 1);
+                                }}
+                                pointer-event(e)=>{
+                                    if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {root.queue-drag=queue-item.idx;root.queue-drop=queue-item.idx;}
+                                    if e.kind==PointerEventKind.up && root.queue-drag==queue-item.idx {
+                                        root.action("queue-drop",root.queue-drop);root.queue-drag=-1;root.queue-drop=-1;
+                                    }
+                                    if e.kind==PointerEventKind.cancel {root.queue-drag=-1;root.queue-drop=-1;}
+                                }
+                            }
+                        }
+                        Click {name:"Play "+queue-item.song.title;height:46px;hit=>{root.action("queue-play",queue-item.idx);}
+                            HorizontalLayout {spacing:10px;padding-top:5px;padding-bottom:5px;
+                                Cover {width:36px;height:36px;picture:queue-item.song.art;}
+                                VerticalLayout {alignment:center;
+                                    Label {text:queue-item.song.title;font-weight:Theme.semibold;}
+                                    Label {text:queue-item.song.artist;color:Theme.faint;font-size:Theme.caption;}
+                                }
+                            }
+                        }
+                        Label {text:queue-item.song.time;width:36px;font-size:Theme.caption;color:Theme.faint;}
+                        Click {name:"Move up";visible:n>0;width:26px;hit=>{if n>0 {root.action("queue-up",queue-item.idx);}}Label {text:"↑";horizontal-alignment:center;}}
+                        Click {name:"Move down";visible:queue-item.idx + 1<root.upcoming.length;width:26px;hit=>{root.action("queue-down",queue-item.idx);}Label {text:"↓";horizontal-alignment:center;}}
+                        Tool {name:"Remove";glyph:14px;icon:@image-url("icons/Close.svg");hit=>{root.action("queue-remove",queue-item.idx);}}
+                    }
+                    init=>{root.thumbnail(2,self.idx);}
+                }
+            }
+        }
+    }
+}

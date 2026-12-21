@@ -304,6 +304,23 @@ impl Worker {
             thread: Some(thread),
         })
     }
+    /// Only after the UI loop stops. Queue behind pending writes and report
+    /// the actual SQLite result even when nobody is polling worker errors.
+    pub fn save_on_shutdown(&self, session: Session) -> Result<()> {
+        let (done, result) = mpsc::sync_channel(1);
+        self.tx
+            .as_ref()
+            .ok_or("Library closed")?
+            .send(Box::new(move |lib| {
+                let _ = done.send(lib.save_session(&session));
+                Ok(())
+            }))
+            .map_err(|_| "Library closed before final save")?;
+        result
+            .recv()
+            .map_err(|_| "Library stopped during final save")?
+    }
+
     pub fn submit(
         &self,
         task: impl FnOnce(&mut Library) -> Result<()> + Send + 'static,
@@ -395,6 +412,32 @@ mod tests {
         );
         assert_eq!(lib.session().unwrap().position_ms, 0);
     }
+    #[test]
+    fn final_save_observes_prior_writes_and_reports_storage_errors() {
+        let root = tempfile::tempdir().unwrap();
+        let worker = Worker::start(root.path().into()).unwrap();
+        worker
+            .submit(|lib| lib.save_session(&Session::default()))
+            .unwrap();
+        worker
+            .save_on_shutdown(Session {
+                volume: Some(0.25),
+                ..Session::default()
+            })
+            .unwrap();
+        let lib = Library::open(root.path()).unwrap();
+        assert_eq!(lib.session().unwrap().volume, Some(0.25));
+        worker
+            .submit(|lib| {
+                lib.db
+                    .execute_batch("PRAGMA query_only=ON")
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert!(worker.save_on_shutdown(Session::default()).is_err());
+        assert_eq!(lib.session().unwrap().volume, Some(0.25));
+    }
+
     #[test]
     fn bounded_worker_flushes_before_close() {
         let root = tempfile::tempdir().unwrap();

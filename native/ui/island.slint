@@ -1,4 +1,7 @@
-import { Theme, Motion, Tool, Label, Cover, Seek } from "main.slint";
+import { Motion, Theme } from "theme.slint";
+import { Label, Tool, Cover } from "controls.slint";
+import { Seek } from "playback.slint";
+
 component Meter inherits HorizontalLayout {
     in property <bool> playing;
     in property <bool> reduced;

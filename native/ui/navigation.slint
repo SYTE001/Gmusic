@@ -1,0 +1,93 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Label, Click, Tool } from "controls.slint";
+
+component Nav inherits Click {
+    in property <image> icon;
+    height: 40px;
+    background:self.pressed ? Theme.hover : self.selected ? Theme.accent.mix(Theme.canvas,0.1) : self.hovered ? Theme.over : transparent;
+    if root.selected: Rectangle {x:0;width:4px;border-radius:2px;background:Theme.accent;}
+    HorizontalLayout {
+        padding-left: 12px; spacing: 12px; padding-right:8px;
+        Rectangle {width:19px; Image {width:19px;height:19px;source:root.icon;colorize:root.selected ? Theme.ink : Theme.faint;}}
+        if !Theme.collapsed: Label {text:root.name;font-weight:root.selected ? 600 : 500;}
+    }
+}
+
+export component TitleBar inherits HorizontalLayout {
+    in property <bool> now;
+    callback chrome(string);
+    in property <bool> maximized;
+    height:38px;padding-left:24px;padding-right:4px;
+    Rectangle {
+        if !root.now: HorizontalLayout {alignment:start;spacing:9px;
+            Rectangle {width:20px;Image {width:20px;height:20px;source:@image-url("../../public/brand/logo-mark.png");}}
+            Label {text:"GMusic";font-weight:Theme.semibold;}
+        }
+        TouchArea {pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {root.chrome("drag");}} double-clicked=>{root.chrome("maximize");}}
+    }
+    Tool {name:"Minimize";width:36px;glyph:14px;icon:@image-url("icons/WindowMinimize.svg");hit=>{root.chrome("minimize");}}
+    Tool {name:"Maximize or restore";width:36px;glyph:14px;icon:root.maximized?@image-url("icons/Restore.svg"):@image-url("icons/WindowMaximize.svg");hit=>{root.chrome("maximize");}}
+    Tool {name:"Close";width:36px;glyph:14px;icon:@image-url("icons/Close.svg");background:self.hovered?#c42b1c:transparent;ink:self.hovered?white:Theme.ink;hit=>{root.chrome("close");}}
+}
+
+export component Sidebar inherits Rectangle {
+    in-out property <bool> collapsed;
+    in property <bool> reduced;
+    in property <bool> now;
+    callback find();
+    callback action(string,int);
+    in property <length> window-height;
+    in property <bool> home;
+    callback navigate(string);
+    in property <bool> library;
+    in property <string> page;
+    callback dismiss();
+    in-out property <string> modal;
+    in property <[string]> playlists;
+    in property <length> dock-height;
+    in property <int> playlist;
+    pure function song-count(n:int) -> string { return n+(n==1?" song":" songs"); }
+    in property <int> total;
+    property <length> sidebar-width:root.collapsed?68px:216px;
+    animate sidebar-width {duration:root.reduced?0ms:180ms;easing:ease-out;}
+    min-height:0px;width:root.now?0px:self.sidebar-width;
+    clip:true;visible:!root.now;
+    VerticalLayout {
+        height:parent.height;width:parent.width;padding-left:12px;padding-right:12px;padding-top:20px;spacing:2px;
+        HorizontalLayout {height:40px;spacing:4px;
+            if !root.collapsed: Click {width:152px;name:"Search";hit=>{root.find();}
+                Image {x:13px;width:18px;height:18px;source:@image-url("icons/Search.svg");colorize:Theme.faint;}
+                Label {x:42px;text:"Search";color:Theme.faint;}
+            }
+            Click {width:36px;name:root.collapsed?"Expand sidebar":"Collapse sidebar";hit=>{root.collapsed=!root.collapsed;root.action("prefs",0);}
+                Label {text:root.collapsed?"»":"«";horizontal-alignment:center;color:Theme.faint;font-size:20px;}
+            }
+        }
+        Label {height:root.window-height<625px?23px:39px;text:root.collapsed?"":" MAIN";font-size:11px;color:Theme.faint;vertical-alignment:center;}
+        Nav {name:"Home";icon:@image-url("icons/Home.svg");selected:root.home;hit=>{root.navigate("Home");}}
+        Nav {name:"Your Library";icon:@image-url("icons/Library.svg");selected:root.library && root.page!="Broken";hit=>{root.navigate("Library");}}
+        Nav {name:"Broken";icon:@image-url("icons/Broken.svg");selected:root.page=="Broken";hit=>{root.navigate("Broken");}}
+        HorizontalLayout {height:40px;
+            if !root.collapsed: Label {text:" PLAYLISTS";font-size:11px;color:Theme.faint;}
+            Tool {name:"Create playlist";glyph:15px;icon:@image-url("icons/Plus.svg");hit=>{root.dismiss();root.modal="New playlist";}}
+        }
+        Nav {name:"Liked Songs";icon:@image-url("icons/Heart.svg");selected:root.page=="Liked Songs";hit=>{root.navigate("Liked Songs");}}
+        if root.playlists.length==0 && !root.collapsed && root.window-height>=630px: Label {text:"Playlists you create appear here.";height:54px;font-size:Theme.caption;color:Theme.faint;wrap:word-wrap;}
+        if root.playlists.length>0: ListView {height:min(root.playlists.length * 40px, max(40px,root.window-height - root.dock-height - 536px));
+            for item[i] in root.playlists: Nav {name:item;icon:@image-url("icons/Playlist.svg");selected:root.page=="Playlist"&&root.playlist==i;hit=>{root.action("playlist",i);}}
+        }
+        Nav {name:"Recent";icon:@image-url("icons/Clock.svg");selected:root.page=="Recent";hit=>{root.navigate("Recent");}}
+        Nav {name:"Settings";icon:@image-url("icons/Settings.svg");selected:root.page=="Settings";hit=>{root.navigate("Settings");}}
+        if !root.collapsed && root.window-height - root.dock-height>=574px: Rectangle {height:76px;
+            Click {name:"Local Library";height:60px;background:self.hovered?Theme.over:Theme.surface;border-radius:12px;hit=>{root.navigate("Songs");}
+                HorizontalLayout {padding-left:10px;padding-top:10px;padding-bottom:10px;spacing:12px;
+                    Rectangle {width:40px;height:40px;background:Theme.accent.with-alpha(0.1);border-radius:Theme.control-radius;
+                        Image {width:18px;height:18px;source:@image-url("icons/Folder.svg");colorize:Theme.accent;}}
+                    VerticalLayout {alignment:center;Label {text:"Local Library";font-weight:Theme.semibold;}Label {text:root.song-count(root.total);color:Theme.faint;font-size:Theme.caption;}}
+                }
+            }
+        }
+        Rectangle {}
+    }
+}

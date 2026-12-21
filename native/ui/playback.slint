@@ -1,0 +1,227 @@
+import { Motion, Theme } from "theme.slint";
+import { Label, Click, Tool, Cover, MenuPanel } from "controls.slint";
+
+export component PlayerArt inherits Rectangle {
+    in property <image> picture;
+    in property <bool> hovered;
+    private property <image> empty;
+    private property <image> a;
+    private property <image> b;
+    private property <bool> front;
+    private property <float> blend:front ? 1 : 0;
+    animate blend {duration:Motion.cover;easing:Motion.standard;}
+    init=>{self.a=self.picture;}
+    changed picture=>{
+        if self.picture==self.a {self.front=false;}
+        else if self.picture==self.b {self.front=true;}
+        else if self.blend<0.5 {self.b=self.picture;self.front=true;}
+        else {self.a=self.picture;self.front=false;}
+    }
+    changed blend=>{
+        if self.blend==1 {self.a=self.empty;}
+        if self.blend==0 {self.b=self.empty;}
+    }
+    if root.blend<1: Cover {picture:root.a;border-radius:root.border-radius;opacity:1 - root.blend;}
+    if root.blend>0: Cover {picture:root.b;border-radius:root.border-radius;opacity:root.blend;}
+    Rectangle {border-radius:root.border-radius;background:#ffffff;opacity:root.hovered ? 0.055 : 0;
+        animate opacity {duration:Motion.feedback;easing:Motion.standard;}}
+}
+
+export component TrackLabel inherits Label {
+    in property <string> value;
+    private property <string> old;
+    private property <bool> front;
+    private property <float> blend:front ? 1 : 0;
+    animate blend {duration:Motion.page;easing:Motion.standard;}
+    init=>{self.text=self.value;}
+    changed blend=>{if self.blend==1 && self.front {self.text=self.old;}}
+    changed value=>{
+        if self.blend<0.5 {self.old=self.value;self.front=true;}
+        else {self.text=self.value;self.front=false;}
+    }
+    // Both strings share the same baseline and ellipsis constraints.
+    color:ink.with-alpha(ink.alpha / 255 * (1 - self.blend));
+    in property <color> ink:Theme.ink;
+    if root.blend>0: Label {x:0;width:parent.width;text:root.old;font-weight:root.font-weight;font-size:root.font-size;
+        color:root.ink;opacity:root.blend;}
+}
+
+export component Seek inherits Rectangle {
+    in property <float> position;
+    in property <float> duration;
+    in property <color> ink: Theme.ink;
+    in property <color> track-color:ink.with-alpha(0.14);
+    in property <bool> show-thumb;
+    in property <string> name: "Seek";
+    in property <float> step: 5000;
+    callback seek(float);
+    height:24px;
+    accessible-role:slider;accessible-label:name;accessible-value:position;accessible-enabled:duration>0;
+    accessible-value-minimum:0;accessible-value-maximum:duration;
+    accessible-action-increment=>{root.seek(min(root.duration,root.position + root.step));}
+    accessible-action-decrement=>{root.seek(max(0,root.position - root.step));}
+    out property <float> preview:ratio * duration;
+    private property <float> ratio:duration<=0 ? 0 : area.pressed ? clamp(area.mouse-x/self.width,0,1) : clamp(position/max(duration,1),0,1);
+    opacity:duration>0 ? 1 : Theme.disabled-opacity;
+    Rectangle {height:!root.show-thumb && (area.has-hover || focus.has-focus) ? 6px : 4px;background:root.track-color;border-radius:3px;
+        animate height,background {duration:Motion.feedback;easing:Motion.standard;}
+        Rectangle {x:0;width:parent.width*root.ratio;background:area.has-hover ? root.ink.mix(Theme.accent,0.85) : root.ink;border-radius:3px;
+            animate background {duration:Motion.feedback;easing:Motion.standard;}}
+    }
+    if root.show-thumb || area.has-hover || area.pressed || focus.has-focus: Rectangle {
+        x:clamp(root.ratio * parent.width - 6px,0px,parent.width - 12px);width:12px;height:12px;background:root.ink;border-radius:6px;
+        border-width:focus.has-focus?2px:0px;border-color:Theme.accent;
+    }
+    forward-focus: focus;
+    focus:=FocusScope {enabled:root.duration>0;key-pressed(e)=>{
+        if e.text==Key.Home {root.seek(0);return accept;}
+        if e.text==Key.End {root.seek(root.duration);return accept;}
+        if e.text==Key.RightArrow {root.seek(min(root.duration,root.position + root.step));return accept;}
+        if e.text==Key.LeftArrow {root.seek(max(0,root.position - root.step));return accept;}
+        return reject;
+    }}
+    area:=TouchArea {enabled:root.duration>0;mouse-cursor:pointer;
+        pointer-event(e)=>{if e.kind==PointerEventKind.up && e.button==PointerEventButton.left {focus.focus();root.seek(clamp(self.mouse-x/self.width,0,1)*root.duration);}}
+    }
+}
+
+export component Transport inherits HorizontalLayout {
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <int> repeat-mode;
+    in property <length> diameter:48px;
+    callback command(string);
+    alignment:center;spacing:diameter>48px?12px:8px;height:diameter;
+    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Shuffle";icon:@image-url("icons/Shuffle.svg");selected:root.shuffle;hit=>{root.command("shuffle");}}}
+    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Previous";icon:@image-url("icons/Prev.svg");ink:Theme.ink;hit=>{root.command("previous");}}}
+    Tool {name:root.playing?"Pause":"Play";icon:@image-url("icons/Play.svg");alternate:@image-url("icons/Pause.svg");swapped:root.playing;background:self.hovered?Theme.ink.mix(Theme.faint,0.8):Theme.ink;ink:Theme.paper;width:root.diameter;height:root.diameter;border-radius:root.diameter/2;glyph:22px;hit=>{root.command("toggle");}}
+    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Next";icon:@image-url("icons/Next.svg");ink:Theme.ink;hit=>{root.command("next");}}}
+    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Repeat";icon:root.repeat-mode==2?@image-url("icons/RepeatOne.svg"):@image-url("icons/Repeat.svg");selected:root.repeat-mode>0;hit=>{root.command("repeat");}}}
+}
+
+export component VolumeControl inherits Rectangle {
+    width:34px;height:34px;
+    in property <float> volume;
+    in property <bool> muted;
+    in-out property <bool> open;
+    callback gain(float);
+    callback mute();
+    private property <bool> engaged:speaker.hovered || pop.has-hover || pop.pressed;
+    changed engaged=>{
+        if self.engaged {grace.stop();self.open=true;}
+        else {grace.start();}
+    }
+    grace:=Timer {running:false;interval:180ms;triggered=>{self.stop();root.open=false;}}
+    speaker:=Tool {
+        name:root.muted || root.volume==0?"Unmute":"Mute";
+        icon:@image-url("icons/Volume.svg");alternate:@image-url("icons/VolumeMute.svg");swapped:root.muted || root.volume==0;
+        changed key-focused=>{if self.key-focused {root.open=true;} else if !root.engaged {root.open=false;}}
+        hit=>{root.mute();}
+    }
+    // Include the gap above the speaker in the pointer target.
+    pop:=TouchArea {
+        y:-172px;width:42px;height:172px;enabled:root.open;mouse-cursor:pointer;
+        property <float> level:clamp((144px - self.mouse-y)/128px,0,1);
+        pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {root.gain(self.level);}}
+        moved=>{if self.pressed {root.gain(self.level);}}
+        scroll-event(e)=>{if e.delta-y==0px {return reject;}
+            root.gain(clamp(root.volume + (e.delta-y>0px?0.05:-0.05),0,1));return accept;}
+        Rectangle {
+            y:0;height:160px;border-radius:21px;background:Theme.surface.with-alpha(0.96);
+            opacity:root.open?1:0;
+            animate opacity {duration:Motion.micro;easing:Motion.snap;}
+            Rectangle {width:4px;height:128px;background:Theme.ink.with-alpha(0.28);border-radius:2px;
+                Rectangle {height:parent.height * (root.muted?0:root.volume);y:parent.height - self.height;background:Theme.ink;border-radius:2px;}
+            }
+            Rectangle {width:14px;height:14px;y:137px - 128px * (root.muted?0:root.volume);background:Theme.ink;border-radius:7px;}
+        }
+    }
+}
+
+export component DockMenu inherits Tool {
+    in property <bool> narrow;
+    callback open-player();
+    in property <string> mode;
+    in property <bool> island;
+    callback choose(string);
+    callback toggle-island();
+    name:"Player options and mode ("+mode+")";
+    icon:@image-url("icons/More.svg");
+    hit=>{options.show();}
+    options:=PopupWindow {
+        x:-164px;y:-self.height - 6px;width:198px;height:root.narrow?216px:182px;
+        Rectangle {background:Theme.surface;}
+        MenuPanel {
+            for option in ["Auto","Compact","Standard","Expanded"]: Click {
+                name:option;selected:root.mode==option;
+                Label {x:12px;text:option;}
+                hit=>{root.choose(option);options.close();}
+            }
+            if root.narrow: Click {name:"Expand to full player";Label {x:12px;text:parent.name;}hit=>{options.close();root.open-player();}}
+            Click {name:"Mini Player";selected:root.island;
+                Label {x:12px;text:root.island?"Hide Mini Player":"Show Mini Player";}
+                hit=>{root.toggle-island();options.close();}
+            }
+        }
+    }
+}
+
+
+export component ExpandedPlayer inherits VerticalLayout {
+    in property <string> page;
+    in property <length> window-height;
+    in property <float> player-progress;
+    in property <bool> playing;
+    in property <bool> reduced;
+    in property <string> visual-mode;
+    in property <image> cover-shadow;
+    in property <image> cover;
+    in property <string> title-text;
+    in property <string> artist;
+    in property <bool> liked;
+    callback action(string,int);
+    in property <string> cover-status;
+    in property <string> elapsed;
+    in property <float> position;
+    in property <float> duration;
+    callback seek(float);
+    in property <string> length-text;
+    in property <bool> shuffle;
+    in property <int> repeat-mode;
+    in-out property <bool> volume-open;
+    in-out property <float> volume;
+    in property <bool> muted;
+    callback gain(float);
+    alignment:center;spacing:14px;
+    width:min(root.page=="Lyrics"?340px:380px,root.window-height - 294px);
+    Rectangle {height:parent.width + 6px;
+        Rectangle {
+            y:(parent.width - self.height)/2 + 12px * (1 - root.player-progress);
+            width:parent.width * (root.playing?1:0.94);height:self.width;border-radius:20px;
+            background:Theme.ink.with-alpha(0.035);
+            animate width {duration:root.reduced?0ms:300ms;easing:cubic-bezier(0.22,1,0.36,1);}
+            if root.visual-mode=="full": Image {
+                width:parent.width * 1.2;height:self.width;
+                y:(parent.height - self.height)/2 + 12px;
+                source:root.cover-shadow;image-fit:fill;
+            }
+            cover-hover:=TouchArea {
+                PlayerArt {picture:root.cover;border-radius:20px;hovered:cover-hover.has-hover;}
+            }
+        }
+    }
+    HorizontalLayout {height:52px;
+        VerticalLayout {alignment:center;
+            TrackLabel {value:root.title-text;font-size:24px;font-weight:Theme.semibold;}
+            TrackLabel {value:root.artist;ink:Theme.ink.with-alpha(0.8);}
+        }
+        Tool {background:self.pressed?Theme.hover:self.hovered?Theme.over:Theme.paper.with-alpha(0.48);name:"Like song";icon:root.liked?@image-url("icons/HeartFilled.svg"):@image-url("icons/Heart.svg");ink:root.liked?Theme.ink:Theme.faint;hit=>{root.action("current-like",0);}}
+    }
+    if root.cover-status!="" && root.cover.width==0: Label {text:root.cover-status;height:18px;font-size:Theme.caption;color:Theme.faint;}
+    HorizontalLayout {height:24px;spacing:12px;
+        Label {text:root.elapsed;font-size:Theme.caption;width:44px;color:Theme.ink.with-alpha(0.75);}
+        Seek {track-color:Theme.hover;position:root.position;duration:root.duration;seek(v)=>{root.seek(v);}}
+        Label {text:root.length-text;font-size:Theme.caption;width:44px;horizontal-alignment:right;color:Theme.ink.with-alpha(0.75);}
+    }
+    HorizontalLayout {height:56px;alignment:center;Transport {diameter:56px;playing:root.playing;shuffle:root.shuffle;repeat-mode:root.repeat-mode;command(a)=>{root.action(a,0);}}Rectangle {width:34px;VolumeControl {open<=>root.volume-open;volume:root.volume;muted:root.muted;gain(v)=>{root.gain(v);}mute=>{root.action("mute",0);}}}}
+}

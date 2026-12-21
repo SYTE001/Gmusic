@@ -71,6 +71,8 @@ mod tests {
 }
 
 pub struct Discovery {
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    worker: Option<std::thread::JoinHandle<()>>,
     pub covers: CoverJobs,
     pub lyrics: LyricJobs,
     pub art_enabled: watch::Sender<bool>,
@@ -85,22 +87,45 @@ impl Discovery {
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
-        std::thread::Builder::new()
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let worker = std::thread::Builder::new()
             .name("media discovery".into())
             .spawn(move || {
                 runtime.block_on(async {
-                    tokio::join!(
-                        covers_loop(&root, &replies, jobs, enabled),
-                        lyrics_loop(&root, &replies, current)
-                    );
+                    let work = async {
+                        tokio::join!(
+                            covers_loop(&root, &replies, jobs, enabled),
+                            lyrics_loop(&root, &replies, current)
+                        );
+                    };
+                    tokio::select! {
+                        _ = stopped => {},
+                        _ = work => {},
+                    }
                 });
+                runtime.shutdown_background();
             })
             .map_err(|e| e.to_string())?;
         Ok(Self {
+            stop: Some(stop),
+            worker: Some(worker),
             covers,
             lyrics: LyricJobs(lyrics),
             art_enabled,
         })
+    }
+}
+
+impl Drop for Discovery {
+    fn drop(&mut self) {
+        // Database jobs can still hold senders, so channel closure alone
+        // cannot cancel an in-flight provider lookup during shutdown.
+        self.stop.take();
+        if let Some(worker) = self.worker.take()
+            && worker.join().is_err()
+        {
+            eprintln!("Media discovery stopped unexpectedly");
+        }
     }
 }
 
