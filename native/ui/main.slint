@@ -475,6 +475,11 @@ export component Main inherits Window {
         measure.text=value;
         return max(48px,measure.preferred-height + root.lyric-size * 1px * (root.lyric-spacing - 1) + 14px);
     }
+    token-measure:=Text {visible:false;font-size:root.lyric-size * 1px;font-weight:700;}
+    public function measure-token(value:string) -> length {
+        token-measure.text=value;
+        return token-measure.preferred-width;
+    }
     public function reset-follow() {lyric-resume.stop();root.browsing-lyrics=false;}
     in-out property <string> greeting;
     in-out property <string> storage;

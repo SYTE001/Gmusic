@@ -50,9 +50,84 @@ fn progress(clock: i64, start: i64, end: Option<i64>) -> f32 {
         return 1.;
     }
     let t = clock.saturating_sub(start) as f32 / duration as f32;
-    // The reference's -20% origin and 10% lead, normalized so that the
-    // trailing edge finishes by the next cue, even on contiguous syllables.
-    (1.1 * t - 0.1).clamp(0., 1.)
+    t.clamp(0., 1.)
+}
+
+// Only the current cue needs widths. Byte offsets still address the shaped paragraph.
+#[derive(Default)]
+struct Sweep {
+    start: i64,
+    end: Option<i64>,
+    tokens: Vec<(i32, i32, f32)>,
+}
+
+impl Sweep {
+    fn prepare(
+        &mut self,
+        line: &Line,
+        index: usize,
+        boundary: Option<i64>,
+        mut width: impl FnMut(&str) -> f32,
+    ) -> Option<()> {
+        self.tokens.clear();
+        let words = &line.words;
+        // An empty marker or a gap holds the completed prefix until the next cue.
+        let last = words[..=index]
+            .iter()
+            .rposition(|w| !w.text.trim().is_empty())?;
+        self.start = words[last].start_ms;
+        let first = words[..last].partition_point(|w| w.start_ms < self.start);
+        let group = &words[first..=last];
+        let next = words.get(last + 1).map(|w| w.start_ms).or(boundary);
+        self.end = group
+            .iter()
+            .filter_map(|w| w.end_ms)
+            .filter(|&t| t > self.start)
+            .max()
+            .into_iter()
+            .chain(next)
+            .min();
+
+        let (before, word, _) = visual::word_parts(line, last)?;
+        let end = before.len() + word.len();
+        let mut offset = if first == last {
+            before.len()
+        } else {
+            let begin = first + group.iter().position(|w| !w.text.trim().is_empty())?;
+            visual::word_parts(line, begin)?.0.len()
+        };
+        if !line.text[offset..end].contains(char::is_whitespace) {
+            self.tokens.push((offset as i32, end as i32, 1.));
+            return Some(());
+        }
+        let mut total = 0.;
+        for part in line.text[offset..end].split_inclusive(char::is_whitespace) {
+            let token = part.trim_end();
+            if !token.is_empty() {
+                total += width(token).max(1.);
+                self.tokens
+                    .push((offset as i32, (offset + token.len()) as i32, total));
+            }
+            offset += part.len();
+        }
+        Some(())
+    }
+
+    fn sample(&self, fraction: f32) -> (i32, i32, f32) {
+        // Keep the original soft-edge lead for individually timed words.
+        if let &[(start, end, _)] = self.tokens.as_slice() {
+            return (start, end, (1.1 * fraction - 0.1).clamp(0., 1.));
+        }
+        let distance = fraction * self.tokens.last().unwrap().2;
+        let index = self.tokens.partition_point(|&(_, _, edge)| edge < distance);
+        let (start, end, edge) = self.tokens[index];
+        let left = if index == 0 {
+            0.
+        } else {
+            self.tokens[index - 1].2
+        };
+        (start, end, (distance - left) / (edge - left))
+    }
 }
 
 fn duration(distance: usize) -> f32 {
@@ -80,6 +155,7 @@ pub struct View {
     browsing: bool,
     last: Option<u64>,
     word: Option<(usize, usize)>,
+    sweep: Sweep,
     snap: bool,
     // Discontinuities within the lead window must still land on the sung line.
     skip_lead: Option<usize>,
@@ -322,35 +398,51 @@ impl View {
             u.set_wave(clock.saturating_sub(a).rem_euclid(1250) as f32 / 1250.);
             live = true;
         }
-        let line = &l.lines[i];
-        let current = word.filter(|_| !u.get_line_by_line() && !u.get_reduced());
+        let words = &l.lines[i].words;
+        let current = (line >= 0 && !words.is_empty() && !u.get_line_by_line() && !u.get_reduced())
+            .then(|| {
+                word.unwrap_or_else(|| {
+                    words
+                        .partition_point(|w| w.start_ms <= clock)
+                        .saturating_sub(1)
+                })
+            });
         let key = current.map(|w| (i, w));
         if self.word != key {
             self.word = key;
-            let span = current.and_then(|w| visual::word_parts(line, w));
-            if let Some((before, token, _)) = span {
-                u.set_token_start(before.len() as i32);
-                u.set_token_end((before.len() + token.len()) as i32);
-            }
+            let boundary = l.lines.get(i + 1).and_then(|l| l.time_ms).or_else(|| {
+                (u.get_duration() > 0.)
+                    .then(|| (u.get_duration() as i64).saturating_sub(l.offset_ms))
+            });
+            let span = current.and_then(|w| {
+                self.sweep.prepare(&l.lines[i], w, boundary, |s| {
+                    u.invoke_measure_token(s.into())
+                })
+            });
             u.set_sweep(span.is_some());
         } else if key.is_none() && u.get_sweep() {
             u.set_sweep(false);
         }
-        if let Some(w) = current
-            && u.get_sweep()
-        {
-            let word = &line.words[w];
-            let duration = word
-                .end_ms
-                .map_or(0, |end| end.saturating_sub(word.start_ms));
-            let sweep = progress(clock, word.start_ms, word.end_ms);
+        if u.get_sweep() {
+            let fraction = progress(clock, self.sweep.start, self.sweep.end);
+            let (start, end, sweep) = self.sweep.sample(fraction);
+            u.set_token_start(start);
+            u.set_token_end(if clock < self.sweep.start { start } else { end });
             u.set_sweep_progress(sweep);
+            let duration = self
+                .sweep
+                .end
+                .map_or(0, |end| end.saturating_sub(self.sweep.start));
             u.set_sustain(if duration > 1500 && u.get_visual_mode() == "full" {
-                1. - sweep
+                1. - if self.sweep.tokens.len() == 1 {
+                    sweep
+                } else {
+                    fraction
+                }
             } else {
                 0.
             });
-            live = sweep < 1.;
+            live = clock >= self.sweep.start && fraction < 1.;
         }
         let demand = self.started.is_some()
             || (playing
@@ -401,11 +493,55 @@ mod tests {
     fn sweep_follows_the_audio_sample_even_when_paused_or_rewound() {
         assert_eq!(progress(1400, 1500, Some(3500)), 0.);
         let mid = progress(2500, 1500, Some(3500));
-        assert!((mid - 0.45).abs() < 0.001);
+        assert!((mid - 0.5).abs() < 0.001);
         assert_eq!(progress(2500, 1500, Some(3500)), mid);
         assert_eq!(progress(3500, 1500, Some(3500)), 1.);
         assert_eq!(progress(2000, 1500, None), 1.);
         assert!(progress(1900, 1500, Some(3500)) < mid);
+    }
+
+    #[test]
+    fn shared_cues_and_phrase_tags_sweep_the_same_measured_spans() {
+        for text in [
+            "[00:01]<00:01>é <00:02>i <00:02>WWW<00:04>",
+            "[00:01]<00:01>é <00:02>i WWW<00:04>",
+        ] {
+            let l = parse(text);
+            let line = &l.lines[0];
+            let mut sweep = Sweep::default();
+            let (_, Some(index)) = visual::active(&l, 2250).unwrap() else {
+                panic!()
+            };
+            sweep
+                .prepare(line, index, None, |s| if s == "i" { 10. } else { 90. })
+                .unwrap();
+            assert_eq!((sweep.start, sweep.end), (2000, Some(4000)));
+            assert_eq!(sweep.sample(0.05), (3, 4, 0.5));
+            assert_eq!(sweep.sample(0.55), (5, 8, 0.5));
+            assert_eq!(sweep.sample(1.), (5, 8, 1.));
+            assert_eq!(sweep.sample(0.05), (3, 4, 0.5));
+        }
+    }
+
+    #[test]
+    fn gaps_hold_the_prefix_and_missing_ends_use_the_next_real_boundary() {
+        let mut l = parse("[00:01]<00:01>a <00:01.20> <00:02>b <00:02.15>c d\n[00:03]next");
+        let line = &mut l.lines[0];
+        let mut sweep = Sweep::default();
+        sweep
+            .prepare(line, 1, Some(3000), |_| unreachable!())
+            .unwrap();
+        assert_eq!(sweep.end, Some(1200));
+        assert_eq!(sweep.sample(1.), (0, 1, 1.));
+        line.words[2].end_ms = None;
+        sweep
+            .prepare(line, 2, Some(3000), |_| unreachable!())
+            .unwrap();
+        assert_eq!(sweep.end, Some(2150));
+        assert!((sweep.sample(0.5).2 - 0.45).abs() < 0.001);
+        sweep.prepare(line, 3, Some(3000), |_| 1.).unwrap();
+        assert_eq!(sweep.end, Some(3000));
+        assert_eq!(sweep.sample(0.25), (5, 6, 0.5));
     }
 
     #[test]
