@@ -853,7 +853,18 @@ mod tests {
             .result
             .errors
             .push("lrclib: network request failed".into());
-        assert!(found.empty_status().contains("unavailable"));
+        assert_eq!(
+            found.empty_status(),
+            "Offline or unreachable. Check your connection and retry."
+        );
+        found
+            .result
+            .errors
+            .push("lyricsdb: invalid response".into());
+        assert_eq!(
+            found.empty_status(),
+            "Lyrics lookup unavailable. Retry with Search online."
+        );
         found
             .result
             .errors

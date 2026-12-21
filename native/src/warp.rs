@@ -38,6 +38,12 @@ struct Warp {
     program: gl::Program,
     vao: gl::VertexArray,
     textures: [gl::Texture; 2],
+    // The underlay must be composited on every foreground redraw, but
+    // resampling the warp is independent of the UI's presentation rate.
+    field: gl::Framebuffer,
+    color: gl::Texture,
+    size: (i32, i32),
+    light: bool,
     source: Image,
     changed: Instant,
     previous_frame: Option<Instant>,
@@ -112,7 +118,24 @@ impl Warp {
                 release_pipeline();
             })?;
             let textures = [prev, curr];
+            let field = gl.create_framebuffer().inspect_err(|_| {
+                for tex in textures {
+                    gl.delete_texture(tex);
+                }
+                release_pipeline();
+            })?;
+            let color = gl.create_texture().inspect_err(|_| {
+                gl.delete_framebuffer(field);
+                for tex in textures {
+                    gl.delete_texture(tex);
+                }
+                release_pipeline();
+            })?;
             Ok(Self {
+                field,
+                color,
+                size: (0, 0),
+                light: false,
                 gl,
                 program,
                 vao,
@@ -141,9 +164,17 @@ impl Warp {
             return Ok(());
         }
         let now = Instant::now();
-        if let Some(last) = self.previous_frame.replace(now) {
-            self.time += (now - last).as_secs_f32().min(0.1);
+        if let Some(timing) = &mut self.timing {
+            timing.sample(now, u.get_playing());
         }
+        let full = u.get_visual_mode() == "full";
+        let light = u.global::<Theme>().get_light();
+        let screen = u.window().size();
+        let divisor = if full { 2 } else { 4 };
+        let size = (
+            (screen.width as i32 / divisor).max(1),
+            (screen.height as i32 / divisor).max(1),
+        );
         let image = u.get_stage();
         let first = self.source.size().width == 0;
         let upload = if self.source != image {
@@ -153,6 +184,50 @@ impl Warp {
         };
         let g = &self.gl;
         unsafe {
+            let read = g.get_parameter_framebuffer(gl::READ_FRAMEBUFFER_BINDING);
+            let draw = g.get_parameter_framebuffer(gl::DRAW_FRAMEBUFFER_BINDING);
+            let scissor = g.is_enabled(gl::SCISSOR_TEST);
+            g.disable(gl::SCISSOR_TEST);
+            let present = || {
+                g.bind_framebuffer(gl::READ_FRAMEBUFFER, Some(self.field));
+                g.bind_framebuffer(gl::DRAW_FRAMEBUFFER, draw);
+                g.blit_framebuffer(
+                    0,
+                    0,
+                    size.0,
+                    size.1,
+                    0,
+                    0,
+                    screen.width as i32,
+                    screen.height as i32,
+                    gl::COLOR_BUFFER_BIT,
+                    gl::LINEAR,
+                );
+                g.bind_framebuffer(gl::READ_FRAMEBUFFER, read);
+                if scissor {
+                    g.enable(gl::SCISSOR_TEST);
+                }
+            };
+            let elapsed = self.previous_frame.map(|last| now - last);
+            if upload.is_none()
+                && size == self.size
+                && light == self.light
+                && elapsed.is_some_and(|dt| {
+                    dt.as_millis() < if full { 33 } else { 66 }
+                        || (!u.get_playing()
+                            && now - self.changed > std::time::Duration::from_millis(1100))
+                })
+            {
+                present();
+                return Ok(());
+            }
+            self.previous_frame = Some(now);
+            self.light = light;
+            if u.get_playing()
+                && let Some(dt) = elapsed
+            {
+                self.time += dt.as_secs_f32().min(0.1);
+            }
             let program = g.get_parameter_program(gl::CURRENT_PROGRAM);
             let vao = g.get_parameter_vertex_array(gl::VERTEX_ARRAY_BINDING);
             let active = g.get_parameter_i32(gl::ACTIVE_TEXTURE) as u32;
@@ -172,6 +247,32 @@ impl Warp {
                 g.active_texture(unit);
                 g.get_parameter_texture(gl::TEXTURE_BINDING_2D)
             });
+            let mut viewport = [0; 4];
+            g.get_parameter_i32_slice(gl::VIEWPORT, &mut viewport);
+            g.bind_framebuffer(gl::DRAW_FRAMEBUFFER, Some(self.field));
+            if self.size != size {
+                self.size = size;
+                g.bind_texture(gl::TEXTURE_2D, Some(self.color));
+                g.tex_image_2d(
+                    gl::TEXTURE_2D,
+                    0,
+                    gl::RGBA8 as i32,
+                    size.0,
+                    size.1,
+                    0,
+                    gl::RGBA,
+                    gl::UNSIGNED_BYTE,
+                    gl::PixelUnpackData::Slice(None),
+                );
+                g.framebuffer_texture_2d(
+                    gl::DRAW_FRAMEBUFFER,
+                    gl::COLOR_ATTACHMENT0,
+                    gl::TEXTURE_2D,
+                    Some(self.color),
+                    0,
+                );
+            }
+            g.viewport(0, 0, size.0, size.1);
             if let Some(pixels) = upload {
                 self.textures.swap(0, 1);
                 g.bind_texture(gl::TEXTURE_2D, Some(self.textures[1]));
@@ -230,6 +331,8 @@ impl Warp {
             g.uniform_1_f32(factor.as_ref(), blend);
             g.uniform_1_f32(time.as_ref(), self.time);
             g.draw_arrays(gl::TRIANGLES, 0, 48 * 32 * 6);
+            g.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            present();
             for (i, binding) in bindings.into_iter().enumerate() {
                 g.active_texture(gl::TEXTURE0 + i as u32);
                 g.bind_texture(gl::TEXTURE_2D, binding);
@@ -246,9 +349,6 @@ impl Warp {
             if error != gl::NO_ERROR {
                 return Err(format!("GL error 0x{error:04x}"));
             }
-            if let Some(timing) = &mut self.timing {
-                timing.sample(now, u.get_playing());
-            }
             if first {
                 eprintln!("Soft Ambient: drawing GPU warp");
             }
@@ -259,6 +359,8 @@ impl Warp {
     // Only release names in a callback with the owning GL context current.
     unsafe fn release(self) {
         unsafe {
+            self.gl.delete_framebuffer(self.field);
+            self.gl.delete_texture(self.color);
             for tex in self.textures {
                 self.gl.delete_texture(tex);
             }

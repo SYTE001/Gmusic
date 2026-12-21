@@ -81,6 +81,29 @@ impl Pipe {
         }
     }
 }
+/// A read-only view of the mixer counter. Holding a view never keeps an
+/// obsolete stream or its PCM queue alive.
+#[derive(Debug, Clone)]
+pub struct MediaPosition {
+    pipe: std::sync::Weak<Pipe>,
+    offset: Duration,
+    rate: u32,
+}
+impl PartialEq for MediaPosition {
+    fn eq(&self, other: &Self) -> bool {
+        self.pipe.ptr_eq(&other.pipe) && self.offset == other.offset && self.rate == other.rate
+    }
+}
+impl MediaPosition {
+    pub fn read(&self) -> Option<Duration> {
+        let pipe = self.pipe.upgrade()?;
+        (!pipe.cancel.load(Acquire)).then(|| self.offset + elapsed(&pipe, self.rate))
+    }
+}
+fn elapsed(pipe: &Pipe, rate: u32) -> Duration {
+    Duration::from_secs_f64(pipe.frames.load(Relaxed) as f64 / rate.max(1) as f64)
+}
+
 struct Output {
     pipe: Arc<Pipe>,
     rate: rodio::SampleRate,
@@ -290,8 +313,15 @@ impl Playback {
         let Some(s) = &self.stream else {
             return self.resume;
         };
-        s.offset
-            + Duration::from_secs_f64(s.pipe.frames.load(Relaxed) as f64 / s.rate.max(1) as f64)
+        s.offset + elapsed(&s.pipe, s.rate)
+    }
+    pub fn media_position(&self) -> Option<MediaPosition> {
+        let s = self.stream.as_ref()?;
+        (s.rate != 0).then(|| MediaPosition {
+            pipe: Arc::downgrade(&s.pipe),
+            offset: s.offset,
+            rate: s.rate,
+        })
     }
     pub fn wants_play(&self) -> bool {
         self.stream

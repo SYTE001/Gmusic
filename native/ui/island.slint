@@ -1,4 +1,4 @@
-import { Tool, Label, Cover, Seek } from "main.slint";
+import { Theme, Motion, Tool, Label, Cover, Seek } from "main.slint";
 component Meter inherits HorizontalLayout {
     in property <bool> playing;
     in property <bool> reduced;
@@ -7,7 +7,7 @@ component Meter inherits HorizontalLayout {
     for bar in 5: Rectangle {
         width:2px;
         Rectangle {height:root.playing && !root.reduced ? 5px + mod(floor(root.position / 180) + bar * 2,5) * 2px : 4px;background:#efeff4;border-radius:1px;
-            animate height {duration:root.reduced?0ms:160ms;easing:ease-out;}}
+            animate height {duration:root.reduced?0ms:160ms;easing:Motion.standard;}}
     }
 }
 export component Island inherits Window {
@@ -26,19 +26,20 @@ export component Island inherits Window {
  in property <string> elapsed;
  in property <string> length-text;
  in property <bool> reduced;
+ changed reduced=>{Theme.reduced=self.reduced;}
  if root.strip: Rectangle { x:(parent.width - 60px)/2;y:2px;width:60px;height:4px;border-radius:2px;background:#7d7d82b8; }
  if !root.strip: Rectangle {
     Cover {picture:root.artwork;
         x:root.expanded?16px:111px;y:root.expanded?10px:6px;
         width:root.expanded?40px:22px;height:self.width;border-radius:root.expanded?9px:5px;
-        animate x,y,width {duration:root.reduced?0ms:230ms;easing:ease-out;}
+        animate x,y,width {duration:root.reduced?0ms:230ms;easing:Motion.standard;}
     }
     Meter {reduced:root.reduced;position:root.position;x:root.expanded?296px:195px;y:root.expanded?22px:9px;playing:root.playing;
-        animate x,y {duration:root.reduced?0ms:230ms;easing:ease-out;}
+        animate x,y {duration:root.reduced?0ms:230ms;easing:Motion.standard;}
     }
     if !root.expanded: Tool {
         y:0px;name:root.playing?"Pause":"Play";ink:white;
-        icon:root.playing?@image-url("icons/Pause.svg"):@image-url("icons/Play.svg");hit=>{root.command("toggle");}
+        icon:@image-url("icons/Play.svg");alternate:@image-url("icons/Pause.svg");swapped:root.playing;hit=>{root.command("toggle");}
     }
     if root.expanded: Rectangle {
         VerticalLayout {x:66px;y:10px;width:220px;height:40px;
@@ -52,7 +53,7 @@ export component Island inherits Window {
         }
         HorizontalLayout {y:80px;height:38px;alignment:center;spacing:20px;
             Tool {name:"Previous";ink:white;icon:@image-url("icons/Prev.svg");hit=>{root.command("previous");}}
-            Tool {name:root.playing?"Pause":"Play";ink:#111113;background:#f5f5f7;width:36px;height:36px;border-radius:18px;icon:root.playing?@image-url("icons/Pause.svg"):@image-url("icons/Play.svg");hit=>{root.command("toggle");}}
+            Tool {name:root.playing?"Pause":"Play";ink:#111113;background:#f5f5f7;width:36px;height:36px;border-radius:18px;icon:@image-url("icons/Play.svg");alternate:@image-url("icons/Pause.svg");swapped:root.playing;hit=>{root.command("toggle");}}
             Tool {name:"Next";ink:white;icon:@image-url("icons/Next.svg");hit=>{root.command("next");}}
         }
         Tool {x:294px;y:82px;name:"Close mini player";glyph:14px;icon:@image-url("icons/Close.svg");hit=>{root.command("dismiss");}}

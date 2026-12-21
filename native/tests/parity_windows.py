@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 
-from PIL import Image
+from PIL import Image, ImageChops
 import win32api
 import win32con as wc
 import win32gui as gui
@@ -153,14 +153,32 @@ def run(proc, folder):
     time.sleep(2.8)
     shot("resumed-follow")
 
-    def active_line_top(name):
+    # The top fade can make the active text darker than a hovered row.
+    # Track the original glyphs instead of whichever row is brightest.
+    def lyric_pane(name):
         with Image.open(folder / (name + ".png")) as image:
-            pane = image.crop((530, 128, 990, 540)).convert("L")
-            bounds = pane.point(lambda value: 255 if value > 140 else 0).getbbox()
-            assert bounds, name
-            return bounds[1]
+            return image.crop((530, 106, 990, 540)).convert("L")
 
-    before = active_line_top("before-scroll")
+    before_frame = lyric_pane("before-scroll")
+    mask = before_frame.point(lambda value: 255 if value > 140 else 0)
+    box = mask.getbbox()
+    assert box, "No active line before scrolling"
+    left, before, right, bottom = box
+    glyphs = mask.crop(box)
+
+    def active_line_top(name):
+        frame = lyric_pane(name)
+        background = frame.getpixel((frame.width - 1, 0))
+        ink = frame.point(lambda value: 255 if value > background + 32 else 0)
+
+        def difference(y):
+            sample = ink.crop((left, y, right, y + glyphs.height))
+            return ImageChops.difference(glyphs, sample).histogram()[255]
+
+        score, top = min((difference(y), y) for y in range(frame.height - glyphs.height + 1))
+        assert score < glyphs.histogram()[255] * 0.25, (name, score)
+        return top
+
     moved = active_line_top("manual-scroll")
     resumed = active_line_top("resumed-follow")
     assert moved < before - 70 and abs(resumed - before) <= 2, (before, moved, resumed)

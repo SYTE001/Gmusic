@@ -48,6 +48,8 @@ pub struct Tick {
     pub id: String,
     pub state: State,
     pub position: u64,
+    pub media: Option<gmusic_probe::audio::MediaPosition>,
+    pub discontinuity: u64,
     pub duration: u64,
     pub playing: bool,
     pub volume: f32,
@@ -89,6 +91,7 @@ impl Transport {
 
 #[derive(Default)]
 struct Controller {
+    discontinuity: u64,
     player: Playback,
     // Restoring a session does not open a device, file or network connection.
     parked: Option<Duration>,
@@ -142,6 +145,8 @@ impl Controller {
                 p.state()
             },
             position: ms(self.position()),
+            media: p.media_position(),
+            discontinuity: self.discontinuity,
             duration: p.duration.map_or(0, ms),
             playing: p.wants_play(),
             volume: p.volume,
@@ -212,6 +217,17 @@ impl Controller {
 
     /// Returns true only for changes that require publishing the queue model.
     fn command(&mut self, cmd: Cmd) -> bool {
+        if matches!(
+            cmd,
+            Cmd::Seek(_)
+                | Cmd::Restore(_)
+                | Cmd::Start(..)
+                | Cmd::Jump(_)
+                | Cmd::Next
+                | Cmd::Previous
+        ) {
+            self.discontinuity = self.discontinuity.wrapping_add(1);
+        }
         let publish = !matches!(
             cmd,
             Cmd::Gain(_) | Cmd::Mute | Cmd::Toggle | Cmd::Seek(_) | Cmd::Repeat
@@ -526,6 +542,22 @@ mod tests {
         assert_eq!(saved.ids, ["b", "c", "b"]);
         assert_eq!((saved.index, saved.position_ms), (0, 4321));
     }
+    #[test]
+    fn small_and_repeated_seeks_invalidate_only_the_old_glide() {
+        let mut c = Controller::default();
+        c.command(Cmd::Restore(session()));
+        let original = c.tick().discontinuity;
+        c.command(Cmd::Seek(4322));
+        let seek = c.tick();
+        assert_ne!(original, seek.discontinuity);
+        assert_eq!(seek.position, 4322);
+        assert!(seek.media.is_none());
+        c.command(Cmd::Mute);
+        assert_eq!(seek.discontinuity, c.tick().discontinuity);
+        c.command(Cmd::Seek(4322));
+        assert_ne!(seek.discontinuity, c.tick().discontinuity);
+    }
+
     #[test]
     fn paused_seek_and_preferences_do_not_republish_queue_or_increment_history() {
         let mut t = Transport::new();

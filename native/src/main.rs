@@ -2,13 +2,14 @@
 slint::slint! {
  #[edition = "1.19"]
  export { Island } from "../ui/island.slint";
- export { Main, Song, PlaylistTile, Verse, Theme } from "../ui/main.slint";
+ export { Main, Song, PlaylistTile, Verse, Placement, Theme } from "../ui/main.slint";
 }
 mod dialog;
 mod discovery;
 mod dropfiles;
 mod intro;
 mod island;
+mod lyric_motion;
 mod mode;
 mod transport;
 mod visual;
@@ -101,7 +102,8 @@ enum Reply {
     Library(Catalog, Vec<PlaylistDto>, HashMap<String, Input>),
     Appearance(serde_json::Value),
     Init(Session),
-    Details(String, Option<TrackLyricsDto>, Option<Arc<Picture>>),
+    SavedLyrics(String, TrackLyricsDto),
+    Details(u64, String, Option<TrackLyricsDto>, Option<Arc<Picture>>),
     Thumb(u64, i32, usize, String, Arc<Picture>),
     Done(String, Result<String, String>),
     Pick(String, String, Result<Vec<PathBuf>, String>),
@@ -141,6 +143,12 @@ struct App {
     playlists: Vec<PlaylistDto>,
     lyrics: Option<TrackLyricsDto>,
     transport: Transport,
+    motion: lyric_motion::View,
+    media: Option<gmusic_probe::audio::MediaPosition>,
+    discontinuity: u64,
+    visible_lyrics: bool,
+    details_generation: u64,
+    picture: Option<std::sync::Weak<Picture>>,
     // The DB can be ahead of the controller during startup or import.
     // Only acknowledgements in transport FIFO order can enable writes.
     pending_restores: std::cell::Cell<usize>,
@@ -224,6 +232,12 @@ impl App {
             playlists: vec![],
             lyrics: None,
             transport: Transport::new(),
+            motion: Default::default(),
+            media: None,
+            discontinuity: 0,
+            visible_lyrics: false,
+            details_generation: 0,
+            picture: None,
             pending_restores: std::cell::Cell::new(1),
             queue: vec![],
         })
@@ -251,7 +265,7 @@ impl App {
         u.set_queue_open(false);
         u.set_selecting(false);
         let previous = u.get_page();
-        if matches!(previous.as_str(), "Songs" | "Albums" | "Artists" | "Broken") {
+        if !in_player && previous != "Playlist" {
             self.library_offsets
                 .insert(previous.to_string(), u.get_list_offset());
         }
@@ -286,8 +300,17 @@ impl App {
         } else {
             self.library_offsets.get(&page).copied().unwrap_or_default()
         };
+        let player = matches!(page.as_str(), "Lyrics" | "Now Playing");
         u.set_page(page.into());
-        self.view(u);
+        if !player {
+            if in_player {
+                self.sync(u);
+            }
+            self.view(u);
+        } else {
+            // The player only reads transport/track details, never the catalog view.
+            self.sync(u);
+        }
         u.set_list_offset(offset);
     }
     fn statistics(&self) -> Result<(), String> {
@@ -404,6 +427,8 @@ impl App {
         Some(self.discovery.covers.clone())
     }
     fn details(&mut self, u: &Main, id: String) -> Result<(), String> {
+        self.details_generation = self.details_generation.wrapping_add(1);
+        let generation = self.details_generation;
         let changed = id != u.get_track().as_str();
         if changed {
             self.cancel_lookup(u);
@@ -422,11 +447,15 @@ impl App {
             u.set_discovery_status(Default::default());
             u.set_cover_status(Default::default());
             u.set_track(id.as_str().into());
-            u.set_stage(Image::default());
-            u.set_backdrop(Image::default());
-            u.set_cover(Image::default());
-            u.set_tint(slint::Color::default());
-            u.set_word_index(-1);
+            if t.is_none() {
+                self.picture = None;
+                u.set_stage(Image::default());
+                u.set_backdrop(Image::default());
+                u.set_cover(Image::default());
+                u.set_tint(slint::Color::default());
+            }
+            self.motion.reset();
+            u.set_placements(Default::default());
             u.set_lines(Default::default());
             u.set_offset(0);
             u.set_active_line(-1);
@@ -471,7 +500,12 @@ impl App {
                 }
                 let missing_cover = matches!(pic, Ok(None));
                 let error = pic.as_ref().err().cloned();
-                let _ = tx.send(Reply::Details(id.clone(), lyrics, pic.ok().flatten()));
+                let _ = tx.send(Reply::Details(
+                    generation,
+                    id.clone(),
+                    lyrics,
+                    pic.ok().flatten(),
+                ));
                 if missing_cover && let Some(sender) = online {
                     let query = gmusic_probe::media::prepare_cover(&l.db, &l.art, &id)?;
                     if sender.try_send((id.clone(), query)).is_err() {
@@ -627,6 +661,15 @@ impl App {
                             let _ = tx.send(Reply::ImportAborted);
                         }
                         let msg = outcome?;
+                        // Lyrics writes do not change the catalog or artwork. Deliver
+                        // the committed offset before Done re-enables the controls.
+                        if matches!(a.as_str(), "offset" | "edit-lyrics" | "lyrics" | "select") {
+                            let saved =
+                                repo::get_lyrics(&l.db, &id)?.ok_or("Saved lyrics unavailable.")?;
+                            tx.send(Reply::SavedLyrics(id, saved))
+                                .map_err(|e| e.to_string())?;
+                            return Ok(msg);
+                        }
                         if !matches!(a.as_str(), "backup" | "export") {
                             art.lock().unwrap().invalidate(&id);
                             if importing {
@@ -863,63 +906,65 @@ impl App {
                     Err(message) => u.set_discovery_status(message.into()),
                 }
             }
-            Reply::Details(id, lyrics, pic) if id == u.get_track().as_str() => {
+            Reply::SavedLyrics(id, lyrics) if id == u.get_track().as_str() => {
+                self.pending_matches = None;
+                u.set_match_count(0);
+                u.set_discovery_status(Default::default());
+                self.install_lyrics(u, Some(lyrics));
+            }
+            Reply::Details(generation, id, lyrics, pic)
+                if generation == self.details_generation && id == u.get_track().as_str() =>
+            {
                 if lyrics.is_some() {
                     self.pending_matches = None;
                     u.set_match_count(0);
                     u.set_discovery_status(Default::default());
                 }
-                if let Some(p) = pic {
-                    u.set_cover_status(Default::default());
-                    let [r, g, b] = p.tint;
-                    if let Some(layer) = &p.backdrop {
-                        u.set_tint(slint::Color::from_rgb_u8(r, g, b));
-                        let [r, g, b] = p.accent;
-                        u.set_cover_accent(slint::Color::from_rgb_u8(r, g, b));
-                        if let Some(field) = &p.stage {
-                            u.set_stage(Image::from_rgba8(slint::SharedPixelBuffer::<
+                let same_picture = self
+                    .picture
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+                    .zip(pic.as_ref())
+                    .is_some_and(|(a, b)| Arc::ptr_eq(&a, b));
+                if !same_picture {
+                    self.picture = pic.as_ref().map(Arc::downgrade);
+                    if let Some(p) = pic {
+                        u.set_cover_status(Default::default());
+                        let [r, g, b] = p.tint;
+                        if let Some(layer) = &p.backdrop {
+                            u.set_tint(slint::Color::from_rgb_u8(r, g, b));
+                            let [r, g, b] = p.accent;
+                            u.set_cover_accent(slint::Color::from_rgb_u8(r, g, b));
+                            if let Some(field) = &p.stage {
+                                u.set_stage(Image::from_rgba8(slint::SharedPixelBuffer::<
+                                    slint::Rgba8Pixel,
+                                >::clone_from_slice(
+                                    field.as_raw(),
+                                    field.width(),
+                                    field.height(),
+                                )));
+                            }
+                            u.set_backdrop(Image::from_rgba8(slint::SharedPixelBuffer::<
                                 slint::Rgba8Pixel,
                             >::clone_from_slice(
-                                field.as_raw(),
-                                field.width(),
-                                field.height(),
+                                layer.as_raw(),
+                                layer.width(),
+                                layer.height(),
                             )));
+                        } else {
+                            u.set_stage(Image::default());
+                            u.set_backdrop(Image::default());
+                            u.set_tint(slint::Color::default());
                         }
-                        u.set_backdrop(Image::from_rgba8(slint::SharedPixelBuffer::<
-                            slint::Rgba8Pixel,
-                        >::clone_from_slice(
-                            layer.as_raw(),
-                            layer.width(),
-                            layer.height(),
-                        )));
+                        u.set_cover(image(p))
                     } else {
                         u.set_stage(Image::default());
                         u.set_backdrop(Image::default());
+                        u.set_cover(Image::default());
                         u.set_tint(slint::Color::default());
                     }
-                    u.set_cover(image(p))
-                } else {
-                    u.set_stage(Image::default());
-                    u.set_backdrop(Image::default());
-                    u.set_cover(Image::default());
-                    u.set_tint(slint::Color::default());
                 }
-                if self.lyrics != lyrics {
-                    u.set_lines(list(
-                        lyrics
-                            .iter()
-                            .flat_map(|l| &l.lines)
-                            .map(|l| Verse {
-                                text: l.text.as_str().into(),
-                                timed: l.time_ms.is_some(),
-                            })
-                            .collect(),
-                    ));
-                    u.set_offset(lyrics.as_ref().map_or(0, |l| l.offset_ms as i32));
-                    self.lyrics = lyrics;
-                    u.set_word_index(-2);
-                    self.sync(u, u.get_position() as u64);
-                }
+                self.install_lyrics(u, lyrics);
             }
             Reply::Pick(a, id, paths) => {
                 u.set_busy(false);
@@ -964,24 +1009,56 @@ impl App {
         }
         Ok(())
     }
-    fn sync(&self, u: &Main, pos: u64) {
-        let pair = self.lyrics.as_ref().and_then(|l| visual::active(l, pos));
-        let line = pair.map_or(-1, |(i, _)| i as i32);
-        let word = pair.and_then(|(_, j)| j).map_or(-1, |j| j as i32);
-        if line == u.get_active_line() && word == u.get_word_index() {
+    fn install_lyrics(&mut self, u: &Main, lyrics: Option<TrackLyricsDto>) {
+        if self.lyrics != lyrics {
+            if self.lyrics.as_ref().map(|l| &l.lines) != lyrics.as_ref().map(|l| &l.lines) {
+                let lines = lyrics.as_ref().map_or(&[][..], |l| l.lines.as_slice());
+                u.set_lines(list(
+                    lines
+                        .iter()
+                        .enumerate()
+                        .map(|(i, l)| Verse {
+                            gap: lyric_motion::gap(lines, i).is_some(),
+                            text: l.text.as_str().into(),
+                            timed: l.time_ms.is_some(),
+                        })
+                        .collect(),
+                ));
+            }
+            u.set_offset(lyrics.as_ref().map_or(0, |l| l.offset_ms as i32));
+            self.lyrics = lyrics;
+            self.motion.reset();
+            u.set_active_line(
+                self.lyrics
+                    .as_ref()
+                    .and_then(|l| visual::active(l, u.get_position() as u64))
+                    .map_or(-1, |(i, _)| i as i32),
+            );
+            u.invoke_reset_follow();
+            self.sync(u);
+        }
+    }
+    fn sync(&mut self, u: &Main) {
+        let visible =
+            u.get_page() == "Lyrics" && u.window().is_visible() && !u.window().is_minimized();
+        if visible != self.visible_lyrics {
+            self.visible_lyrics = visible;
+            self.motion.seek(u);
+        }
+        if !visible || self.lyrics.is_none() {
+            if u.get_live_lyrics() {
+                u.set_live_lyrics(false);
+            }
             return;
         }
-        u.set_active_line(line);
-        u.set_word_index(word);
-        let (before, token, after) = self
-            .lyrics
+        let pos = self
+            .media
             .as_ref()
-            .and_then(|l| l.lines.get(line as usize))
-            .and_then(|l| visual::word_parts(l, word as usize))
-            .unwrap_or_default();
-        u.set_before(before.into());
-        u.set_word(token.into());
-        u.set_after(after.into());
+            .and_then(|m| m.read())
+            .map_or(u.get_position() as u64, |p| p.as_millis() as u64);
+        if let Some(l) = &self.lyrics {
+            self.motion.update(u, l, pos);
+        }
     }
     fn queue_view(&mut self, u: &Main) {
         u.set_queue_drag(-1);
@@ -1012,7 +1089,18 @@ impl App {
                 if t.id != u.get_track().as_str() {
                     self.details(u, t.id)?
                 }
-                u.set_state(format!("{:?}", t.state).into());
+                let state = match t.state {
+                    gmusic_probe::audio::State::Idle => "Idle",
+                    gmusic_probe::audio::State::Loading => "Loading",
+                    gmusic_probe::audio::State::Playing => "Playing",
+                    gmusic_probe::audio::State::Paused => "Paused",
+                    gmusic_probe::audio::State::Buffering => "Buffering",
+                    gmusic_probe::audio::State::Ended => "Ended",
+                    gmusic_probe::audio::State::Failed => "Failed",
+                };
+                if u.get_state() != state {
+                    u.set_state(state.into());
+                }
                 u.set_playing(t.playing);
                 u.set_muted(t.muted);
                 u.set_volume(t.volume);
@@ -1023,6 +1111,9 @@ impl App {
                     -1 => "After track".into(),
                     s => format!("Sleep {s} min").into(),
                 });
+                if u.get_position() as u64 / 1000 != t.position / 1000 {
+                    u.set_elapsed(clock(t.position).into());
+                }
                 u.set_position(t.position as f32);
                 // A paused restored queue has no decoder yet. Use the imported
                 // duration for this track until the engine reports its own.
@@ -1035,10 +1126,25 @@ impl App {
                 } else {
                     t.duration
                 };
-                u.set_duration(duration as f32);
-                u.set_elapsed(clock(t.position).into());
-                u.set_length_text(clock(duration).into());
-                self.sync(u, t.position);
+                if u.get_duration() != duration as f32 {
+                    u.set_duration(duration as f32);
+                    u.set_length_text(clock(duration).into());
+                }
+                self.media = t.media;
+                if self.discontinuity != t.discontinuity {
+                    self.discontinuity = t.discontinuity;
+                    self.motion.seek(u);
+                }
+                if u.get_page() != "Lyrics" {
+                    let line = self
+                        .lyrics
+                        .as_ref()
+                        .and_then(|l| visual::active(l, t.position))
+                        .map_or(-1, |(i, _)| i as i32);
+                    if line != u.get_active_line() {
+                        u.set_active_line(line);
+                    }
+                }
             }
         }
         Ok(())
@@ -1187,6 +1293,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         u.set_busy(true);
     }
     let (w, c) = (u.as_weak(), app.clone());
+    u.on_lyric_frame(move || {
+        if let Some(u) = w.upgrade()
+            && let Ok(mut app) = c.try_borrow_mut()
+        {
+            app.sync(&u);
+        }
+    });
+    let (w, c) = (u.as_weak(), app.clone());
+    u.on_wheel(move |delta| {
+        if let Some(u) = w.upgrade() {
+            let mut app = c.borrow_mut();
+            let App { motion, lyrics, .. } = &mut *app;
+            if let Some(l) = lyrics {
+                motion.wheel(&u, l, delta);
+            }
+        }
+    });
+    let (w, c) = (u.as_weak(), app.clone());
     u.on_action(move |a, i| {
         if let Some(u) = w.upgrade() {
             if let Err(e) = c.borrow_mut().action(&u, &a, i) {
@@ -1270,8 +1394,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 windows_motion::refresh_if_changed(&u);
+                let foreground = u.window().is_visible() && !u.window().is_minimized();
+                if foreground != u.get_foreground() {
+                    u.set_foreground(foreground);
+                }
                 c.borrow_mut().pump(&u);
-                if u.get_warp_active() && !u.window().is_minimized() && u.window().is_visible() {
+                if !u.get_live_lyrics()
+                    || !foreground
+                    || u.get_page() != "Lyrics"
+                    || !u.get_playing()
+                {
+                    c.borrow_mut().sync(&u);
+                }
+                if u.get_warp_moving()
+                    && !u.get_live_lyrics()
+                    && !u.window().is_minimized()
+                    && u.window().is_visible()
+                {
                     u.window().request_redraw();
                 }
                 if let Some(m) = &media {

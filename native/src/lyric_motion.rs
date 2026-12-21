@@ -1,0 +1,424 @@
+//! Virtual lyric viewport. Only the bounded window around the anchor is
+//! measured. The immutable line indices also identify each moving hit target.
+use crate::{Main, Placement, visual};
+use gmusic_probe::{lyrics::Line, persistence::models::TrackLyricsDto};
+use slint::{ComponentHandle, Model, VecModel};
+use std::{rc::Rc, time::Instant};
+
+pub fn gap(lines: &[Line], i: usize) -> Option<(i64, i64)> {
+    let line = lines.get(i)?;
+    let start = line.time_ms?;
+    let end = lines.get(i + 1)?.time_ms?;
+    let marker = line.text.trim().eq_ignore_ascii_case("[instrumental]");
+    (end > start && (marker || (line.text.is_empty() && end.saturating_sub(start) >= 3000)))
+        .then_some((start, end))
+}
+
+fn anchor(l: &TrackLyricsDto, pos: u64, active: usize, anticipate: bool) -> usize {
+    if anticipate
+        && let Some(next) = visual::seek_line(l, active + 1)
+        && let Some(start) = visual::seek_line(l, active)
+        && next.saturating_sub(start) >= 900
+        && next.saturating_sub(pos) <= 500
+    {
+        return active + 1;
+    }
+    active
+}
+
+// Invert the x component of cubic-bezier(.86,0,.2,1) by bisection.
+// The steep midpoint is poorly conditioned for unconstrained Newton steps.
+fn ease(x: f32) -> f32 {
+    if x <= 0. || x >= 1. {
+        return x.clamp(0., 1.);
+    }
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..14 {
+        let t = (lo + hi) * 0.5;
+        let v = 1. - t;
+        if 3. * v * t * (0.86 * v + 0.2 * t) + t * t * t < x {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    lo * lo * (3. - 2. * lo)
+}
+fn progress(clock: i64, start: i64, end: Option<i64>) -> f32 {
+    let duration = end.map_or(0, |end| end.saturating_sub(start));
+    if duration <= 0 {
+        return 1.;
+    }
+    let t = clock.saturating_sub(start) as f32 / duration as f32;
+    // The reference's -20% origin and 10% lead, normalized so that the
+    // trailing edge finishes by the next cue, even on contiguous syllables.
+    (1.1 * t - 0.1).clamp(0., 1.)
+}
+
+fn duration(distance: usize) -> f32 {
+    let d = distance as f32;
+    (750. + 80. * d.ln_1p() + 20. * d).min(1900.)
+}
+
+#[derive(Clone, Copy)]
+struct Row {
+    index: usize,
+    height: f32,
+    from: f32,
+    target: f32,
+    ms: f32,
+    y: f32,
+}
+
+#[derive(Default)]
+pub struct View {
+    geometry: Option<(f32, f32, i32, f32, bool, f32)>,
+    rows: Vec<Row>,
+    model: Rc<VecModel<Placement>>,
+    anchor: Option<usize>,
+    started: Option<Instant>,
+    browsing: bool,
+    last: Option<u64>,
+    word: Option<(usize, usize)>,
+    snap: bool,
+    // Discontinuities within the lead window must still land on the sung line.
+    skip_lead: Option<usize>,
+    reduced: bool,
+    paused: bool,
+}
+
+impl View {
+    pub fn reset(&mut self) {
+        self.last = None;
+        self.snap = true;
+        self.word = None;
+        self.geometry = None;
+        self.anchor = None;
+        self.started = None;
+        self.model = Rc::default();
+    }
+    pub fn seek(&mut self, u: &Main) {
+        self.snap = true;
+        self.word = None;
+        u.invoke_reset_follow();
+    }
+    fn layout(
+        &mut self,
+        u: &Main,
+        l: &TrackLyricsDto,
+        index: usize,
+        manual: Option<f32>,
+        snap: bool,
+    ) {
+        let h = u.get_pane_height();
+        let measure = |i: usize| {
+            if let Some(row) = self
+                .rows
+                .first()
+                .and_then(|r| self.rows.get(i.wrapping_sub(r.index)))
+            {
+                return row.height;
+            }
+            u.invoke_measure_line(l.lines[i].text.as_str().into())
+                .max(48.)
+        };
+        let height = measure(index);
+        let mut top = manual.unwrap_or((h * 0.37 - height * 0.5).max(0.));
+        let mut first = index;
+        // Keep one viewport of spare geometry for clamping at either end.
+        while first > 0 && top > -h {
+            first -= 1;
+            top -= measure(first);
+        }
+        if first == 0 {
+            top = top.min(0.);
+        }
+        let mut rows = Vec::with_capacity((h / 16.) as usize + 3);
+        let mut y = top;
+        for i in first..l.lines.len() {
+            let height = measure(i);
+            rows.push(Row {
+                index: i,
+                height,
+                from: y,
+                target: y,
+                y,
+                ms: duration(i.abs_diff(index)),
+            });
+            y += height;
+            if y > h * 2. {
+                break;
+            }
+        }
+        let shift = (h - y).max(0.).min(-top);
+        u.set_at_start(first == 0 && top + shift >= -1.);
+        u.set_at_end(y + shift <= h + 1.);
+        let previous = |i: usize| {
+            self.rows
+                .first()
+                .and_then(|r| self.rows.get(i.wrapping_sub(r.index)))
+        };
+        let delta = previous(index).map_or(0., |r| r.y - rows[index - first].target - shift);
+        let glide = !snap && manual.is_none() && delta.abs() > 0.5 && delta.abs() < h * 0.72;
+        for r in &mut rows {
+            r.target += shift;
+            r.from = if glide {
+                previous(r.index).map_or(r.target + delta, |old| old.y)
+            } else {
+                r.target
+            };
+            r.y = r.from;
+            // Compress a very fast succession into a single shorter movement.
+            if delta.abs() > height * 1.5 {
+                r.ms *= 0.58;
+            }
+        }
+        rows.retain(|r| r.from.min(r.target) < h + 80. && r.from.max(r.target) + r.height > -80.);
+        self.started = glide.then(Instant::now);
+        self.anchor = Some(index);
+        self.rows = rows;
+        // Retain the Slint items of rows that stay in range.
+        let first = self.rows[0].index as i32;
+        while self.model.row_data(0).is_some_and(|r| r.index < first) {
+            self.model.remove(0);
+        }
+        for (slot, r) in self.rows.iter().enumerate() {
+            let p = Placement {
+                index: r.index as i32,
+                top: r.y,
+                extent: r.height,
+            };
+            if self
+                .model
+                .row_data(slot)
+                .is_some_and(|old| old.index == p.index)
+            {
+                self.model.set_row_data(slot, p);
+            } else {
+                self.model.insert(slot, p);
+            }
+        }
+        while self.model.row_count() > self.rows.len() {
+            self.model.remove(self.rows.len());
+        }
+    }
+    fn move_rows(&mut self) {
+        let Some(start) = self.started else { return };
+        let elapsed = start.elapsed().as_secs_f32() * 1000.;
+        let mut moving = false;
+        let mut floor = f32::NEG_INFINITY;
+        for (slot, r) in self.rows.iter_mut().enumerate() {
+            moving |= elapsed < r.ms;
+            let y = (r.from + (r.target - r.from) * ease(elapsed / r.ms)).max(floor);
+            // Only consume spare row padding, never glyph height.
+            floor = y + r.height - 7.;
+            if r.y != y {
+                r.y = y;
+                self.model.set_row_data(
+                    slot,
+                    Placement {
+                        index: r.index as i32,
+                        top: y,
+                        extent: r.height,
+                    },
+                );
+            }
+        }
+        if !moving {
+            self.started = None;
+        }
+    }
+    pub fn wheel(&mut self, u: &Main, l: &TrackLyricsDto, delta: f32) {
+        let height = u.get_pane_height();
+        if let Some(r) = self.rows.iter().find(|r| r.y + r.height > 0.).copied() {
+            self.browsing = true;
+            self.layout(
+                u,
+                l,
+                r.index,
+                Some(r.y + delta.clamp(-height * 0.8, height * 0.8)),
+                true,
+            );
+        }
+    }
+    pub fn update(&mut self, u: &Main, l: &TrackLyricsDto, pos: u64) {
+        let h = u.get_pane_height();
+        if h < 1. || u.get_pane_width() < 24. || l.lines.is_empty() {
+            return;
+        }
+        let key = (
+            u.get_pane_width(),
+            h,
+            u.get_lyric_size(),
+            u.get_lyric_spacing(),
+            u.get_centered(),
+            u.window().scale_factor(),
+        );
+        if self.geometry != Some(key) {
+            self.geometry = Some(key);
+            self.rows.clear();
+            self.snap = true;
+            self.word = None;
+            u.set_placements(self.model.clone().into());
+        }
+        if self.last.is_some_and(|p| pos < p || pos - p > 500) {
+            self.seek(u);
+        }
+        if self.reduced != u.get_reduced() {
+            self.reduced = u.get_reduced();
+            self.snap = true;
+        }
+        let browsing = u.get_browsing_lyrics();
+        // The main pump also checks visibility and the resume deadline when
+        // transport is parked. A settled pause needs no word or layout work.
+        let paused = !u.get_playing();
+        if paused
+            && self.paused
+            && !self.snap
+            && self.last == Some(pos)
+            && self.browsing == browsing
+            && self.started.is_none()
+            && !u.get_live_lyrics()
+        {
+            return;
+        }
+        self.paused = paused;
+        let playing = !paused && !u.get_reduced();
+        let (line, word) = visual::active(l, pos).map_or((-1, None), |(i, w)| (i as i32, w));
+        if line != u.get_active_line() {
+            u.set_active_line(line);
+        }
+        let i = line.max(0) as usize;
+        let next = anchor(l, pos, i, line >= 0);
+        if self.snap {
+            self.skip_lead = (next != i).then_some(i);
+        }
+        let held = paused && !self.snap && !self.reduced && self.anchor == Some(next);
+        let follow = if self.skip_lead == Some(i) || (!playing && !held) {
+            i
+        } else {
+            next
+        };
+        let timed = l.lines[0].time_ms.is_some();
+        if self.snap || (!browsing && timed && (self.browsing || self.anchor != Some(follow))) {
+            self.layout(
+                u,
+                l,
+                follow,
+                None,
+                self.snap || u.get_reduced() || self.browsing,
+            );
+        }
+        self.browsing = browsing;
+        self.snap = false;
+        self.last = Some(pos);
+        self.move_rows();
+        let clock = (pos as i128 - l.offset_ms as i128).clamp(0, i64::MAX as i128) as i64;
+        let mut live = false;
+        if line >= 0
+            && let Some((a, b)) = gap(&l.lines, i)
+        {
+            u.set_gap_progress(clock.saturating_sub(a) as f32 / b.saturating_sub(a) as f32);
+            u.set_wave(clock.saturating_sub(a).rem_euclid(1250) as f32 / 1250.);
+            live = true;
+        }
+        let line = &l.lines[i];
+        let current = word.filter(|_| !u.get_line_by_line() && !u.get_reduced());
+        let key = current.map(|w| (i, w));
+        if self.word != key {
+            self.word = key;
+            let span = current.and_then(|w| visual::word_parts(line, w));
+            if let Some((before, token, _)) = span {
+                u.set_token_start(before.len() as i32);
+                u.set_token_end((before.len() + token.len()) as i32);
+            }
+            u.set_sweep(span.is_some());
+        } else if key.is_none() && u.get_sweep() {
+            u.set_sweep(false);
+        }
+        if let Some(w) = current
+            && u.get_sweep()
+        {
+            let word = &line.words[w];
+            let duration = word
+                .end_ms
+                .map_or(0, |end| end.saturating_sub(word.start_ms));
+            let sweep = progress(clock, word.start_ms, word.end_ms);
+            u.set_sweep_progress(sweep);
+            u.set_sustain(if duration > 1500 && u.get_visual_mode() == "full" {
+                1. - sweep
+            } else {
+                0.
+            });
+            live = sweep < 1.;
+        }
+        let demand = self.started.is_some()
+            || (playing
+                && live
+                && (!browsing
+                    || self
+                        .rows
+                        .iter()
+                        .any(|r| r.index == i && r.y < h && r.y + r.height > 0.)));
+        if demand != u.get_live_lyrics() {
+            u.set_live_lyrics(demand);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn parse(s: &str) -> TrackLyricsDto {
+        TrackLyricsDto {
+            lines: gmusic_probe::lyrics::parser::parse(s).lines,
+            offset_ms: 250,
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn lead_is_visual_only_and_skips_rapid_cues_and_seeks() {
+        let l = parse("[00:00]a\n[00:02]b\n[00:02.20]c\n[00:02.40]d");
+        assert_eq!(anchor(&l, 1749, 0, true), 0);
+        assert_eq!(anchor(&l, 1750, 0, true), 1);
+        assert_eq!(visual::active(&l, 1750), Some((0, None)));
+        assert_eq!(anchor(&l, 2200, 0, false), 0);
+        assert_eq!(anchor(&l, 2250, 1, true), 1);
+        assert_eq!(visual::seek_line(&l, 2), Some(2450));
+    }
+    #[test]
+    fn instrumental_requires_a_real_interval() {
+        let l = parse(
+            "[00:00]a\n\n[00:01]\n[00:01.30]b\n[00:02][INSTRUMENTAL]\n[00:06]c\n[00:07]\n[00:11]d\n[00:12]",
+        );
+        assert_eq!(gap(&l.lines, 1), None);
+        assert_eq!(gap(&l.lines, 3), Some((2000, 6000)));
+        assert_eq!(gap(&l.lines, 5), Some((7000, 11000)));
+        assert_eq!(gap(&l.lines, 7), None);
+        assert_eq!(gap(&parse("[INSTRUMENTAL]\nplain").lines, 0), None);
+    }
+    #[test]
+    fn sweep_follows_the_audio_sample_even_when_paused_or_rewound() {
+        assert_eq!(progress(1400, 1500, Some(3500)), 0.);
+        let mid = progress(2500, 1500, Some(3500));
+        assert!((mid - 0.45).abs() < 0.001);
+        assert_eq!(progress(2500, 1500, Some(3500)), mid);
+        assert_eq!(progress(3500, 1500, Some(3500)), 1.);
+        assert_eq!(progress(2000, 1500, None), 1.);
+        assert!(progress(1900, 1500, Some(3500)) < mid);
+    }
+
+    #[test]
+    fn stagger_is_bounded_monotone_and_settles_exactly() {
+        assert_eq!(duration(0), 750.);
+        assert!(duration(1) < duration(6));
+        assert_eq!(duration(200), 1900.);
+        assert_eq!((ease(-1.), ease(2.)), (0., 1.));
+        let mut previous = 0.;
+        for tick in 0..=1000 {
+            let f = ease(tick as f32 / 1000.);
+            assert!((previous..=1.).contains(&f));
+            previous = f;
+        }
+    }
+}
