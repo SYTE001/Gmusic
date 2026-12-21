@@ -67,7 +67,7 @@
   --btn-primary-bg: #18181b;
   --btn-primary-text: #ffffff;
 
-  /* Fill scale — satu class, dua tema (lihat DESIGN.md §2) */
+  /* Fill scale — satu class, dua tema */
   --fill-subtle: rgba(0, 0, 0, 0.03);
   --fill: rgba(0, 0, 0, 0.05);
   --fill-hover: rgba(0, 0, 0, 0.08);

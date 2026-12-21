@@ -1,126 +1,83 @@
-# Gmusic
+# GMusic
 
-GMusic is an offline-first personal music player for Windows and the web. Import your own audio, build playlists and follow synchronized lyrics. Local playback needs no account. Cloud sync is optional. Online artwork and lyrics searches require a connection.
+GMusic is a local-first music player. Import music you own, organize it into playlists, and follow synchronized lyrics. Local playback works without an account. Online artwork and lyrics discovery and optional cloud operations require connectivity.
 
-## Windows x64
+![GMusic Native library with imported songs and playback controls](native/landing/library.png)
 
-**1.2.0 is the proposed first Windows release.** See the [release notes](RELEASE_NOTES.md) and [installation and upgrade guide](docs/desktop/INSTALL.md). When published, installers and checksums will be available on [GitHub Releases](https://github.com/SYTE001/Gmusic/releases).
+## Choose a player
 
-On Windows, choose **Settings > Appearance > Mini Player** to show Notch Island at the top of the screen. Hover to expand the controls. You can also toggle it from the player menu.
+| Player | Platform | Storage |
+| --- | --- | --- |
+| Native V2 preview | Windows x64, Rust and Slint | Separate SQLite library under `%LOCALAPPDATA%\com.gmusic.native.preview` |
+| Desktop v1 | Windows, Tauri and WebView2 | Desktop persistence and artwork directories |
+| [Web player](https://gmusic-tawny.vercel.app/) | Modern browsers, installable where PWA support is available | IndexedDB and browser-granted file access |
 
-## Features
+Native V2 targets Windows 10 22H2 and Windows 11. It is a preview with no automatic migration or production cutover. See the [installation notes](native/PREVIEW.md), [migration guide](native/MIGRATION.md) and [historical hardware measurements](native/PERFORMANCE.md). Check [GitHub Releases](https://github.com/SYTE001/Gmusic/releases) for published builds and checksums.
 
-- **Local library** — Import files or whole folders. Metadata is parsed locally for MP3, M4A, FLAC, and Ogg/Opus (ID3, MP4, FLAC, and Vorbis tags), with filename fallbacks and duplicate detection.
+## Using Native V2
 
-- **Full playback engine** — Queue with drag and keyboard reordering, shuffle, repeat off/all/one, play next, and session restore. Queue and playback position survive a reload.
+- Import files or folders. Browse songs, albums, artists, favorites and recently played music. Use **Broken** to find unavailable tracks and relink files.
+- Manage the queue and playlists, shuffle or repeat, resume a session, and open Now Playing inside the existing window.
+- Import LRC or plain text, search for matches, edit lyrics and adjust a song's offset. Word timing enables a progressive highlight. Timed lines support click-to-seek.
+- Choose the theme, Soft Ambient, visual quality and motion preferences in Settings. Enable the Windows mini player to use Notch Island.
 
-- **Synced lyrics** — Automatic lookup from multiple providers, plus manual `.lrc` / `.txt` import. Plain, line-synced, and word-by-word lyrics are supported — word highlighting is only shown when the lyrics data actually contains word timing.
+![Lyrics over the Soft Ambient background](docs/images/lyrics.png)
 
-- **Honest track states** — Every track shows how it can play: retained file access, a copy stored in the app, re-import required, or cloud. Broken tracks get a dedicated page to restore, relink, or re-import them.
+### Build and run on Windows
 
-- **Local-first storage** — The browser stores your library in IndexedDB. Windows uses SQLite for library records. Export and restore your library metadata as a validated JSON backup.
+Use the x64 MSVC Rust toolchain pinned in [rust-toolchain.toml](rust-toolchain.toml), Visual Studio C++ Build Tools and a Windows SDK. Start in the repository root in PowerShell.
 
-- **Installable PWA** — Install it like an app. The service worker caches only the app shell, never your audio, so your library keeps working fully offline.
+```powershell
+Set-Location native
+cargo build --release --locked -j 2 --bin gmusic-probe
+$trial = Join-Path $env:TEMP ("GMusic-" + [guid]::NewGuid())
+.\target\release\gmusic-probe.exe --profile $trial
+```
 
-- **Command palette** — Press `Ctrl+K` / `Cmd+K` to search songs and playlists and trigger playback actions without leaving the keyboard.
+The app creates its own subdirectory under the supplied profile root. Omit `--profile` for normal use. Never run two instances against the same data. Pass audio paths as additional arguments. Use `--software` for a static fallback when the GPU path is unavailable. End users need a Windows audio device, current graphics drivers and the Visual C++ x64 runtime.
 
-## Tech stack
+Keep the old player and original media until you have checked the imported library. Use **Settings → Library and backup → Preview import** with a trusted offline copy and an empty destination. A portable JSON export carries metadata, not audio or artwork. Browser-only files may need to be selected again.
 
-| Layer | Technology |
-| --- | --- |
-| UI | React 19, React Router 7, Tailwind CSS 4 |
-| State | Zustand 5 |
-| Build | TypeScript 5.8 (strict), Vite 6 |
-| Storage | IndexedDB on the web, SQLite for the Windows library |
-| Audio | Single shared `HTMLAudioElement` |
-| Tests | Vitest, Testing Library, fake-indexeddb |
-| Cloud (optional) | Supabase, Cloudflare R2, Cloudflare Workers |
-| Desktop (optional) | Tauri 2 |
+### Verify the native build
 
-## Quick start
+From `native/`, with locked dependencies available locally, add `--offline` to Cargo commands to avoid downloads.
 
-Requirements: Node.js 20+ and npm.
+```powershell
+cargo fmt --all -- --check
+cargo clippy --release --locked --no-deps --bin gmusic-probe
+cargo test --release --locked -j 2
+python -B tests/window_smoke.py target/release/gmusic-probe.exe --island --require-gpu
+python -B tests/parity_windows.py target/release/gmusic-probe.exe target/parity/trial
+```
 
-```bash
-git clone https://github.com/SYTE001/Gmusic.git
-cd Gmusic
-npm install
+Use a fresh parity output directory, an interactive 96 DPI desktop, Python, pywin32, Pillow and FFmpeg. The scripts use isolated fixtures and exercise real windows. For local packaging, [package.ps1](native/package.ps1) checks for NSIS 3.13 and WiX 3.14.1. Retain the generated notices, license files and checksums. A successful build does not certify signing, upgrades or distribution.
+
+## Web and Tauri development
+
+Use the Node version in [CI](.github/workflows/ci.yml) and npm from the repository root. Windows desktop development also needs the Rust toolchain, MSVC, Windows SDK and WebView2.
+
+```sh
+npm ci
 npm run dev
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run preview
 ```
 
-Open http://localhost:5173, import some audio files, and press play. That is the whole setup — local mode needs no environment variables.
+Run development and preview servers separately. Vite builds the web player and Island entry, then the service worker generator prepares the offline shell in `dist/`. The service worker does not cache user audio. Browser access depends on retained permissions or a stored copy.
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Start the Vite dev server |
-| `npm run build` | Type-check, build, and inject the service worker precache |
-| `npm run preview` | Serve the production build locally |
-| `npm run typecheck` | TypeScript check (strict) |
-| `npm run lint` | ESLint |
-| `npm test` | Run the Vitest suite |
-| `npm run desktop:dev` | Run the optional Tauri desktop build |
+Use `npm run desktop:dev` or `npm run desktop:build` for Tauri. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` for its Rust tests. Check release inputs with `node scripts/validate-desktop-release.mjs` and `node --test scripts/desktop-release.node-test.mjs`. The [Windows release workflow](.github/workflows/release.yml) is draft-only and requires maintainer enablement, protected tags and environment approval. Keep credentials out of release builds.
 
-## How it works
+## Optional services
 
-Playback timing never goes through React state. One shared `HTMLAudioElement`, owned by the audio engine, is the single clock for progress, queue transitions, and lyric synchronization.
+Copy [.env.example](.env.example) to an untracked local environment file for the web client. Configure public Supabase URL and publishable or anonymous key, storage Worker origin and optional lyrics proxy origins. Native cloud access reads `GMUSIC_SUPABASE_URL`, `GMUSIC_SUPABASE_ANON_KEY` and `GMUSIC_WORKER_URL` at runtime. Use HTTPS origins. Never expose service-role keys, R2 credentials or signing secrets to a client.
 
-When a track plays, sources resolve locally first — session file, stored copy, retained file handle, then cloud — so a local track never waits on the network.
+- [Supabase migrations](supabase/migrations) define the metadata and access policies. Test them in an isolated project before rollout.
+- [Storage Worker](worker/) authenticates Supabase users, derives object keys from verified identity, and handles upload authorization, completion, playback URLs and deletion. Configure the private bucket binding in `wrangler.toml` and server secrets through Wrangler using [the Worker template](worker/.dev.vars.example). Use `npm ci`, `npm run typecheck` and `npm test` inside `worker/`. Tests use Miniflare.
+- [LRCLIB](lyrics-lrclib-worker/) and [LyricsDB](lyrics-lyricsdb-worker/) proxies are separate packages with their own manifests and deployment configuration.
 
-On Windows Desktop, imports keep valid embedded titles and artists. When a tag is
-missing, GMusic can read either filename order using a matching tag, a known local
-artist, or a clear version suffix. If the order is unclear, the filename stays
-as the title and a missing artist displays as Unknown Artist.
+Keep the web player's HTTPS origin and offline navigation stable. The [native review page](native/landing/index.html) is standalone and must not replace the deployed PWA.
 
-To correct a previously imported track, open **Settings → Library Metadata**,
-choose **Edit**, update **Track Title** and **Track Artist**, and save. This updates
-the library entry in place and preserves the audio file, playlists, likes, playback
-history, and attached lyrics.
-
-```text
-UI (pages and components)
-  -> Zustand stores (playback, library, lyrics, settings, cloud)
-    -> Services (audio engine, import, lyrics, backup, IndexedDB)
-      -> IndexedDB / File System Access / optional cloud clients
-```
-
-## Optional cloud mode
-
-Cloud mode is additive and opt-in. With nothing configured, no cloud UI appears and no cloud requests are made.
-
-It adds:
-
-- Private audio and artwork storage in Cloudflare R2
-- Per-user library sync in Supabase Postgres, protected by Row Level Security
-- Short-lived signed URLs issued by a Cloudflare Worker — generated per request, never stored
-
-To enable it, copy `.env.example` to `.env.local` and fill in the browser-safe values:
-
-| Variable | Needed for |
-| --- | --- |
-| `VITE_SUPABASE_URL` | Supabase project URL |
-| `VITE_SUPABASE_ANON_KEY` | Supabase publishable key |
-| `VITE_WORKER_URL` | Worker that issues signed URLs |
-
-Never put a service-role key, JWT secret, or R2 credential in a `VITE_*` variable — everything with that prefix ships in the public bundle. Full setup for Supabase, R2, and the Workers is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
-
-## Limitations
-
-- There is no music catalog. Gmusic plays files you already own; it does not stream from any service.
-- Persistent access to your original files works best in Chromium-based browsers via the File System Access API. In other browsers, Gmusic stores its own copy of imported files instead.
-- Playback depends on the audio codecs your browser supports.
-
-## Documentation
-
-- [Architecture](docs/ARCHITECTURE.md) — layers, playback engine, and source resolution
-- [Development](docs/DEVELOPMENT.md) — local workflow and the three Cloudflare Workers
-- [Deployment](docs/DEPLOYMENT.md) — Vercel, Supabase, R2, and Worker setup
-- [Environment](docs/ENVIRONMENT.md) — every variable and Worker secret
-- [Security](docs/SECURITY.md) — what stays on-device and how cloud access is enforced
-
-## Privacy
-
-Your audio, artwork, and library metadata never leave your device unless you explicitly enable a cloud operation. There is no analytics, telemetry, or tracking. Online lyrics lookups send track metadata only (title, artist, album, duration) — never audio.
-
-## License
-
-MIT
+See [PRD.md](PRD.md) for scope and roadmap, [AGENTS.md](AGENTS.md) for engineering guidance and [LICENSE](LICENSE) for the MIT license. Third-party components retain their own terms.

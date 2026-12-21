@@ -7,7 +7,7 @@ import { hasWordTimestamps } from "./lyricsService";
  * AMLL lyric player consumes (`LyricLine` in `@applemusic-like-lyrics/core`,
  * all times in milliseconds).
  *
- * Rules (rules.md §8):
+ * Timing rules (PRD.md, Lyrics and artwork):
  * - Real per-word timestamps (lrcmux word sync, enhanced LRC `<mm:ss.xx>`) become
  *   multiple words; line-only data becomes a single word spanning the line.
  *   Word timings are never fabricated.
