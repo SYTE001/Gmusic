@@ -354,25 +354,36 @@ pub fn greeting() -> &'static str {
 }
 
 /// Map the original word index to the exact UTF-8 span, including repeats.
-/// Mismatched provider text falls back to the unmodified line.
 pub fn word_parts(line: &gmusic_probe::lyrics::Line, index: usize) -> Option<(&str, &str, &str)> {
+    let (_, start, end) = word_spans(line).find(|&(i, _, _)| i == index)?;
+    Some((
+        &line.text[..start],
+        &line.text[start..end],
+        &line.text[end..],
+    ))
+}
+
+pub fn word_spans(
+    line: &gmusic_probe::lyrics::Line,
+) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
     let mut cursor = 0;
-    for (i, word) in line.words.iter().enumerate() {
+    line.words.iter().enumerate().filter_map(move |(i, word)| {
         let token = word.text.trim();
         if token.is_empty() {
-            continue;
+            return None;
         }
-        let start = cursor + line.text.get(cursor..)?.find(token)?;
-        cursor = start + token.len();
-        if i == index {
-            return Some((
-                &line.text[..start],
-                &line.text[start..cursor],
-                &line.text[cursor..],
-            ));
-        }
-    }
-    None
+        let rest = &line.text[cursor..];
+        // Cached single-quoted lyricsfile tokens can retain doubled apostrophes.
+        let (offset, displayed) = rest.match_indices(token).next().or_else(|| {
+            if !token.contains("''") {
+                return None;
+            }
+            rest.match_indices(&token.replace("''", "'")).next()
+        })?;
+        let start = cursor + offset;
+        cursor = start + displayed.len();
+        Some((i, start, cursor))
+    })
 }
 
 #[cfg(test)]

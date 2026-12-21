@@ -67,7 +67,8 @@ impl Sweep {
         line: &Line,
         index: usize,
         boundary: Option<i64>,
-        mut width: impl FnMut(&str) -> f32,
+        clock: i64,
+        width: impl FnMut(&str) -> f32,
     ) -> Option<()> {
         self.tokens.clear();
         let words = &line.words;
@@ -88,20 +89,66 @@ impl Sweep {
             .chain(next)
             .min();
 
-        let (before, word, _) = visual::word_parts(line, last)?;
-        let end = before.len() + word.len();
+        let Some((before, word, after)) = visual::word_parts(line, last) else {
+            // An unmapped run can use only the space and time between surviving anchors.
+            let mut offset = 0;
+            let mut end = line.text.len();
+            self.start = words[0].start_ms;
+            self.end = boundary;
+            for (i, left, right) in visual::word_spans(line) {
+                if i > last {
+                    end = left;
+                    self.end = Some(words[i].start_ms);
+                    break;
+                }
+                offset = right;
+                self.start = words[i + 1].start_ms;
+            }
+            return self.measure(&line.text, offset, end, width);
+        };
+        let mut end = before.len() + word.len();
         let mut offset = if first == last {
             before.len()
         } else {
             let begin = first + group.iter().position(|w| !w.text.trim().is_empty())?;
             visual::word_parts(line, begin)?.0.len()
         };
-        if !line.text[offset..end].contains(char::is_whitespace) {
+        if last + 1 == words.len()
+            && after.chars().any(char::is_alphanumeric)
+            && let Some(limit) = boundary.filter(|&t| t > self.start)
+        {
+            // Keep an explicit final word end. Otherwise share its open interval with the suffix.
+            let cutoff = self.end.unwrap_or(limit);
+            if cutoff == limit || clock >= cutoff {
+                if cutoff < limit {
+                    self.start = cutoff;
+                    self.end = Some(limit);
+                    offset = end;
+                }
+                end = line.text.len();
+            }
+        }
+        self.measure(&line.text, offset, end, width)
+    }
+
+    fn measure(
+        &mut self,
+        text: &str,
+        mut offset: usize,
+        end: usize,
+        mut width: impl FnMut(&str) -> f32,
+    ) -> Option<()> {
+        let span = text.get(offset..end)?;
+        if span.trim().is_empty() {
+            self.tokens.push((offset as i32, offset as i32, 1.));
+            return Some(());
+        }
+        if !span.contains(char::is_whitespace) {
             self.tokens.push((offset as i32, end as i32, 1.));
             return Some(());
         }
         let mut total = 0.;
-        for part in line.text[offset..end].split_inclusive(char::is_whitespace) {
+        for part in span.split_inclusive(char::is_whitespace) {
             let token = part.trim_end();
             if !token.is_empty() {
                 total += width(token).max(1.);
@@ -154,7 +201,7 @@ pub struct View {
     started: Option<Instant>,
     browsing: bool,
     last: Option<u64>,
-    word: Option<(usize, usize)>,
+    word: Option<(usize, usize, bool)>,
     sweep: Sweep,
     snap: bool,
     // Discontinuities within the lead window must still land on the sung line.
@@ -407,7 +454,7 @@ impl View {
                         .saturating_sub(1)
                 })
             });
-        let key = current.map(|w| (i, w));
+        let key = current.map(|w| (i, w, word.is_some()));
         if self.word != key {
             self.word = key;
             let boundary = l.lines.get(i + 1).and_then(|l| l.time_ms).or_else(|| {
@@ -415,7 +462,7 @@ impl View {
                     .then(|| (u.get_duration() as i64).saturating_sub(l.offset_ms))
             });
             let span = current.and_then(|w| {
-                self.sweep.prepare(&l.lines[i], w, boundary, |s| {
+                self.sweep.prepare(&l.lines[i], w, boundary, clock, |s| {
                     u.invoke_measure_token(s.into())
                 })
             });
@@ -501,6 +548,91 @@ mod tests {
     }
 
     #[test]
+    fn cached_escaped_apostrophe_keeps_each_cue_through_wrapped_rain() {
+        // Cached lyricsfile tokens retain YAML escapes even when the display text does not.
+        let line = Line {
+            time_ms: Some(12670),
+            text: "Uh, Honda Civic doin' donuts in the rain".into(),
+            words: [
+                ("Uh, ", 12670),
+                ("Honda ", 13202),
+                ("Civic ", 13596),
+                ("doin'' ", 14069),
+                ("donuts ", 14483),
+                ("in ", 14956),
+                ("the ", 15153),
+                ("rain", 15370),
+            ]
+            .into_iter()
+            .map(|(text, start_ms)| gmusic_probe::lyrics::Word {
+                text: text.into(),
+                start_ms,
+                end_ms: None,
+            })
+            .collect(),
+        };
+        let mut sweep = Sweep::default();
+        for (index, start, end, left, right) in [
+            (2, 13596, 14069, 10, 15),
+            (3, 14069, 14483, 16, 21),
+            (4, 14483, 14956, 22, 28),
+            (5, 14956, 15153, 29, 31),
+            (6, 15153, 15370, 32, 35),
+            (7, 15370, 16060, 36, 40),
+        ] {
+            sweep
+                .prepare(&line, index, Some(16060), start, |_| unreachable!())
+                .expect("lost word span");
+            assert_eq!((sweep.start, sweep.end), (start, Some(end)));
+            let (a, b, fill) = sweep.sample(progress((start + end) / 2, sweep.start, sweep.end));
+            assert_eq!((a, b), (left, right));
+            assert!((0.4..0.5).contains(&fill));
+        }
+    }
+
+    #[test]
+    fn uncovered_suffix_shares_only_the_remaining_interval() {
+        let mut l = parse("[00:01]<00:01>one <00:02>two three four\n[00:05]next");
+        let line = &mut l.lines[0];
+        line.words[1].text = "two".into();
+        let mut sweep = Sweep::default();
+        sweep
+            .prepare(line, 1, Some(5000), 2000, |s| {
+                if s == "three" { 20. } else { 10. }
+            })
+            .unwrap();
+        assert_eq!((sweep.start, sweep.end), (2000, Some(5000)));
+        assert_eq!(sweep.sample(0.125), (4, 7, 0.5));
+        assert_eq!(sweep.sample(0.5), (8, 13, 0.5));
+        assert_eq!(sweep.sample(0.875), (14, 18, 0.5));
+
+        line.words[1].end_ms = Some(3000);
+        sweep
+            .prepare(line, 1, Some(5000), 2500, |_| unreachable!())
+            .unwrap();
+        assert_eq!((sweep.start, sweep.end), (2000, Some(3000)));
+        sweep.prepare(line, 1, Some(5000), 3100, |_| 1.).unwrap();
+        assert_eq!((sweep.start, sweep.end), (3000, Some(5000)));
+        assert_eq!(sweep.sample(0.25), (8, 13, 0.5));
+    }
+
+    #[test]
+    fn unmatched_tokens_leave_later_anchors_intact() {
+        let mut l = parse("[00:01]<00:01>one <00:02>two three <00:04>four<00:05>");
+        let line = &mut l.lines[0];
+        line.words[1].text = "unavailable".into();
+        let mut sweep = Sweep::default();
+        sweep.prepare(line, 1, Some(6000), 2000, |_| 1.).unwrap();
+        assert_eq!((sweep.start, sweep.end), (2000, Some(4000)));
+        assert_eq!(sweep.sample(0.75), (8, 13, 0.5));
+        sweep
+            .prepare(line, 2, Some(6000), 4000, |_| unreachable!())
+            .unwrap();
+        assert_eq!((sweep.start, sweep.end), (4000, Some(5000)));
+        assert_eq!(sweep.sample(1.), (14, 18, 1.));
+    }
+
+    #[test]
     fn shared_cues_and_phrase_tags_sweep_the_same_measured_spans() {
         for text in [
             "[00:01]<00:01>é <00:02>i <00:02>WWW<00:04>",
@@ -513,7 +645,13 @@ mod tests {
                 panic!()
             };
             sweep
-                .prepare(line, index, None, |s| if s == "i" { 10. } else { 90. })
+                .prepare(
+                    line,
+                    index,
+                    None,
+                    2000,
+                    |s| if s == "i" { 10. } else { 90. },
+                )
                 .unwrap();
             assert_eq!((sweep.start, sweep.end), (2000, Some(4000)));
             assert_eq!(sweep.sample(0.05), (3, 4, 0.5));
@@ -529,17 +667,17 @@ mod tests {
         let line = &mut l.lines[0];
         let mut sweep = Sweep::default();
         sweep
-            .prepare(line, 1, Some(3000), |_| unreachable!())
+            .prepare(line, 1, Some(3000), 1500, |_| unreachable!())
             .unwrap();
         assert_eq!(sweep.end, Some(1200));
         assert_eq!(sweep.sample(1.), (0, 1, 1.));
         line.words[2].end_ms = None;
         sweep
-            .prepare(line, 2, Some(3000), |_| unreachable!())
+            .prepare(line, 2, Some(3000), 2000, |_| unreachable!())
             .unwrap();
         assert_eq!(sweep.end, Some(2150));
         assert!((sweep.sample(0.5).2 - 0.45).abs() < 0.001);
-        sweep.prepare(line, 3, Some(3000), |_| 1.).unwrap();
+        sweep.prepare(line, 3, Some(3000), 2150, |_| 1.).unwrap();
         assert_eq!(sweep.end, Some(3000));
         assert_eq!(sweep.sample(0.25), (5, 6, 0.5));
     }
