@@ -2,7 +2,7 @@ name: Native Windows release candidate
 on:
   workflow_dispatch:
   pull_request:
-    branches: [experiment/native-v2]
+    branches: [main, experiment/native-v2]
     paths: ["native/**", "src-tauri/src/**", "src-tauri/icons/**", "public/brand/**", "LICENSE", "rust-toolchain.toml", ".github/workflows/native-preview.yml"]
 permissions:
   contents: read
