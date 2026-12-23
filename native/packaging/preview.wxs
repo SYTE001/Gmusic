@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- New ProductCode for each major upgrade. Keep UpgradeCode stable within V2. -->
+  <Product Id="D99F2D00-3685-4CE8-91F6-85171D170020" Name="GMusic 2 (Machine)" Language="1033" Version="$(var.Version)"
+           Manufacturer="GMusic" UpgradeCode="607B5A84-119C-46B0-B079-28DE16F8FA84">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer GMusic 2 is installed." Schedule="afterInstallInitialize"/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Icon Id="GMusic.ico" SourceFile="../src-tauri/icons/icon.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="GMusic.ico"/>
+    <Condition Message="Windows x64 is required.">Installed OR VersionNT64</Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="GMusic 2">
+          <Component Id="Player" Guid="*" Win64="yes">
+            <File Id="Native" Name="GMusic.exe" Source="$(var.ReleaseDir)\GMusic-$(var.Version)-x64.exe" KeyPath="yes">
+              <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="GMusic 2 (Machine)" Advertise="yes" Icon="GMusic.ico" WorkingDirectory="INSTALLFOLDER"/>
+            </File>
+          </Component>
+          <Component Id="Doc0" Guid="*" Win64="yes">
+            <File Source="$(var.ReleaseDir)\NOTICE.txt" KeyPath="yes"/>
+          </Component>
+          <Component Id="Doc1" Guid="*" Win64="yes">
+            <File Source="MIGRATION.md" KeyPath="yes"/>
+          </Component>
+          <Component Id="ReleaseNotes" Guid="*" Win64="yes">
+            <File Source="RELEASE_NOTES.md" KeyPath="yes"/>
+          </Component>
+          <Component Id="Doc2" Guid="*" Win64="yes">
+            <File Source="PREVIEW.md" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="NativeApp" Title="GMusic 2" Level="1">
+      <ComponentRef Id="Player"/>
+      <ComponentRef Id="Doc0"/>
+      <ComponentRef Id="Doc1"/>
+      <ComponentRef Id="Doc2"/>
+      <ComponentRef Id="ReleaseNotes"/>
+    </Feature>
+  </Product>
+</Wix>

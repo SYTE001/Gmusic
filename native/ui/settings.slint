@@ -1,0 +1,262 @@
+import { ScrollView } from "std-widgets.slint";
+import { Motion, Theme } from "theme.slint";
+import { Label, Click, Action, Segment, MenuPanel } from "controls.slint";
+import { Seek } from "playback.slint";
+
+component Switch inherits Click {
+    in property <bool> checked;
+    width:44px;
+    background:transparent;
+    accessible-role:checkbox;
+    accessible-checked:checked;
+    Rectangle {
+        width:38px;height:22px;border-radius:11px;
+        background:root.checked ? Theme.ink : Theme.over;
+        border-width:Theme.rule-width;
+        border-color:root.hovered ? Theme.secondary : root.checked ? Theme.ink : Theme.rule;
+        Rectangle {
+            x:root.checked ? parent.width - self.width - 3px : 3px;
+            width:root.pressed ? 19px : 16px;height:16px;border-radius:8px;
+            background:root.checked ? Theme.paper : Theme.secondary;
+            animate x {duration:Motion.feedback;easing:Motion.standard;}
+        }
+    }
+}
+
+component Heading inherits Label {
+    height:36px;
+    font-family:Theme.display;font-weight:Theme.semibold;font-size:21px;
+}
+
+component Setting inherits Rectangle {
+    in property <string> label;
+    in property <string> help;
+    height:root.help=="" ? 48px : root.width<540px ? 70px : 56px;
+    HorizontalLayout {spacing:16px;
+        VerticalLayout {alignment:center;spacing:2px;horizontal-stretch:1;
+            Label {text:root.label;font-weight:Theme.semibold;}
+            if root.help!="": Label {text:root.help;color:Theme.secondary;font-size:Theme.action-size;wrap:word-wrap;}
+        }
+        VerticalLayout {alignment:center;horizontal-stretch:0;@children}
+    }
+    Rectangle {y:parent.height - Theme.rule-width;height:Theme.rule-width;background:Theme.rule;}
+}
+
+component Selector inherits Rectangle {
+    height:34px;background:Theme.over;border-radius:Theme.control-radius;horizontal-stretch:0;
+    HorizontalLayout {padding:2px;spacing:2px;@children}
+}
+
+export component SettingsPage inherits HorizontalLayout {
+    in property <length> scroll-tail;
+    in property <length> window-width;
+    in-out property <string> modal;
+    in-out property <length> list-offset;
+    in-out property <bool> light;
+    in-out property <bool> system-theme;
+    callback action(string,int);
+    in-out property <bool> ambient;
+    in-out property <bool> art-tint;
+    in-out property <bool> island-open;
+    in-out property <string> visual-mode;
+    in property <bool> warp-ready;
+    in property <bool> reduced;
+    in property <string> dock-mode;
+    callback choose-dock(string);
+    in-out property <string> motion-mode;
+    in-out property <bool> startup-animation;
+    in property <int> sleep-minutes;
+    in-out property <bool> line-by-line;
+    in-out property <bool> centered;
+    in-out property <int> lyric-size;
+    in-out property <float> lyric-spacing;
+    in-out property <bool> auto-lyrics;
+    in-out property <bool> auto-art;
+    in property <bool> signed-in;
+    callback dismiss();
+    in property <string> storage;
+    in property <int> total;
+    in property <bool> busy;
+    spacing:clamp(root.window-width * 0.032,24px,60px);
+    min-height:0px;
+    private property <int> section:
+        -root.list-offset >= keys-heading.y - 1px ? 5 :
+        -root.list-offset >= cloud-heading.y - 1px ? 4 :
+        -root.list-offset >= library-heading.y - 1px ? 3 :
+        -root.list-offset >= lyrics-heading.y - 1px ? 2 :
+        -root.list-offset >= playback-heading.y - 1px ? 1 : 0;
+
+    VerticalLayout {width:clamp(root.window-width * 0.16,164px,214px);spacing:4px;alignment:start;
+        for tab[i] in ["Appearance","Playback","Lyrics","Library & backup","Cloud","Keyboard shortcuts","About"]: Click {
+            height:36px;name:tab;selected:i==root.section;
+            Label {
+                x:12px;width:parent.width - 24px;text:tab;
+                color:parent.selected || parent.hovered ? Theme.ink : Theme.secondary;
+                font-weight:parent.selected ? Theme.semibold : 500;
+            }
+            hit=>{
+                if i==6 {root.modal="About";}
+                else {
+                    settings.content-y=-min(max(0px,settings.content-height - settings.height),
+                        i==0 ? 0px : i==1 ? playback-heading.y : i==2 ? lyrics-heading.y :
+                        i==3 ? library-heading.y : i==4 ? cloud-heading.y : keys-heading.y);
+                }
+            }
+        }
+    }
+    settings:=ScrollView {
+        min-height:0px;content-y <=> root.list-offset;
+        horizontal-scrollbar-policy:always-off;
+        VerticalLayout {
+            padding-right:max(10px,settings.width - 1060px);
+            // Allow the shortcuts heading and its 12 rows to reach the top of a tall viewport.
+            padding-bottom:max(20px + root.scroll-tail,settings.height - 420px);
+            alignment:start;
+            Heading {text:"Appearance";}
+            Setting {label:"Theme";
+                Selector {
+                    Segment {name:"Light";selected:root.light && !root.system-theme;hit=>{root.system-theme=false;root.light=true;root.action("prefs",0);}}
+                    Segment {name:"Dark";selected:!root.light && !root.system-theme;hit=>{root.system-theme=false;root.light=false;root.action("prefs",0);}}
+                    Segment {name:"System";selected:root.system-theme;hit=>{root.system-theme=true;root.action("prefs",0);}}
+                }
+            }
+            Setting {label:"Window background";
+                Selector {
+                    Segment {name:"Classic";selected:!root.ambient;hit=>{root.ambient=false;root.action("prefs",0);}}
+                    Segment {name:"Soft Ambient";selected:root.ambient;hit=>{root.ambient=true;root.action("prefs",0);}}
+                }
+            }
+            Setting {label:"Artwork background tint";help:"Tint Now Playing with the current cover.";
+                Switch {name:"Artwork background tint";checked:root.art-tint;hit=>{root.art-tint=!root.art-tint;root.action("prefs",0);}}
+            }
+            Setting {label:"Mini Player";help:"Keep playback controls at the top of your screen.";
+                Switch {name:"Mini Player";checked:root.island-open;hit=>{root.island-open=!root.island-open;}}
+            }
+            Setting {label:"Visual quality";help:root.visual-mode=="lite"?"Static album colors":!root.warp-ready?"Static fallback on this renderer":root.reduced?"Static while motion is reduced":root.visual-mode=="full"?"Animated background and cover shadow":"Animated background without cover shadow";
+                Selector {
+                    for mode[i] in ["full","balanced","lite"]: Segment {
+                        name:i==0?"Full":i==1?"Balanced":"Lite";selected:root.visual-mode==mode;
+                        hit=>{root.visual-mode=mode;root.action("prefs",0);}
+                    }
+                }
+            }
+            Setting {label:"Reduced motion";help:"Follows your system setting by default.";
+                Action {icon:@image-url("icons/ChevronDown.svg");name:root.motion-mode=="on"?"Always reduce":root.motion-mode=="off"?"Never reduce":"Follow system";hit=>{motion-options.show();}
+                    motion-options:=PopupWindow {
+                        x:parent.width - self.width;y:36px;width:158px;height:114px;
+                        Rectangle {background:Theme.surface;}
+                        MenuPanel {
+                            for mode in ["system","on","off"]: Click {
+                                name:mode=="on"?"Always reduce":mode=="off"?"Never reduce":"Follow system";selected:root.motion-mode==mode;
+                                Label {x:12px;text:parent.name;}
+                                hit=>{root.motion-mode=mode;root.action("prefs",0);motion-options.close();}
+                            }
+                        }
+                    }
+                }
+            }
+            Setting {label:"Startup animation";
+                Switch {name:"Show startup animation";checked:root.startup-animation;hit=>{root.startup-animation=!root.startup-animation;root.action("prefs",0);}}
+            }
+            Rectangle {height:20px;}
+            playback-heading:=Heading {text:"Playback";}
+            Setting {label:"Player dock";help:"Choose the size of the bottom playback bar.";
+                Action {name:root.dock-mode;icon:@image-url("icons/ChevronDown.svg");hit=>{modes.show();}
+                    modes:=PopupWindow {
+                        x:parent.width - self.width;y:36px;width:150px;height:148px;
+                        Rectangle {background:Theme.surface;}
+                        MenuPanel {
+                            for option in ["Auto","Compact","Standard","Expanded"]: Click {
+                                name:option;selected:root.dock-mode==option;
+                                Label {x:12px;text:option;}
+                                hit=>{root.choose-dock(option);modes.close();}
+                            }
+                        }
+                    }
+                }
+            }
+            Setting {label:"Sleep timer";help:"Stop playback automatically.";
+                Action {name:root.sleep-minutes==0 ? "Set timer" : root.sleep-minutes==-1 ? "After track" : "Sleep " + root.sleep-minutes + " min";hit=>{root.action("sleep-menu",0);}}
+            }
+            Rectangle {height:20px;}
+            lyrics-heading:=Heading {text:"Lyrics";}
+            Setting {label:"Lyric style";help:"Word highlighting needs word-level timing.";
+                Action {name:root.line-by-line?"Line by line":"Word by word";hit=>{root.line-by-line=!root.line-by-line;root.action("prefs",0);}}
+            }
+            Setting {label:"Alignment";
+                Selector {
+                    Segment {width:90px;name:"Left";selected:!root.centered;hit=>{root.centered=false;root.action("prefs",0);}}
+                    Segment {width:90px;name:"Centered";selected:root.centered;hit=>{root.centered=true;root.action("prefs",0);}}
+                }
+            }
+            Setting {label:"Font size";help:(18 + round(size-slider.preview))+" px";
+                size-slider:=Seek {name:"Lyric font size";width:166px;height:34px;show-thumb:true;track-color:Theme.ink.with-alpha(0.28);position:root.lyric-size - 18;duration:18;step:1;
+                    seek(v)=>{root.lyric-size=18 + round(v);root.action("prefs",0);}
+                }
+            }
+            Setting {label:"Line spacing";help:(110 + round(spacing-slider.preview * 10) * 10)+"%";
+                spacing-slider:=Seek {name:"Line spacing";width:166px;height:34px;show-thumb:true;track-color:Theme.ink.with-alpha(0.28);position:root.lyric-spacing - 1.1;duration:1.1;step:0.1;seek(v)=>{
+                    root.lyric-spacing=round((v + 1.1) * 10) / 10;
+                    root.action("prefs",0);
+                }}
+            }
+            Setting {label:"Automatic lyrics";help:"Search online by song metadata during playback.";
+                Switch {name:"Automatic lyrics";checked:root.auto-lyrics;hit=>{root.auto-lyrics=!root.auto-lyrics;root.action("discovery-prefs",0);}}
+            }
+            Rectangle {height:20px;}
+            library-heading:=Heading {text:"Library & backup";}
+            Setting {label:"Automatic artwork";help:"Look up missing covers online by song metadata.";
+                Switch {name:"Automatic artwork";checked:root.auto-art;hit=>{root.auto-art=!root.auto-art;root.action("discovery-prefs",0);}}
+            }
+            VerticalLayout {spacing:10px;padding-top:14px;
+                Label {text:"Local storage";font-weight:Theme.semibold;}
+                Label {text:root.storage;wrap:word-wrap;color:Theme.secondary;}
+                HorizontalLayout {spacing:Theme.compact-gap;alignment:start;
+                    Action {name:"Refresh statistics";hit=>{root.action("statistics",0);}}
+                    Action {name:"Find missing artwork";enabled:root.auto-art && root.total>0 && !root.busy;
+                        hit=>{root.action("recover-covers",0);}}
+                }
+            }
+            VerticalLayout {spacing:10px;padding-top:20px;
+                Label {text:"Import and export";font-weight:Theme.semibold;}
+                Label {text:"Close GMusic v1 before importing a trusted offline copy or JSON export into an empty profile. JSON excludes audio and artwork.";wrap:word-wrap;color:Theme.secondary;}
+                HorizontalLayout {spacing:Theme.compact-gap;alignment:start;
+                    Action {name:"Preview import";hit=>{root.action("backup",0);}}
+                    Action {name:"Export metadata";hit=>{root.action("export",0);}}
+                }
+            }
+            Rectangle {height:20px;}
+            cloud-heading:=Heading {text:"Cloud";}
+            VerticalLayout {spacing:10px;padding-top:6px;
+                Label {text:root.signed-in?"Sync metadata, playlists and lyrics. Upload audio one song at a time.":"Your library stays on this device. Sign in to use optional cloud sync.";color:Theme.secondary;wrap:word-wrap;}
+                HorizontalLayout {spacing:Theme.compact-gap;alignment:start;
+                    if !root.signed-in: Action {primary:true;name:"Sign in";hit=>{root.dismiss();root.modal="Sign in";}}
+                    if !root.signed-in: Action {name:"Create account";hit=>{root.dismiss();root.modal="Create account";}}
+                    if root.signed-in: Action {primary:true;name:"Sync now";hit=>{root.action("sync",0);}}
+                    if root.signed-in: Action {name:"Sign out";hit=>{root.action("logout",0);}}
+                }
+            }
+            Rectangle {height:20px;}
+            keys-heading:=Heading {text:"Keyboard shortcuts";}
+            VerticalLayout {
+                for shortcut in [
+                    {keys:"Ctrl + K, Ctrl + F or /",title:"Search your library"},
+                    {keys:"Ctrl + O",title:"Import audio"},
+                    {keys:"Space",title:"Play or pause"},
+                    {keys:"← / →",title:"Seek five seconds"},
+                    {keys:"Shift + ← / →",title:"Previous or next track"},
+                    {keys:"↑ / ↓",title:"Adjust volume"},
+                    {keys:"M",title:"Mute or unmute"},
+                    {keys:"S",title:"Toggle shuffle"},
+                    {keys:"R",title:"Cycle repeat"},
+                    {keys:"Q",title:"Toggle queue"},
+                    {keys:"L",title:"Like or unlike song"},
+                    {keys:"Esc",title:"Dismiss or go back"}
+                ]: HorizontalLayout {height:32px;
+                    Label {width:190px;text:shortcut.keys;font-size:Theme.body;font-weight:Theme.semibold;}
+                    Label {text:shortcut.title;color:Theme.secondary;font-size:Theme.body;}
+                }
+            }
+        }
+    }
+}

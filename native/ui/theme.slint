@@ -1,0 +1,63 @@
+export struct Song { id:string, title:string, artist:string, album:string, time:string, played-date:string, liked:bool, art:image, group:bool, selected:bool }
+export struct PlaylistTile { title:string, count:int, cover-index:int }
+export struct Verse { text:string, timed:bool, gap:bool }
+export struct Placement { index:int, top:length, extent:length }
+export global Motion {
+    out property <duration> micro: Theme.reduced ? 0ms : 100ms;
+    out property <duration> feedback: Theme.reduced ? 0ms : 150ms;
+    out property <duration> page: Theme.reduced ? 0ms : 200ms;
+    out property <duration> dialog: Theme.reduced ? 0ms : 220ms;
+    out property <duration> cover: Theme.reduced ? 0ms : 250ms;
+    out property <duration> drawer: Theme.reduced ? 0ms : 280ms;
+    out property <duration> emphasis: Theme.reduced ? 0ms : 320ms;
+    out property <easing> standard: cubic-bezier(0.22,1,0.36,1);
+    out property <easing> snap: cubic-bezier(0.16,1,0.3,1);
+    out property <easing> slide: cubic-bezier(0.32,0.72,0,1);
+}
+export global Theme {
+    in-out property <bool> light;
+    in-out property <bool> ambient;
+    in-out property <color> tint: transparent;
+    in-out property <bool> reduced;
+    in-out property <bool> collapsed;
+    out property <color> canvas: ambient && tint.alpha > 0 ? tint.mix(paper, 0.12) : paper;
+    in-out property <color> cover-accent;
+    out property <color> accent: ambient && tint.alpha>0 ? cover-accent.mix(ink,light?0.55:0.58) : light ? #006bcc : #078bff;
+
+    // Shell colors stay independent of the full player and Island.
+    out property <color> foundation: light ? #e7e7eb : #000;
+    out property <color> panel: light ? #ffffff : #0b0b0c;
+    out property <color> highlight: ambient && tint.alpha>0
+        ? cover-accent.mix(ink, light ? 0.48 : 0.32) : accent.mix(ink, light ? 0.82 : 0.38);
+    out property <color> secondary: light ? #606066 : #a1a1a6;
+    out property <color> icon: light ? #515156 : #bdbdc1;
+    out property <length> rail: collapsed ? 64px : 76px;
+    out property <length> gutter: 6px;
+    out property <length> panel-radius: 16px;
+    out property <length> artwork-radius: 9px;
+    out property <length> heading-size: 28px;
+    out property <color> subtle: ink.with-alpha(light ? 0.06 : 0.08);
+    out property <length> title-size: 16px;
+    out property <string> display: "Zalando Sans";
+
+    out property <color> paper: light ? #f5f5f7 : #09090b;
+    out property <color> surface: light ? #ffffff : #111113;
+    out property <int> semibold: 600;
+    out property <length> compact-gap: 8px;
+    out property <length> rule-width: 1px;
+    out property <length> tool-icon: 18px;
+    out property <float> disabled-opacity: 0.45;
+    out property <length> body: 14px;
+    out property <length> caption: 12px;
+    out property <length> action-size: 13px;
+    out property <length> tile-radius: 16px;
+    out property <length> control-height: 34px;
+    out property <length> control-radius: 8px;
+    out property <length> surface-radius: 12px;
+    out property <length> floating-radius: 24px;
+    out property <color> hover: light ? #e8e8ec : #1c1c20;
+    out property <color> over: light ? #f5f5f7 : #202024;
+    out property <color> ink: light ? #171719 : #f5f5f7;
+    out property <color> faint: light ? #6b6b70 : #a1a1aa;
+    out property <color> rule: light ? #e4e4e7 : #26262b;
+}

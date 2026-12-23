@@ -1,0 +1,94 @@
+import { Motion, Theme } from "theme.slint";
+
+export component Label inherits Text {
+    color: Theme.ink; font-size: Theme.body;
+    overflow: elide; vertical-alignment: center;
+}
+export component Click inherits Rectangle {
+    in property <string> name;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback hit();
+    height: Theme.control-height; border-radius: Theme.control-radius;
+    out property <bool> hovered: area.has-hover;
+    out property <bool> pressed: area.pressed;
+    out property <bool> key-focused: focus.has-focus;
+    background: pressed || selected ? Theme.over : hovered ? Theme.hover : transparent;
+    opacity: enabled ? 1 : Theme.disabled-opacity;
+    animate background {duration:Motion.feedback;easing:Motion.standard;}
+    property <float> pressed-scale: pressed && self.width<=240px ? 0.97 : 1;
+    transform-scale:self.pressed-scale;
+    animate pressed-scale {duration:Motion.micro;easing:Motion.snap;}
+    border-color: focus.has-focus ? Theme.ink : transparent; border-width: Theme.rule-width;
+    Rectangle {
+        border-radius: root.border-radius; border-width: 2px;
+        border-color: focus.has-focus ? Theme.ink : transparent;
+    }
+    accessible-role: button; accessible-label: name; accessible-enabled: enabled;
+    accessible-action-default => {if root.enabled {root.hit();}}
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {root.hit();return accept;} return reject;
+        }
+    }
+    @children
+    area := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => {root.hit();} }
+}
+export component Tool inherits Click {
+    in property <image> icon;
+    in property <color> ink: self.selected ? Theme.ink : Theme.icon;
+    width: Theme.control-height;
+    in property <length> glyph: Theme.tool-icon;
+    in property <bool> icon-keyline;
+    in property <image> alternate;
+    in property <bool> swapped;
+    property <float> mix:swapped ? 1 : 0;
+    animate mix {duration:Motion.micro;easing:Motion.snap;}
+    // Keep the glyph readable over artwork without painting a button surface.
+    for offset in (root.icon-keyline ? [{dx:-1px,dy:0px},{dx:1px,dy:0px},{dx:0px,dy:-1px},{dx:0px,dy:1px}] : []): Image {
+        width:root.glyph;height:root.glyph;
+        x:(root.width - self.width)/2 + offset.dx;y:(root.height - self.height)/2 + offset.dy;
+        source:root.icon;colorize:Theme.paper;image-fit:contain;
+    }
+    Image {width:root.glyph;height:root.glyph;source:root.icon;colorize:root.ink;image-fit:contain;
+        opacity:1 - root.mix;transform-scale:1 - root.mix * 0.16;}
+    if root.alternate.width>0: Image {width:root.glyph;height:root.glyph;source:root.alternate;colorize:root.ink;image-fit:contain;
+        opacity:root.mix;transform-scale:0.84 + root.mix * 0.16;}
+}
+export component Action inherits Click {
+    in property <bool> primary;
+    in property <image> icon;
+    min-width: txt.preferred-width + (icon.width>0 ? 54px : 26px);
+    horizontal-stretch:0;
+    background: primary ? (self.pressed ? Theme.ink.mix(Theme.paper,0.74) : self.hovered ? Theme.ink.mix(Theme.paper,0.9) : Theme.ink) : self.selected || self.pressed ? Theme.over : self.hovered ? Theme.hover : Theme.subtle;
+    border-width:0px;
+    HorizontalLayout {alignment:center;spacing:Theme.compact-gap;
+    if root.icon.width>0: Rectangle {width:16px;Image {source:root.icon;width:16px;height:16px;colorize:root.primary?Theme.paper:Theme.ink;}}
+    txt := Label {text:root.name;horizontal-alignment:center;color: root.primary ? Theme.paper : Theme.ink;font-size:Theme.action-size;font-weight:Theme.semibold;}
+    }
+}
+export component Segment inherits Action {
+    height:30px;
+    border-radius:6px;
+    border-width:0;
+    primary:self.selected;
+    background:self.selected ? Theme.ink : self.pressed ? Theme.rule : self.hovered ? Theme.hover : transparent;
+}
+export component Cover inherits Rectangle {
+    in property <image> picture;
+    in property <length> fallback-size:min(22px,root.width*0.4);
+    border-radius:6px;clip:true;background:picture.width>0?transparent:Theme.over;
+    if root.picture.width == 0 : Image {width:root.fallback-size;height:root.fallback-size;source:@image-url("icons/MusicNote.svg");colorize:Theme.faint;}
+    if root.picture.width > 0 : Image {width:100%;height:100%;source:root.picture;image-fit:cover;}
+}
+export component MenuPanel inherits VerticalLayout {
+    padding:6px;
+    private property <bool> entered;
+    init=>{self.entered=true;}
+    opacity:self.entered ? 1 : 0;
+    transform-origin:{x:0px,y:0px};
+    transform-scale:0.97 + 0.03 * self.opacity;
+    animate opacity {duration:Motion.micro;easing:Motion.snap;}
+}

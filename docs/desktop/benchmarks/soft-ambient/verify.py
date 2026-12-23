@@ -1,4 +1,20 @@
-"""Windows release QA. See README.md for the build and run commands."""
+r"""Windows release QA. Run from the repository root using the isolated QA
+identifier and test-media WAV fixtures. Requires Python Playwright, Pillow,
+psutil and WebView2. Use --system-125 only at physical 125% display scaling.
+
+node --input-type=module -e "import { build } from 'vite'; await build({envDir:false})"
+node scripts/build-sw.mjs
+$qaConfig = Join-Path $env:TEMP 'gmusic-soft-ambient-qa.json'
+'{"identifier":"com.gmusic.ambientqa","build":{"beforeBuildCommand":""}}' | Set-Content -Encoding ascii $qaConfig
+npm.cmd run desktop:build -- --ci --no-bundle --target x86_64-pc-windows-msvc --config $qaConfig -- --locked
+$qaExe = 'src-tauri/target/x86_64-pc-windows-msvc/release/gmusic.exe'
+$qaDir = 'docs/desktop/benchmarks/soft-ambient'
+python "$qaDir/verify.py" $qaExe "$env:TEMP/native-100.json" native
+python "$qaDir/verify.py" $qaExe "$env:TEMP/native-125.json" native --dpi 1.25
+python "$qaDir/verify.py" $qaExe "$env:TEMP/contrast-125.json" contrast --dpi 1.25
+python "$qaDir/verify.py" $qaExe "$env:TEMP/performance-final.json" performance
+python "$qaDir/verify.py" $qaExe "$env:TEMP/warm-reload.json" warm-reload
+"""
 import argparse
 import base64
 import ctypes

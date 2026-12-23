@@ -1,0 +1,115 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Song, PlaylistTile } from "theme.slint";
+import { Click, Tool, Cover } from "controls.slint";
+
+component Nav inherits Tool {
+    in property <bool> glass;
+    height:glass ? 40px : 42px;width:glass ? 40px : 48px;
+    glyph:glass ? 20px : 27px;border-radius:glass ? self.width/2 : 11px;
+    icon-keyline:glass && !self.selected;
+    ink:glass ? (self.selected ? Theme.paper : Theme.ink) : self.selected || self.hovered ? Theme.ink : Theme.icon;
+    background:glass ? (self.selected ? Theme.highlight : self.pressed || self.hovered ? Theme.hover : transparent)
+        : self.pressed || self.selected ? Theme.over : self.hovered ? Theme.hover : transparent;
+}
+
+export component TitleBar inherits HorizontalLayout {
+    in property <bool> now;
+    callback chrome(string);
+    in property <bool> maximized;
+    callback toggle-rail();
+    callback songs();
+    height:root.now ? 38px : 40px;padding-right:4px;
+    if !root.now: Rectangle {
+        width:Theme.rail;
+        Image {y:9px;width:36px;height:36px;source:@image-url("../../public/brand/logo-mark.png");image-fit:contain;}
+        WindowMoveArea { TouchArea { double-clicked=>{root.chrome("maximize");} } }
+    }
+    if !root.now: Tool {
+        name:Theme.collapsed?"Expand sidebar":"Collapse sidebar";
+        icon:@image-url("icons/ChevronUp.svg");transform-rotation:Theme.collapsed ? 90deg : -90deg;
+        hit=>{root.toggle-rail();}
+    }
+    if !root.now: Tool {name:"Local Library";icon:@image-url("icons/Folder.svg");hit=>{root.songs();}}
+    Rectangle {
+        WindowMoveArea { TouchArea { double-clicked=>{root.chrome("maximize");} } }
+    }
+    Tool {name:"Minimize";width:root.now?36px:38px;glyph:root.now?14px:18px;icon:@image-url("icons/WindowMinimize.svg");hit=>{root.chrome("minimize");}}
+    Tool {name:"Maximize or restore";width:root.now?36px:38px;glyph:root.now?14px:18px;icon:root.maximized?@image-url("icons/Restore.svg"):@image-url("icons/WindowMaximize.svg");hit=>{root.chrome("maximize");}}
+    Tool {name:"Close";width:root.now?36px:38px;glyph:root.now?14px:18px;icon:@image-url("icons/Close.svg");background:self.hovered?#c42b1c:transparent;ink:self.hovered?white:Theme.ink;hit=>{root.chrome("close");}}
+}
+
+export component Sidebar inherits Rectangle {
+    in property <length> window-height;
+    in property <bool> reduced;
+    in property <bool> now;
+    callback find();
+    callback action(string,int);
+    callback thumbnail(int);
+    callback navigate(string);
+    in property <bool> library;
+    in property <string> page;
+    callback dismiss();
+    in-out property <string> modal;
+    in property <[PlaylistTile]> tiles;
+    in property <[Song]> covers;
+    in property <int> playlist;
+    in property <int> liked-count;
+    // The renderer consumes these bounds in local logical pixels. Track the
+    // actual shortcut list and compact spacing, including during rail motion.
+    in property <bool> glass;
+    out property <length> glass-x:(root.width - 48px)/2;
+    out property <length> top-y:home.y - 4px;
+    out property <length> top-height:settings.y + settings.height + 4px - top-y;
+    out property <length> middle-y:liked.y - 4px;
+    out property <length> middle-height:create.y + create.height + 4px - middle-y;
+    out property <length> bottom-y:broken.y - 4px;
+    out property <length> bottom-height:playlists.y + playlists.height + 4px - bottom-y;
+    property <length> sidebar-width:Theme.rail;
+    animate sidebar-width {duration:root.reduced?0ms:180ms;easing:ease-out;}
+    min-height:0px;width:root.now?0px:self.sidebar-width;
+    clip:true;visible:!root.now;
+    VerticalLayout {
+        width:parent.width;height:parent.height;
+        padding-top:root.glass ? 20px : 18px;padding-bottom:root.glass ? 20px : 16px;
+        spacing:root.window-height<640px ? 3px : root.glass ? 6px : 8px;
+        padding-left:root.glass-x + (root.glass ? 4px : 0px);padding-right:self.padding-left;
+        home := Nav {glass:root.glass;name:"Home";icon:@image-url("icons/RailHome.svg");selected:root.page=="Home";hit=>{root.navigate("Home");}}
+        Nav {glass:root.glass;name:"Search";icon:@image-url("icons/RailSearch.svg");hit=>{root.find();}}
+        Nav {glass:root.glass;name:"Your Library";icon:@image-url("icons/RailLibrary.svg");selected:root.library;hit=>{root.navigate("Library");}}
+        settings := Nav {glass:root.glass;name:"Settings";icon:@image-url("icons/RailSettings.svg");selected:root.page=="Settings";hit=>{root.navigate("Settings");}}
+        Rectangle {height:12px;if !root.glass: Rectangle {height:1px;width:30px;background:Theme.rule;}}
+        liked := Nav {
+            glass:root.glass;name:"Liked Songs ("+root.liked-count+")";height:root.glass ? 40px : 46px;
+            icon:@image-url("icons/HeartFilled.svg");ink:root.glass && self.selected ? Theme.paper : Theme.highlight;
+            background:root.glass && self.selected ? Theme.highlight : Theme.highlight.mix(Theme.panel,self.selected ? 0.4 : self.hovered ? 0.28 : 0.16);
+            selected:root.page=="Liked Songs";hit=>{root.navigate("Liked Songs");}
+        }
+        if root.tiles.length>0: ListView {
+            height:root.glass
+                ? min(root.tiles.length * 48px, max(48px,root.height - (root.window-height<640px ? 460px : 500px)))
+                : min(root.tiles.length * 54px, max(54px,root.window-height - 40px - (root.window-height<640px ? 430px : 490px)));
+            min-width:0px;vertical-scrollbar-policy:always-off;
+            for tile[i] in root.tiles: Rectangle {
+                height:root.glass ? 48px : 54px;
+                Click {
+                    name:tile.title;width:root.glass ? 40px : 48px;height:self.width;
+                    selected:root.page=="Playlist" && root.playlist==i;
+                    border-color:self.key-focused ? Theme.ink : self.selected ? Theme.highlight : transparent;
+                    border-width:2px;
+                    property <image> empty;
+                    property <string> cover-id:tile.cover-index>=0 ? root.covers[tile.cover-index].id : "";
+                    init=>{if tile.cover-index>=0 {root.thumbnail(tile.cover-index);}}
+                    changed cover-id=>{if tile.cover-index>=0 {root.thumbnail(tile.cover-index);}}
+                    Cover {width:root.glass ? 36px : 42px;height:self.width;border-radius:Theme.artwork-radius;
+                        picture:tile.cover-index>=0 ? root.covers[tile.cover-index].art : parent.empty;}
+                    hit=>{root.action("playlist",i);}
+                }
+            }
+        }
+        create := Nav {glass:root.glass;name:"Create playlist";glyph:21px;icon:@image-url("icons/Plus.svg");hit=>{root.dismiss();root.modal="New playlist";}}
+        Rectangle {min-height:0px;}
+        broken := Nav {glass:root.glass;name:"Broken";glyph:root.glass ? 20px : 22px;icon:@image-url("icons/Broken.svg");selected:root.page=="Broken";hit=>{root.navigate("Broken");}}
+        Nav {glass:root.glass;name:"Recent";glyph:root.glass ? 20px : 22px;icon:@image-url("icons/Clock.svg");selected:root.page=="Recent";hit=>{root.navigate("Recent");}}
+        playlists := Nav {glass:root.glass;name:"Playlists";icon:@image-url("icons/Playlist.svg");selected:root.page=="Playlists";hit=>{root.navigate("Playlists");}}
+    }
+}

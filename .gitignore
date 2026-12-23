@@ -55,3 +55,40 @@ graphify-out/
 # Local backup artifacts (never commit)
 *.bundle
 *-backup-*.tar.gz
+
+# Local tooling state and Python QA runs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+/coverage/
+/.serena/project.local.yml
+/.zcode/verification-evidence/
+/.codex/*.local.*
+/.claude/settings.local.json
+/.cursor/*.local.*
+
+# Nested Git worktrees and generated review material
+/.*-worktree/
+/.worktrees/
+/.visual-integration/
+/native/target/
+/docs/desktop/benchmarks/*.json
+/docs/desktop/benchmarks/soft-ambient/*.json
+*.tmp
+*.swp
+*.pid
+*.dmp
+*.stackdump
+
+# Local data, credentials and certificate stores
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-wal
+*.db-shm
+*.jks
+*.p8
+.dev.vars
+.envrc.local

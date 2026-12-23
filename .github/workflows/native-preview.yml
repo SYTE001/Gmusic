@@ -1,0 +1,34 @@
+name: Native Windows release candidate
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, experiment/native-v2]
+    paths: ["native/**", "src-tauri/src/**", "src-tauri/icons/**", "public/brand/**", "LICENSE", "rust-toolchain.toml", ".github/workflows/native-preview.yml"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: native
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt
+      - run: |
+          rustup override set 1.100.0
+          cargo fmt -- --check
+          if ($LASTEXITCODE) { exit 1 }
+          cargo test --locked --release --lib --bin gmusic-probe --test migration
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Assemble unsigned portable build and notices
+        run: ./package.ps1 -PortableOnly
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GMusic-2.0.0-x64-portable
+          path: native/target/release-package/
+          retention-days: 7
+          if-no-files-found: error

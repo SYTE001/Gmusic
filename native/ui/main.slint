@@ -1,0 +1,732 @@
+import { Palette } from "std-widgets.slint";
+import { Song, PlaylistTile, Verse, Placement, Motion, Theme } from "theme.slint";
+import { Label, Click, Tool, Action, Cover, MenuPanel } from "controls.slint";
+import { TitleBar, Sidebar } from "navigation.slint";
+import { PlayerArt, TrackLabel, Seek, Transport, TransportButton, VolumeControl, DockMenu, ExpandedPlayer } from "playback.slint";
+import { HomeShelves, AlbumGrid, TrackList } from "catalog.slint";
+import { SettingsPage } from "settings.slint";
+import { LyricsView } from "lyrics.slint";
+import { QueueDrawer } from "queue.slint";
+import { SearchOverlay, DialogOverlay } from "dialogs.slint";
+
+export component Main inherits Window {
+    title:"GMusic 2.0.0";no-frame:true;
+    out property <length> launch-width:1120px;
+    out property <length> launch-height:700px;
+    preferred-width:launch-width;preferred-height:launch-height;min-width:860px;min-height:560px;
+    animate background {duration:Motion.emphasis;easing:Motion.standard;} background:root.now ? Theme.canvas : Theme.foundation;default-font-family:"Segoe UI";default-font-size:15px;
+    icon:@image-url("../../public/brand/logo-mark.png");
+    in-out property <bool> light;
+    in-out property <bool> system-theme;
+    in-out property <bool> startup-animation:true;
+    in-out property <bool> intro-visible:true;
+    in-out property <bool> intro-ready;
+    in-out property <bool> intro-fade:true;
+    in-out property <bool> intro-loading;
+    in-out property <bool> art-tint:true;
+    in-out property <string> visual-mode:"full";
+    // Standard text fields and scrollbars must follow the app override, too.
+    function apply-appearance() {
+        Theme.light=root.resolved-light;
+        Palette.color-scheme=root.resolved-light ? ColorScheme.light : ColorScheme.dark;
+    }
+    init => {root.apply-appearance();}
+    changed resolved-light => {root.apply-appearance();}
+    in-out property <bool> system-light;
+    private property <bool> resolved-light: system-theme ? system-light : light;
+    in-out property <bool> ambient <=> Theme.ambient;
+    in-out property <color> tint <=> Theme.tint;
+    in-out property <bool> island-open;
+    in-out property <string> dock-mode:"Auto";
+    private property <bool> compact-dock:root.dock-mode=="Compact";
+    private property <bool> expanded-dock:!root.compact-dock && root.dock-mode=="Expanded" && root.height>=640px;
+    in property <bool> glass-ready;
+    in property <image> glass-marker;
+    private property <bool> glass:glass-ready && !Theme.light && !root.now;
+    out property <length> rail-x:rail.glass-x;
+    out property <length> nav-y:bar.height + rail.top-y;
+    out property <length> nav-height:rail.top-height;
+    out property <length> favorites-y:bar.height + rail.middle-y;
+    out property <length> favorites-height:rail.middle-height;
+    out property <length> utility-y:bar.height + rail.bottom-y;
+    out property <length> utility-height:rail.bottom-height;
+    private property <length> float-gap:clamp(root.width * 0.01,10px,14px);
+    out property <length> dock-x:rail.width + (root.glass?8px:0px);
+    out property <length> dock-width:root.width - dock-x - (root.glass?float-gap:Theme.gutter);
+    out property <length> dock-y:root.height - dock-height + (root.glass?0px:Theme.gutter) + 12px * root.player-progress;
+    out property <length> dock-body:dock-height - (root.glass?float-gap:Theme.gutter * 2);
+    private property <length> scroll-tail:root.glass?root.dock-height:0px;
+    private property <length> dock-height:root.now ? 0px : root.glass ? float-gap + (root.compact-dock?64px:root.expanded-dock?150px:clamp(root.height * 0.105,72px,80px)) : root.compact-dock ? 76px : root.expanded-dock ? 158px : root.height<720px ? 80px : 88px;
+    function choose-dock(mode:string) {root.dock-mode=mode;root.action("prefs",0);}
+    in-out property <string> motion-mode:"system";
+    in-out property <bool> system-reduced;
+    out property <bool> reduced: motion-mode=="on" || (motion-mode=="system" && system-reduced);
+    changed reduced => {Theme.reduced=self.reduced;}
+    in-out property <bool> collapsed <=> Theme.collapsed;
+    in-out property <bool> auto-art:true;
+    in-out property <bool> auto-lyrics:true;
+    in-out property <string> discovery-status;
+    in-out property <int> match-count;
+    in-out property <bool> artwork-pending;
+    in-out property <[string]> previews;
+    private property <int> preview-index:-1;
+    changed modal=>{root.preview-index=-1;}
+    in-out property <string> cover-status;
+    in property <[Placement]> placements;
+    in property <bool> live-lyrics;
+    in property <bool> at-start:true;
+    in property <bool> at-end:true;
+    in property <bool> sweep;
+    in property <float> sweep-progress;
+    in property <float> sustain;
+    in property <float> gap-progress;
+    in property <float> wave;
+    in property <int> token-start;
+    in property <int> token-end;
+    out property <length> pane-width;
+    out property <length> pane-height;
+    callback lyric-frame();
+    callback wheel(length);
+    Timer {running:root.live-lyrics && root.page=="Lyrics" && root.foreground;
+        interval:16ms;triggered=>{root.lyric-frame();}}
+    // Use the same renderer, family, weight and wrap constraints as the visible rows.
+    measure:=Text {
+        visible:false;width:max(1px,root.pane-width - 20px);
+        font-size:root.lyric-size * 1px;font-weight:700;wrap:word-wrap;
+    }
+    public function measure-line(value:string) -> length {
+        measure.text=value;
+        return max(48px,measure.preferred-height + root.lyric-size * 1px * (root.lyric-spacing - 1) + 14px);
+    }
+    token-measure:=Text {visible:false;font-size:root.lyric-size * 1px;font-weight:700;}
+    public function measure-token(value:string) -> length {
+        token-measure.text=value;
+        return token-measure.preferred-width;
+    }
+    public function reset-follow() {lyric-resume.stop();root.browsing-lyrics=false;}
+    in-out property <string> greeting;
+    in-out property <string> storage;
+    in-out property <int> total;
+    in-out property <int> liked-count;
+    in-out property <[Song]> recent;
+    in-out property <[Song]> playlist-covers;
+    in-out property <[PlaylistTile]> playlist-tiles;
+    in-out property <[Song]> upcoming;
+    in-out property <string> return-page:"Songs";
+    in-out property <bool> queue-open;
+    in-out property <bool> selecting;
+    in-out property <bool> centered;
+    in-out property <bool> line-by-line;
+    in-out property <float> lyric-spacing:1.5;
+    in-out property <int> lyric-size:24;
+    in-out property <string> page:"Home";
+    in-out property <string> heading:"Home";
+    in-out property <string> query;
+    in-out property <length> list-offset;
+    in-out property <int> playlist-drag:-1;
+    in-out property <int> playlist-drop:-1;
+    in-out property <string> sort:"Added";
+    in-out property <string> message;
+    in-out property <[Song]> rows;
+    in-out property <[string]> playlists;
+    in-out property <int> selection-count;
+    in-out property <int> queue-index:-1;
+    in-out property <int> playlist:-1;
+    in-out property <string> track;
+    in-out property <string> title-text:"Nothing playing";
+    in-out property <string> artist;
+    in-out property <string> album;
+    in-out property <string> state;
+    in-out property <bool> liked;
+    in-out property <image> cover;
+    in property <image> cover-shadow;
+    in-out property <color> cover-accent <=> Theme.cover-accent;
+    in-out property <image> stage;
+    changed stage=>{if self.warp-active {blend-time.stop();blend-time.start();}}
+    blend-time:=Timer {running:false;interval:1100ms;triggered=>{self.stop();}}
+    out property <bool> warp-moving:warp-active && (playing || blend-time.running);
+    // Pointer activity must not postpone returning to the timed line.
+    lyric-tools:=Timer {running:false;interval:2500ms;triggered=>{self.stop();}}
+    public function reveal-lyric-tools() {
+        if lyric-tools.running {lyric-tools.restart();} else {lyric-tools.start();}
+    }
+    changed page=>{self.page-side=!self.page-side;self.leaving=false;self.reset-follow();if root.page=="Lyrics" {root.reveal-lyric-tools();} else {lyric-tools.stop();}}
+    out property <bool> browsing-lyrics;
+    lyric-resume:=Timer {running:false;interval:2500ms;triggered=>{self.stop();root.browsing-lyrics=false;}}
+    changed track => {lyric-resume.stop();root.browsing-lyrics=false;}
+    in-out property <bool> warp-ready;
+    out property <bool> warp-active: warp-ready && visual-mode!="lite" && now && ambient && art-tint && !reduced && stage.width>0;
+    in-out property <image> backdrop;
+    private property <image> ambient-field: root.now ? root.stage : root.backdrop;
+    in-out property <bool> playing;
+    in-out property <bool> shuffle;
+    in-out property <int> repeat-mode;
+    in-out property <float> volume:1;
+    in-out property <bool> muted;
+    in-out property <float> position;
+    in-out property <float> duration;
+    in-out property <string> elapsed:"0:00";
+    in-out property <string> length-text:"–:–";
+    in-out property <int> sleep-minutes;
+    in-out property <[Verse]> lines;
+    in-out property <int> active-line:-1;
+    in-out property <int> offset;
+    in-out property <bool> signed-in;
+    in-out property <string> modal;
+    in-out property <string> target;
+    in-out property <string> field;
+    in-out property <string> second;
+    in-out property <string> third;
+    in-out property <[string]> choices;
+    in-out property <bool> busy;
+    in property <bool> foreground:true;
+    callback action(string,int);
+    callback navigate(string);
+    callback thumbnail(int,int);
+    callback seek(float);
+    callback gain(float);
+    callback chrome(string);
+    callback discard-preview();
+    public function find() {if !root.busy {root.dismiss();root.modal="Search";root.action("palette-search",0);}}
+    in-out property <int> palette-index;
+    in-out property <int> palette-track-count;
+    in-out property <int> queue-drag:-1;
+    in-out property <int> queue-drop:-1;
+    private property <bool> filter-focused;
+    private property <bool> library: page=="Songs"||page=="Artists"||page=="Albums";
+    private property <bool> playlist-page: page=="Playlist" || page=="Liked Songs";
+    private property <bool> home: page=="Home";
+    pure function song-count(n:int) -> string { return n+(n==1?" song":" songs"); }
+    public function dismiss() {if root.modal=="Import library" {if root.busy{return;}root.discard-preview();}root.modal="";root.field="";root.second="";root.third="";}
+    private property <bool> choice-dialog: modal=="Track options" || modal=="Add to playlist" || modal=="Lyrics matches" || modal=="Artwork matches" || modal=="Sleep timer";
+    private property <bool> now: page=="Now Playing" || page=="Lyrics";
+    private property <bool> leaving;
+    private property <float> player-progress:root.now && !root.leaving ? 1 : 0;
+    animate player-progress {duration:Motion.drawer;easing:Motion.standard;}
+    function close-player(){
+        if root.reduced || root.player-progress==0 {root.navigate(root.return-page);}
+        else {root.leaving=true;}
+    }
+    changed player-progress=>{
+        if self.leaving && self.player-progress==0 {
+            self.leaving=false;
+            self.navigate(self.return-page);
+        }
+    }
+    private property <bool> page-side;
+    private property <float> page-phase:page-side ? 1 : 0;
+    animate page-phase {duration:Motion.page;easing:Motion.standard;}
+    private property <float> entered:page-side ? page-phase : 1 - page-phase;
+    private property <bool> backdrop-front;
+    private property <image> backdrop-a;
+    private property <image> backdrop-b;
+    changed ambient-field => {
+        background-cleanup.stop();background-cleanup.start();
+        if self.ambient-field.width==0 {return;}
+        if self.backdrop-front {self.backdrop-b=self.ambient-field;}
+        else {self.backdrop-a=self.ambient-field;}
+        self.backdrop-front=!self.backdrop-front;
+    }
+    private property <image> empty-background;
+    background-cleanup:=Timer {running:false;interval:710ms;triggered=>{
+        self.stop();
+        if !root.backdrop-front || root.ambient-field.width==0 {root.backdrop-a=root.empty-background;}
+        if root.backdrop-front || root.ambient-field.width==0 {root.backdrop-b=root.empty-background;}
+    }}
+    private property <float> backdrop-opacity: !root.warp-active && root.ambient && root.ambient-field.width>0 && (!root.now || root.art-tint) ? (Theme.light?0.22:root.now?0.65:root.home?0.52:0.19) : 0;
+    Rectangle {
+        x:root.glass?0px:rail.width;y:root.now?0px:bar.height;
+        width:root.width - self.x - (root.now?0px:Theme.gutter);
+        height:root.height - self.y - (root.glass?0px:root.dock-height);
+        background:root.now?transparent:Theme.panel;
+        clip:!root.now;border-radius:root.now?0px:Theme.panel-radius;
+        Image {
+            x:0;y:0;width:100%;height:root.now?parent.height:min(root.height * 0.55,parent.height);source:root.backdrop-a;image-fit:fill;
+            opacity: root.backdrop-front ? root.backdrop-opacity : 0;
+            animate opacity {duration:root.reduced?0ms:700ms;easing:ease-out;}
+        }
+        Image {
+            x:0;y:0;width:100%;height:root.now?parent.height:min(root.height * 0.55,parent.height);source:root.backdrop-b;image-fit:fill;
+            opacity: root.backdrop-front ? 0 : root.backdrop-opacity;
+            animate opacity {duration:root.reduced?0ms:700ms;easing:ease-out;}
+        }
+        if !root.now && root.backdrop-opacity>0: Rectangle {
+            y:0;height:min(root.height * 0.55,parent.height);
+            background:@linear-gradient(90deg,Theme.panel.with-alpha(0.78),Theme.panel.with-alpha(0.1) 55%,transparent);
+            Rectangle {background:@linear-gradient(180deg,Theme.panel.with-alpha(0.92),transparent 44%,transparent);}
+        }
+    }
+    in-out property <bool> fullscreen-active;
+    private property <bool> volume-open;
+    changed now=>{root.volume-open=false;}
+    forward-focus: keys;
+    keys := FocusScope { enabled:root.modal=="";x:0;y:0;width:100%;height:100%;
+        key-pressed(e) => {
+            if root.intro-visible {return reject;}
+            if e.text==Key.Escape {if root.volume-open {root.volume-open=false;} else if root.fullscreen-active {root.chrome("fullscreen");} else if root.modal!="" {root.dismiss();} else if root.queue-open {root.queue-open=false;} else if root.page=="Lyrics" {root.navigate("Now Playing");} else if root.now {root.close-player();} else {root.query="";root.navigate("Songs");}return accept;}
+            if root.modal!="" {return reject;}
+            if e.modifiers.control && (e.text=="f" || e.text=="k"){root.find();return accept;}
+            if e.modifiers.control && e.text=="o"{root.action("audio",0);return accept;}
+            if root.filter-focused || e.modifiers.control || e.modifiers.alt || e.modifiers.meta {return reject;}
+            if e.text=="/" {root.find();return accept;}
+            if e.text==" " {root.action("toggle",0);return accept;}
+            if e.text==Key.RightArrow || e.text==Key.LeftArrow {
+                if e.modifiers.shift {root.action(e.text==Key.RightArrow?"next":"previous",0);}
+                else if root.track!="" {root.seek(clamp(root.position + (e.text==Key.RightArrow?5000:-5000),0,root.duration));}
+                return accept;
+            }
+            if e.text==Key.UpArrow || e.text==Key.DownArrow {root.gain(clamp(root.volume + (e.text==Key.UpArrow?0.05:-0.05),0,1));return accept;}
+            if e.text=="m" || e.text=="M" {root.action("mute",0);return accept;}
+            if e.text=="r" || e.text=="R" {root.action("repeat",0);return accept;}
+            if e.text=="s" || e.text=="S" {root.action("shuffle",0);return accept;}
+            if e.text=="q" || e.text=="Q" {root.navigate("Queue");return accept;}
+            if (e.text=="l" || e.text=="L") && root.track!="" {root.action("current-like",0);return accept;}
+            return reject;
+        }
+        VerticalLayout {
+            bar:=TitleBar {
+                toggle-rail=>{root.collapsed=!root.collapsed;root.action("prefs",0);}
+                songs=>{root.navigate("Songs");}
+                now:root.now;
+                chrome(a)=>{root.chrome(a);}
+                maximized:root.maximized;
+            }
+            Rectangle {
+                vertical-stretch:1;min-height:0px;
+                Rectangle {
+                    x:rail.width;y:0;
+                    width:parent.width - self.x - (root.now?0px:Theme.gutter);
+                    height:parent.height - (root.glass?0px:root.dock-height);
+                    clip:!root.now;border-radius:root.now?0px:Theme.panel-radius;
+                    vertical-stretch:1;
+                    horizontal-stretch:1;
+                    background:root.page=="Lyrics" && !root.ambient && root.cover.width>0 ? root.tint.mix(Theme.paper,0.28) : root.now && !root.art-tint ? Theme.paper : transparent;
+                    animate background {duration:root.reduced?0ms:320ms;}
+                    VerticalLayout {
+                        y:root.now ? 48px * (1 - root.player-progress) + 6px * (1 - root.entered) : 6px * (1 - root.entered);
+                        height:parent.height;
+                        opacity:root.now ? root.player-progress * root.entered : root.entered;
+                        padding-left:root.home?0px:root.now?24px:32px;padding-right:root.home?0px:root.now?24px:32px;
+                        padding-top:root.home?0px:root.now?10px:root.height<720px?18px:24px;padding-bottom:root.home?0px:root.now?24px:10px;spacing:14px;
+                        if root.playlist-page: HorizontalLayout {
+                            height:clamp(root.height * 0.21,122px,176px);spacing:22px;
+                            if root.page=="Playlist": Cover {property <image> empty-art;width:parent.height;picture:root.rows.length>0?root.rows[0].art:empty-art;
+                                border-radius:Theme.tile-radius;background:Theme.over;
+                            }
+                            if root.page=="Liked Songs": Rectangle {
+                                width:parent.height;border-radius:Theme.tile-radius;background:Theme.highlight.mix(Theme.panel,0.16);
+                                Image {width:parent.width*0.42;height:self.width;source:@image-url("icons/HeartFilled.svg");colorize:Theme.highlight;}
+                            }
+                            VerticalLayout {alignment:center;spacing:6px;horizontal-stretch:1;min-width:0px;
+                                Label {text:root.page=="Playlist"?"Playlist":"Collection";color:Theme.secondary;font-size:Theme.action-size;}
+                                Label {text:root.heading;font-family:Theme.display;font-size:clamp(root.height * 0.046,26px,42px);font-weight:Theme.semibold;letter-spacing:-0.8px;}
+                                Label {text:root.song-count(root.rows.length);color:Theme.faint;}
+                                if root.page=="Playlist" || root.rows.length>0: HorizontalLayout {alignment:start;spacing:Theme.compact-gap;height:38px;
+                                    Action {name:"Play";icon:@image-url("icons/Play.svg");primary:true;enabled:root.rows.length>0;hit=>{root.action("play",0);}}
+                                    if root.page=="Playlist": Tool {name:"Browse library";icon:@image-url("icons/Plus.svg");hit=>{root.navigate("Songs");}}
+                                    if root.page=="Playlist": Action {name:"Rename";hit=>{root.action("rename-playlist",0);}}
+                                    if root.page=="Playlist": Action {name:"Delete";hit=>{root.action("delete-playlist",0);}}
+                                }
+                            }
+                        }
+                        if !root.home && !root.now && !root.playlist-page: HorizontalLayout {
+                            height:38px;spacing:Theme.compact-gap;
+                            Label {text:root.heading;font-family:Theme.display;font-size:Theme.heading-size;letter-spacing:-0.7px;font-weight:Theme.semibold;horizontal-stretch:1;min-width:0px;}
+                            if root.page=="Playlists": Action {name:"New playlist";icon:@image-url("icons/Plus.svg");primary:true;hit=>{root.dismiss();root.modal="New playlist";}}
+                            if root.library: Action {name:"Import music";icon:@image-url("icons/Import.svg");height:38px;primary:true;hit=>{root.action("audio",0);}}
+                            if root.library: Action {name:"Folder";icon:@image-url("icons/Folder.svg");height:38px;hit=>{root.action("folder",0);}}
+                        }
+                        if root.library: HorizontalLayout {
+                            height:Theme.control-height;spacing:root.width<1000px?4px:Theme.compact-gap;
+                            for tab in ["Songs","Albums","Artists","Broken"]: Action {
+                                name:tab;selected:root.page==tab;
+                                background:self.selected?Theme.ink:self.hovered?Theme.hover:transparent;
+                                hit=>{root.navigate(tab);}
+                                primary:self.selected;
+                            }
+                            Rectangle {horizontal-stretch:1;min-width:0px;preferred-width:0px;}
+                            if root.page=="Songs": Rectangle {
+                                min-width:104px;max-width:324px;preferred-width:324px;horizontal-stretch:1;
+                                border-radius:Theme.control-radius;background:Theme.subtle;
+                                border-width:Theme.rule-width;border-color:filter.has-focus?Theme.highlight:transparent;
+                                Image {x:10px;width:16px;height:16px;source:@image-url("icons/Search.svg");colorize:Theme.icon;}
+                                filter:=TextInput {
+                                    x:34px;width:parent.width - self.x - (root.query==""?8px:32px);height:100%;
+                                    color:Theme.ink;single-line:true;text<=>root.query;vertical-alignment:center;
+                                    font-size:Theme.body;accessible-label:"Filter these songs";
+                                    changed has-focus=>{root.filter-focused=self.has-focus;}
+                                    edited=>{root.action("search",0);}
+                                }
+                                if root.query=="" && !filter.has-focus: Label {
+                                    x:filter.x;width:filter.width;text:parent.width<160px?"Filter":"Filter songs";color:Theme.secondary;
+                                }
+                                if root.query!="": Tool {
+                                    x:parent.width - self.width;width:30px;name:"Clear filter";glyph:14px;icon:@image-url("icons/Close.svg");
+                                    hit=>{root.query="";root.action("search",0);filter.focus();}
+                                }
+                            }
+                            if root.page=="Songs": Action {
+                                name:root.sort=="Added"?"Date added":root.sort;
+                                accessible-label:"Sort by "+self.name;icon:@image-url("icons/ChevronDown.svg");
+                                background:self.pressed || self.hovered?Theme.hover:transparent;
+                                hit=>{sort-menu.show();}
+                                sort-menu:=PopupWindow {
+                                    x:0;y:36px;width:180px;height:216px;
+                                    Rectangle {background:Theme.surface;}
+                                    MenuPanel {
+                                        for option in ["Title","Artist","Album","Added","Duration","Recently played"]: Click {
+                                            name:option=="Added"?"Date added":option;
+                                            selected:option==root.sort;
+                                            Label {x:12px;text:option=="Added"?"Date added":option;}
+                                            hit=>{root.sort=option;root.action("sort",0);sort-menu.close();}
+                                        }
+                                    }
+                                }
+                            }
+                            if root.page=="Songs" && root.width>=1100px: Label {text:root.song-count(root.rows.length);font-size:Theme.action-size;color:Theme.secondary;horizontal-stretch:0;min-width:self.preferred-width;}
+                            if root.page=="Songs" && root.selection-count>0: Action {name:root.selection-count+" selected";hit=>{root.action("batch",0);}}
+                            if root.page=="Songs": Action {name:root.selecting?"Cancel":"Select";hit=>{root.selecting=!root.selecting;root.action("search",0);}}
+                        }
+                        if root.home || root.page=="Playlists": HomeShelves {
+                            scroll-tail:root.scroll-tail;
+                            list-offset <=> root.list-offset;
+                            home:root.home;
+                            window-height:root.height;
+                            navigate(a)=>{root.navigate(a);}
+                            action(a,b)=>{root.action(a,b);}
+                            total:root.total;
+                            recent:root.recent;
+                            thumbnail(a,b)=>{root.thumbnail(a,b);}
+                            playlist-tiles:root.playlist-tiles;
+                            playlist-covers:root.playlist-covers;
+                            page:root.page;
+                            rows:root.rows;
+                        }
+                        if !root.home && !root.now && root.page!="Playlists" && root.page!="Settings" && root.rows.length==0: Rectangle {
+                            min-height:0px;
+                            Rectangle {height:min(240px,parent.height);
+                            VerticalLayout {alignment:center;spacing:12px;
+                                Rectangle {height:36px;Image {source:root.page=="Recent"?@image-url("icons/Clock.svg"):root.page=="Playlist"?@image-url("icons/Playlist.svg"):root.page=="Broken"?@image-url("icons/Broken.svg"):root.page=="Liked Songs"?@image-url("icons/Heart.svg"):@image-url("icons/Import.svg");colorize:Theme.faint;height:26px;width:26px;}}
+                                Label {text:root.query!=""?"No matches":root.page=="Recent"?"Nothing played yet":root.page=="Playlist"?"This playlist is empty":root.page=="Broken"?"No broken tracks":root.page=="Liked Songs"?"No liked songs yet":root.page=="Songs"?"Your library is empty":"No music yet";horizontal-alignment:center;font-size:18px;font-weight:Theme.semibold;}
+                                Label {text:root.query!=""?"Try another title, album or artist.":root.page=="Recent"?"Your listening history stays on this device.":root.page=="Playlist"?"Add songs from the track menu in your library.":root.page=="Broken"?"Missing or unreadable songs appear here.":root.page=="Liked Songs"?"Select the heart beside a song to save it here.":"Choose audio files from this device to start your library.";horizontal-alignment:center;color:Theme.faint;}
+                                if root.page=="Playlist": HorizontalLayout {alignment:center;Action {name:"Browse library";primary:true;hit=>{root.navigate("Songs");}}}
+                                if root.page=="Broken": HorizontalLayout {alignment:center;Action {name:"Go to library";primary:true;hit=>{root.navigate("Songs");}}}
+                            }
+                        }
+                        }
+                        if root.page=="Albums" && root.rows.length>0: AlbumGrid {
+                            scroll-tail:root.scroll-tail;
+                            list-offset <=> root.list-offset;
+                            rows:root.rows;
+                            action(a,b)=>{root.action(a,b);}
+                            thumbnail(a,b)=>{root.thumbnail(a,b);}
+                        }
+                        if !root.home && !root.now && root.page!="Albums" && root.page!="Playlists" && root.page!="Settings" && root.rows.length>0: TrackList {
+                            scroll-tail:root.scroll-tail;
+                            list-offset <=> root.list-offset;
+                            rows:root.rows;
+                            page:root.page;
+                            playlist-drop <=> root.playlist-drop;
+                            playlist-drag <=> root.playlist-drag;
+                            track:root.track;
+                            action(a,b)=>{root.action(a,b);}
+                            selecting:root.selecting;
+                            playing:root.playing;
+                            reduced:root.reduced;
+                            position:root.position;
+                            window-width:root.width;
+                            thumbnail(a,b)=>{root.thumbnail(a,b);}
+                        }
+                        if root.now: HorizontalLayout {height:36px;
+                            TransportButton {glyph:22px;icon-keyline:true;name:"Close Now Playing";icon:@image-url("icons/Close.svg");hit=>{root.close-player();}}
+                            Rectangle {width:Theme.control-height;}
+                            Label {text:root.title-text;horizontal-alignment:center;font-weight:500;color:Theme.ink.with-alpha(0.8);}
+                            TransportButton {glyph:22px;selection-fill:false;icon-keyline:true;name:"Lyrics";icon:@image-url("icons/Lyrics.svg");selected:root.page=="Lyrics";hit=>{root.navigate(root.page=="Lyrics"?"Now Playing":"Lyrics");}}
+                            TransportButton {glyph:22px;icon-keyline:true;name:"Track options";icon:@image-url("icons/More.svg");hit=>{root.action("current-options",0);}}
+                        }
+                        if root.now: HorizontalLayout {alignment:center;spacing:root.width>960px?84px:22px;
+                            ExpandedPlayer {
+                                page:root.page;
+                                window-height:root.height;
+                                player-progress:root.player-progress;
+                                playing:root.playing;
+                                reduced:root.reduced;
+                                visual-mode:root.visual-mode;
+                                cover-shadow:root.cover-shadow;
+                                cover:root.cover;
+                                title-text:root.title-text;
+                                artist:root.artist;
+                                liked:root.liked;
+                                action(a,b)=>{root.action(a,b);}
+                                cover-status:root.cover-status;
+                                elapsed:root.elapsed;
+                                position:root.position;
+                                duration:root.duration;
+                                seek(a)=>{root.seek(a);}
+                                length-text:root.length-text;
+                                shuffle:root.shuffle;
+                                repeat-mode:root.repeat-mode;
+                                volume-open <=> root.volume-open;
+                                volume <=> root.volume;
+                                muted:root.muted;
+                                gain(a)=>{root.gain(a);}
+                            }
+                            if root.page=="Lyrics": Rectangle {width:max(442px,(root.width - 48px)*0.53);
+                            LyricsView {
+                                window-width:root.width;
+                                centered:root.centered;
+                                lines:root.lines;
+                                discovery-status:root.discovery-status;
+                                window-height:root.height;
+                                resize-pane(a,b)=>{root.pane-width=a;root.pane-height=b;}
+                                at-start:root.at-start;
+                                at-end:root.at-end;
+                                reduced:root.reduced;
+                                browsing-lyrics <=> root.browsing-lyrics;
+                                resume-later=>{if lyric-resume.running {lyric-resume.restart();} else {lyric-resume.start();}}
+                                wheel(a)=>{root.wheel(a);}
+                                placements:root.placements;
+                                active-line:root.active-line;
+                                action(a,b)=>{root.action(a,b);}
+                                gap-progress:root.gap-progress;
+                                wave:root.wave;
+                                sweep:root.sweep;
+                                lyric-size:root.lyric-size;
+                                token-start:root.token-start;
+                                token-end:root.token-end;
+                                sweep-progress:root.sweep-progress;
+                                sustain:root.sustain;
+                                tools-visible:lyric-tools.running;
+                                busy:root.busy;
+                                modal:root.modal;
+                                match-count:root.match-count;
+                                offset:root.offset;
+                            }
+                        }
+                        }
+                        if root.page=="Settings": SettingsPage {
+                            scroll-tail:root.scroll-tail;
+                            window-width:root.width;
+                            modal <=> root.modal;
+                            list-offset <=> root.list-offset;
+                            light <=> root.light;
+                            system-theme <=> root.system-theme;
+                            action(a,b)=>{root.action(a,b);}
+                            ambient <=> root.ambient;
+                            art-tint <=> root.art-tint;
+                            island-open <=> root.island-open;
+                            visual-mode <=> root.visual-mode;
+                            warp-ready:root.warp-ready;
+                            reduced:root.reduced;
+                            dock-mode:root.dock-mode;
+                            choose-dock(a)=>{root.choose-dock(a);}
+                            motion-mode <=> root.motion-mode;
+                            startup-animation <=> root.startup-animation;
+                            sleep-minutes:root.sleep-minutes;
+                            line-by-line <=> root.line-by-line;
+                            centered <=> root.centered;
+                            lyric-size <=> root.lyric-size;
+                            lyric-spacing <=> root.lyric-spacing;
+                            auto-lyrics <=> root.auto-lyrics;
+                            auto-art <=> root.auto-art;
+                            signed-in:root.signed-in;
+                            dismiss=>{root.dismiss();}
+                            storage:root.storage;
+                            total:root.total;
+                            busy:root.busy;
+                        }
+                    }
+                    }
+                // Unique image consumed by FemtoVG after the page, before any chrome.
+                if root.glass: Image {x:0;y:0;width:1px;height:1px;source:root.glass-marker;}
+                rail:=Sidebar {
+                    x:0;y:0;height:parent.height;glass:root.glass;
+                    window-height:root.height;
+                    tiles:root.playlist-tiles;
+                    covers:root.playlist-covers;
+                    thumbnail(i)=>{root.thumbnail(3,i);}
+                    liked-count:root.liked-count;
+                    reduced:root.reduced;
+                    now:root.now;
+                    find=>{root.find();}
+                    action(a,b)=>{root.action(a,b);}
+                    navigate(a)=>{root.navigate(a);}
+                    library:root.library;
+                    page:root.page;
+                    dismiss=>{root.dismiss();}
+                    modal <=> root.modal;
+                    playlist:root.playlist;
+                }
+                if !root.now: Rectangle {
+                    x:root.dock-x;y:root.dock-y - bar.height;
+                    width:root.dock-width;height:root.dock-body;
+                    Rectangle {
+                        border-radius:root.glass?min(74px,self.height/2):Theme.panel-radius;
+                        background:root.glass?transparent:Theme.panel;
+                            if root.expanded-dock: HorizontalLayout {height:70px;y:0;padding-left:18px;padding-right:18px;spacing:16px;
+                                Click {width:(parent.width - 52px)/2;height:56px;enabled:root.track!="";name:"Lyrics";hit=>{root.navigate("Lyrics");}
+                                    VerticalLayout {padding:8px;
+                                        Label {text:"Lyrics";font-size:Theme.caption;color:Theme.secondary;}
+                                        Label {text:root.active-line>=0 && root.active-line<root.lines.length?root.lines[root.active-line].text:root.lines.length>0?root.lines[0].text:"Open lyrics";font-weight:Theme.semibold;}
+                                    }
+                                }
+                                Click {height:56px;name:"Open queue";hit=>{root.navigate("Queue");}
+                                    VerticalLayout {padding:8px;
+                                        Label {text:"Up next";font-size:Theme.caption;color:Theme.secondary;}
+                                        Label {text:root.queue-index + 1<root.upcoming.length?root.upcoming[root.queue-index + 1].title:"Nothing else in the queue";font-weight:Theme.semibold;}
+                                    }
+                                }
+                            }
+                            Rectangle {y:root.expanded-dock?70px:0px;height:parent.height - self.y;
+                                property <length> center-width:min(680px,parent.width * (root.width<1120px?0.38:0.41));
+                                metadata:=Click {
+                                    x:root.glass?12px:9px;height:parent.height - (root.glass?22px:18px);name:"Now Playing";enabled:root.track!="";
+                                    hit=>{root.navigate("Now Playing");}
+                                    width:min((parent.width - parent.center-width)/2 - 56px,self.height + 16px + max(song.preferred-width,artist-label.preferred-width));
+                                    PlayerArt {x:0;width:parent.height;picture:root.cover;hovered:metadata.hovered;border-radius:root.glass?self.height/2:Theme.artwork-radius;}
+                                    VerticalLayout {x:parent.height + 13px;width:parent.width - self.x;alignment:center;spacing:1px;
+                                        song:=TrackLabel {value:root.track==""?"Nothing playing":root.title-text;font-size:Theme.title-size;font-weight:Theme.semibold;}
+                                        artist-label:=TrackLabel {value:root.artist;ink:Theme.secondary;font-size:Theme.body;}
+                                    }
+                                }
+                                Tool {x:metadata.x + metadata.width + 5px;enabled:root.track!="";glyph:22px;
+                                    name:root.liked?"Unlike song":"Like song";icon:root.liked?@image-url("icons/HeartFilled.svg"):@image-url("icons/Heart.svg");ink:root.liked?Theme.highlight:Theme.icon;hit=>{root.action("current-like",0);}}
+                                VerticalLayout {
+                                    width:parent.center-width;alignment:center;
+                                    Transport {
+                                        diameter:root.compact-dock?34px:38px;available:root.track!="";can-start:root.total>0;
+                                        playing:root.playing;shuffle:root.shuffle;repeat-mode:root.repeat-mode;
+                                        command(a)=>{root.action(a=="toggle" && root.track==""?"all-songs":a,0);}
+                                    }
+                                    HorizontalLayout {height:22px;spacing:10px;
+                                        Label {text:root.elapsed;color:Theme.secondary;font-size:Theme.caption;width:46px;horizontal-alignment:right;}
+                                        Seek {height:22px;ink:Theme.highlight;track-color:Theme.ink.with-alpha(0.19);position:root.position;duration:root.duration;seek(v)=>{root.seek(v);}}
+                                        Label {text:root.length-text;color:Theme.secondary;font-size:Theme.caption;width:46px;}
+                                    }
+                                }
+                                HorizontalLayout {
+                                    x:(parent.width + parent.center-width)/2;width:parent.width - self.x - 10px;
+                                    height:34px;spacing:1px;alignment:end;
+                                    DockMenu {narrow:root.width<980px;open-player=>{root.navigate("Now Playing");}mode:root.dock-mode;island:root.island-open;choose(mode)=>{root.choose-dock(mode);}toggle-island=>{root.island-open=!root.island-open;}}
+                                    Tool {name:"Lyrics";enabled:root.track!="";glyph:23px;icon:@image-url("icons/Lyrics.svg");hit=>{root.navigate("Lyrics");}}
+                                    Tool {name:"Queue";glyph:23px;icon:@image-url("icons/Queue.svg");selected:root.queue-open;hit=>{root.navigate("Queue");}}
+                                    VolumeControl {glyph:23px;open<=>root.volume-open;volume:root.volume;muted:root.muted;gain(v)=>{root.gain(v);}mute=>{root.action("mute",0);}}
+                                    if root.width>=980px: Seek {
+                                        name:"Volume";width:clamp(parent.width - 226px,48px,98px);height:34px;
+                                        ink:Theme.highlight;track-color:Theme.ink.with-alpha(0.19);
+                                        position:root.muted?0:root.volume;duration:1;step:0.05;seek(v)=>{root.gain(v);}
+                                    }
+                                    if root.width>=980px && root.height>=640px: Tool {
+                                        name:root.expanded-dock?"Collapse expanded dock":"Expand mini player dock";
+                                        icon:root.expanded-dock?@image-url("icons/ChevronDown.svg"):@image-url("icons/ChevronUp.svg");
+                                        hit=>{root.choose-dock(root.expanded-dock?"Standard":"Expanded");}
+                                    }
+                                    if root.width>=980px: Tool {name:"Expand to full player";enabled:root.track!="";glyph:22px;icon:@image-url("icons/Fullscreen.svg");hit=>{root.navigate("Now Playing");}}
+                                }
+                            }
+                        }
+                    }
+            }
+        }
+    }
+    private property <float> drawer:root.queue-open ? 1 : 0;
+    animate drawer {duration:Motion.drawer;easing:Motion.slide;}
+    if root.queue-open || root.drawer>0: QueueDrawer {
+        y:bar.height;height:parent.height - bar.height;
+        queue-open <=> root.queue-open;
+        drawer:root.drawer;
+        window-height:root.height;
+        queue-index:root.queue-index;
+        upcoming:root.upcoming;
+        action(a,b)=>{root.action(a,b);}
+        cover:root.cover;
+        title-text:root.title-text;
+        artist:root.artist;
+        length-text:root.length-text;
+        queue-drop <=> root.queue-drop;
+        queue-drag <=> root.queue-drag;
+        thumbnail(a,b)=>{root.thumbnail(a,b);}
+    }
+    if (root.match-count>0 || root.artwork-pending) && root.page!="Lyrics" && root.modal=="" && !root.queue-open && root.message=="": Rectangle {
+        width:368px;height:48px;border-radius:Theme.surface-radius;background:Theme.over;
+        y:root.now?41px:root.height - root.dock-height - 60px;
+        HorizontalLayout {padding:7px;padding-left:16px;spacing:Theme.compact-gap;
+            Label {text:root.match-count>0 ? root.discovery-status : "Artwork matches";font-size:Theme.action-size;}
+            Action {name:"View matches";primary:true;enabled:!root.busy;hit=>{root.action(root.match-count>0 ? "lookup" : "artwork-matches",0);}}
+        }
+    }
+    changed busy => {if !root.busy && root.message!="" {notice.stop();notice.start();}}
+    // A previous page notification must not shift controls in a newly opened dialog.
+    private property <string> message-modal;
+    changed message => {self.message-modal=self.modal;if root.message!="" {self.notice-text=self.message;notice.stop();notice.start();}}
+    notice:=Timer {interval:4500ms;running:false;triggered=>{self.stop();if !root.busy && (root.modal=="" || root.message-modal=="") {root.message="";}}}
+    private property <string> notice-text;
+    private property <float> toast:root.message!="" && root.modal=="" ? 1 : 0;
+    animate toast {duration:root.reduced ? 0ms : 180ms;easing:Motion.snap;}
+    if root.toast>0 && root.modal=="": Click {
+        opacity:root.toast;enabled:root.message!="";
+        // The player uses the bottom edge for transport and lyric controls.
+        // Temporarily cover only the duplicate title, leaving both tool areas live.
+        name:root.busy?root.notice-text:"Dismiss notification";border-radius:Theme.surface-radius;
+        y:(root.now?41px:root.height - root.dock-height - 62px) + 8px * (1 - root.toast);
+        width:min(520px,root.width - (root.now?220px:40px));height:48px;background:Theme.over;
+        if root.busy: Rectangle {
+            y:parent.height - 4px;height:2px;width:parent.width - 20px;clip:true;
+            property <duration> tick:root.foreground && !root.reduced && root.visual-mode!="lite" ? animation-tick() : 0ms;
+            background:Theme.ink.with-alpha(0.13);
+            opacity:root.reduced ? 0.6 : 0.68 + 0.25 * sin(self.tick/2400ms * 360deg);
+            if self.tick>0ms: Rectangle {
+                width:parent.width * 0.35;
+                x:(parent.width + self.width) * mod(parent.tick/2200ms,1) - self.width;
+                background:@linear-gradient(90deg,transparent,Theme.ink.with-alpha(0.24),transparent);
+            }
+        }
+        Label {width:parent.width - 36px;text:root.notice-text;horizontal-alignment:center;wrap:word-wrap;font-size:Theme.action-size;}
+        hit=>{if !root.busy {root.message="";}}
+    }
+    private property <float> search-open:root.modal=="Search" ? 1 : 0;
+    animate search-open {duration:Motion.page;easing:Motion.snap;}
+    private property <float> dialog-open:root.modal!="" && root.modal!="Search" ? 1 : 0;
+    animate dialog-open {duration:Motion.dialog;easing:Motion.standard;}
+    if root.modal=="Search": SearchOverlay {
+        search-open:root.search-open;
+        dismiss=>{root.dismiss();}
+        window-height:root.height;
+        window-width:root.width;
+        field <=> root.field;
+        choices:root.choices;
+        action(a,b)=>{root.action(a,b);}
+        palette-index <=> root.palette-index;
+        palette-track-count:root.palette-track-count;
+    }
+    if root.dialog-open>0: Rectangle {background:#050608a8;opacity:root.dialog-open;}
+    if root.modal!="" && root.modal!="Search": DialogOverlay {
+        dialog-open:root.dialog-open;
+        busy:root.busy;
+        dismiss=>{root.dismiss();}
+        modal <=> root.modal;
+        window-width:root.width;
+        window-height:root.height;
+        choices:root.choices;
+        field <=> root.field;
+        second <=> root.second;
+        action(a,b)=>{root.action(a,b);}
+        third <=> root.third;
+        selection-count:root.selection-count;
+        choice-dialog:root.choice-dialog;
+        preview-index <=> root.preview-index;
+        previews:root.previews;
+        message:root.busy || root.message-modal==root.modal ? root.message : "";
+    }
+    Rectangle {
+        visible:self.opacity>0;
+        background:#09090b;
+        opacity:root.intro-visible?1:0;
+        animate opacity {duration:root.intro-fade?400ms:0ms;easing:ease-out;}
+        if root.intro-loading: Text {
+            text:"Loading GMusic…";color:#aaa;
+            horizontal-alignment:center;vertical-alignment:center;
+        }
+        TouchArea {enabled:root.intro-visible;}
+    }
+}

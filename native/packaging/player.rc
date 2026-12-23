@@ -1,0 +1,26 @@
+1 ICON "../src-tauri/icons/icon.ico"
+1 VERSIONINFO
+FILEVERSION VER
+PRODUCTVERSION VER
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "GMusic"
+      VALUE "FileDescription", "GMusic for Windows"
+      VALUE "FileVersion", VER_TEXT
+      VALUE "InternalName", "GMusic"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Local Music contributors"
+      VALUE "OriginalFilename", "GMusic.exe"
+      VALUE "ProductName", "GMusic"
+      VALUE "ProductVersion", VER_TEXT
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END
