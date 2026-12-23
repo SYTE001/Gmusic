@@ -395,7 +395,8 @@ pub fn install(u: &Main) {
             RenderingState::RenderingSetup => {
                 warp = if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
                     // A second function table for the same current window context.
-                    let glass_gl = unsafe { gl::Context::from_loader_function_cstr(|s| get_proc_address(s)) };
+                    let glass_gl =
+                        unsafe { gl::Context::from_loader_function_cstr(|s| get_proc_address(s)) };
                     glass = unsafe { crate::glass::install(&u, glass_gl) }
                         .inspect_err(|error| eprintln!("Regular glass unavailable ({error})"))
                         .ok();

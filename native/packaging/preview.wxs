@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="GMusic Native Preview (Machine)" Language="1033" Version="2.0.0"
-           Manufacturer="GMusic" UpgradeCode="E3C0478F-C673-4C12-A938-96E5ECE9B90D">
+  <!-- New ProductCode for each major upgrade. Keep UpgradeCode stable within V2. -->
+  <Product Id="D99F2D00-3685-4CE8-91F6-85171D170020" Name="GMusic 2 (Machine)" Language="1033" Version="$(var.Version)"
+           Manufacturer="GMusic" UpgradeCode="607B5A84-119C-46B0-B079-28DE16F8FA84">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer GMusic Native Preview is installed." Schedule="afterInstallInitialize"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer GMusic 2 is installed." Schedule="afterInstallInitialize"/>
     <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
     <Icon Id="GMusic.ico" SourceFile="../src-tauri/icons/icon.ico"/>
     <Property Id="ARPPRODUCTICON" Value="GMusic.ico"/>
@@ -11,17 +12,20 @@
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramMenuFolder"/>
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="INSTALLFOLDER" Name="GMusic Native Preview">
-          <Component Id="Player" Guid="8DBED1EB-5B73-46BC-9699-BF82C4AF0DCA" Win64="yes">
-            <File Id="Native" Source="target/preview/GMusicNative.exe" KeyPath="yes">
-              <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="GMusic Native Preview (Machine)" Advertise="yes" Icon="GMusic.ico" WorkingDirectory="INSTALLFOLDER"/>
+        <Directory Id="INSTALLFOLDER" Name="GMusic 2">
+          <Component Id="Player" Guid="*" Win64="yes">
+            <File Id="Native" Name="GMusic.exe" Source="$(var.ReleaseDir)\GMusic-$(var.Version)-x64.exe" KeyPath="yes">
+              <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="GMusic 2 (Machine)" Advertise="yes" Icon="GMusic.ico" WorkingDirectory="INSTALLFOLDER"/>
             </File>
           </Component>
           <Component Id="Doc0" Guid="*" Win64="yes">
-            <File Source="target/preview/NOTICE.txt" KeyPath="yes"/>
+            <File Source="$(var.ReleaseDir)\NOTICE.txt" KeyPath="yes"/>
           </Component>
           <Component Id="Doc1" Guid="*" Win64="yes">
             <File Source="MIGRATION.md" KeyPath="yes"/>
+          </Component>
+          <Component Id="ReleaseNotes" Guid="*" Win64="yes">
+            <File Source="RELEASE_NOTES.md" KeyPath="yes"/>
           </Component>
           <Component Id="Doc2" Guid="*" Win64="yes">
             <File Source="PREVIEW.md" KeyPath="yes"/>
@@ -29,11 +33,12 @@
         </Directory>
       </Directory>
     </Directory>
-    <Feature Id="NativeApp" Title="GMusic Native Preview" Level="1">
+    <Feature Id="NativeApp" Title="GMusic 2" Level="1">
       <ComponentRef Id="Player"/>
       <ComponentRef Id="Doc0"/>
       <ComponentRef Id="Doc1"/>
       <ComponentRef Id="Doc2"/>
+      <ComponentRef Id="ReleaseNotes"/>
     </Feature>
   </Product>
 </Wix>

@@ -24,13 +24,13 @@ mod windows_media;
 mod windows_motion;
 
 mod actions;
+mod glass;
 mod migration;
 mod model;
 mod operations;
 mod palette;
-mod warp;
 mod regular_glass;
-mod glass;
+mod warp;
 use gmusic_probe::{
     audio::{Failure, Input},
     library::{Library, Session, Worker},

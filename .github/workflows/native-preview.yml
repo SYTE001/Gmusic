@@ -1,9 +1,9 @@
-name: Native preview
+name: Native Windows release candidate
 on:
   workflow_dispatch:
   pull_request:
     branches: [experiment/native-v2]
-    paths: ["native/**", ".github/workflows/native-preview.yml"]
+    paths: ["native/**", "src-tauri/src/**", "src-tauri/icons/**", "public/brand/**", "LICENSE", "rust-toolchain.toml", ".github/workflows/native-preview.yml"]
 permissions:
   contents: read
 jobs:
@@ -22,20 +22,13 @@ jobs:
           rustup override set 1.100.0
           cargo fmt -- --check
           if ($LASTEXITCODE) { exit 1 }
-          cargo test --locked --release --bin gmusic-probe --test migration
+          cargo test --locked --release --lib --bin gmusic-probe --test migration
           if ($LASTEXITCODE) { exit 1 }
-          cargo build --locked --release
-          if ($LASTEXITCODE) { exit 1 }
-          New-Item -ItemType Directory -Force target/preview
-          Copy-Item target/release/gmusic-probe.exe target/preview/GMusicNative.exe
-          python packaging/notices.py
-          if ($LASTEXITCODE) { exit 1 }
-          Copy-Item MIGRATION.md,PREVIEW.md target/preview
-          Get-FileHash target/preview/* | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content target/SHA256SUMS.txt
-          Move-Item target/SHA256SUMS.txt target/preview
+      - name: Assemble unsigned portable build and notices
+        run: ./package.ps1 -PortableOnly
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: native-review-x64
-          path: native/target/preview/
+          name: GMusic-2.0.0-x64-portable
+          path: native/target/release-package/
           retention-days: 7
           if-no-files-found: error

@@ -1,6 +1,6 @@
-# GMusic V2 product requirements
+# GMusic Native 2.0.0 product requirements
 
-**Stage** — The native Windows preview has an approved pre-redesign baseline, tagged locally as `gmusic-v2-golden-baseline`. The next stage is the UI redesign. Production rollout remains a separate decision.
+**Stage** — Windows x64 release candidate. The approved design is recorded at `f77da5a` (local tag `gmusic-v2-regular-glass-stable`). The earlier `gmusic-v2-golden-baseline` remains the pre-redesign comparison point. Publication is a separate decision.
 
 ## Product goal
 
@@ -37,6 +37,10 @@ The primary native reference is a ThinkPad L570 with Intel HD Graphics 520 at 13
 
 Light, dark and system appearance, Classic and Soft Ambient, Full/Balanced/Lite quality, reduced motion, lyric typography and alignment are user preferences. Preserve existing animation values, focus order, title-bar interactions and clipping unless a redesign change is explicitly accepted.
 
+In dark mode, Regular Glass covers three rounded sidebar groups and the floating dock. Sample the same frame's scrolled page after layout and before drawing foreground controls. Preserve the approved blur of 0.12, refraction of 1.34, edge highlight of 0.07 and Fresnel exponent of 2. Keep the final list item reachable, controls sharp and hit testing aligned through resizing and DPI changes. Preserve light mode and the standard surfaces when glass is unavailable.
+
+The embedded five-second MP4 intro respects startup and motion preferences. Missing media support must allow startup to continue. The intro must leave queue position and playback state intact.
+
 Target smooth foreground motion near 60 FPS where supported. Keep the ambient renderer independently paced, with static fallback where required. Avoid repeated layout, image decoding and database work during animation. Reuse measured lyric geometry and render the visible range with overscan. Keep idle, paused and minimized work bounded. Measure startup, interaction latency, frame pacing, CPU and working set on equivalent workloads before claiming an improvement.
 
 ### Optional connectivity
@@ -47,9 +51,17 @@ Local playback and manual imports remain available offline. Respect artwork and 
 
 Rust and Slint provide the native Windows UI. The application owns mutable presentation state, transport owns playback, and workers perform database and provider operations. The UI applies replies in order and checks request identity. The native crate shares selected backend sources with Tauri. The web player uses React, Zustand, an audio service and IndexedDB. Optional services use Supabase and Cloudflare Workers with private R2 storage. See the [source map](AGENTS.md).
 
-## Limitations and roadmap
+The native build uses the vendored Slint FemtoVG renderer to insert the OpenGL material pass between the page and foreground controls. Keep the [paint boundary](native/vendor/BOUNDARY.md), shaders, bundled fonts, icons, startup movie and license texts together in the source tree.
 
-1. **Next — UI redesign.** Use the approved checkpoint as a comparison. Redesign incrementally through shared Slint controls and screen modules. Compare both reference sizes, themes, keyboard and pointer interaction, rapid lyrics, Island behavior and resource use. Maintain the existing playback and storage contracts.
+## Windows distribution
+
+- Deliver the same 2.0.0 x64 player as a standalone executable, per-user NSIS setup and per-machine MSI. Preserve installer identity within each scope and keep release installations separate from v1 and preview installations.
+- Retain the existing per-user native profile name `com.gmusic.native.preview` across delivery formats. Installing, upgrading or removing the player must preserve libraries, artwork, preferences, lyrics and original media. Avoid simultaneous access by two builds.
+- Include notices, artifact SHA-256 checksums and build metadata. Report actual signature status. Keep [installation guidance](native/PREVIEW.md) and [release notes](native/RELEASE_NOTES.md) aligned with packaging.
+
+## Remaining validation
+
+1. **Design fidelity.** Compare both reference sizes against the approved checkpoint. Check live refraction during scrolling, title-bar actions, keyboard and pointer access, lyric timing, Island behavior and software fallback.
 2. **Compatibility and reliability.** Extend testing across Windows 10 and 11, scaling and mixed displays, hardware media keys, device changes, very large libraries, long lyrics, live providers, cloud recovery and sustained idle/minimized use. A local smoke run covers only its tested configuration.
-3. **Distribution.** Verify third-party notices, installer signing, clean install, same-scope upgrade, rollback and uninstall on clean systems. Keep the preview separate until accepted. No automatic production migration is approved.
+3. **Distribution.** Verify third-party notices, installer signing, clean install, same-scope upgrade, rollback and uninstall on clean systems. Use isolated profiles and confirm that uninstall preserves user data. No automatic migration is approved.
 4. **Web continuity.** Retain the original HTTPS origin, app entry and service worker fallback. Before any landing-page cutover, test old installations online and offline, worker activation, deep links, multiple tabs, export, relinking and rollback on staging. A different origin cannot read existing browser storage.
