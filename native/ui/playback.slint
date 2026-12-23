@@ -21,8 +21,8 @@ export component PlayerArt inherits Rectangle {
         if self.blend==1 {self.a=self.empty;}
         if self.blend==0 {self.b=self.empty;}
     }
-    if root.blend<1: Cover {picture:root.a;border-radius:root.border-radius;opacity:1 - root.blend;}
-    if root.blend>0: Cover {picture:root.b;border-radius:root.border-radius;opacity:root.blend;}
+    if root.blend<1: Cover {picture:root.a;fallback-size:min(80px,parent.width * 0.22);border-radius:root.border-radius;opacity:1 - root.blend;}
+    if root.blend>0: Cover {picture:root.b;fallback-size:min(80px,parent.width * 0.22);border-radius:root.border-radius;opacity:root.blend;}
     Rectangle {border-radius:root.border-radius;background:#ffffff;opacity:root.hovered ? 0.055 : 0;
         animate opacity {duration:Motion.feedback;easing:Motion.standard;}}
 }
@@ -43,7 +43,7 @@ export component TrackLabel inherits Label {
     color:ink.with-alpha(ink.alpha / 255 * (1 - self.blend));
     in property <color> ink:Theme.ink;
     if root.blend>0: Label {x:0;width:parent.width;text:root.old;font-weight:root.font-weight;font-size:root.font-size;
-        color:root.ink;opacity:root.blend;}
+        font-family:root.font-family;letter-spacing:root.letter-spacing;color:root.ink;opacity:root.blend;}
 }
 
 export component Seek inherits Rectangle {
@@ -85,18 +85,61 @@ export component Seek inherits Rectangle {
     }
 }
 
+export component TransportButton inherits Tool {
+    in property <bool> selection-fill:true;
+    border-radius:self.width/2;
+    background:self.pressed ? Theme.ink.with-alpha(0.16) : self.hovered ? Theme.ink.with-alpha(0.10)
+        : self.selected && root.selection-fill ? Theme.highlight.with-alpha(0.13) : transparent;
+    ink:self.selected ? Theme.highlight : Theme.icon;
+}
+
 export component Transport inherits HorizontalLayout {
     in property <bool> playing;
     in property <bool> shuffle;
     in property <int> repeat-mode;
     in property <length> diameter:48px;
+    in property <bool> available:true;
+    in property <bool> can-start:true;
+    private property <bool> dock:diameter<48px;
     callback command(string);
-    alignment:center;spacing:diameter>48px?12px:8px;height:diameter;
-    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Shuffle";icon:@image-url("icons/Shuffle.svg");selected:root.shuffle;hit=>{root.command("shuffle");}}}
-    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Previous";icon:@image-url("icons/Prev.svg");ink:Theme.ink;hit=>{root.command("previous");}}}
-    Tool {name:root.playing?"Pause":"Play";icon:@image-url("icons/Play.svg");alternate:@image-url("icons/Pause.svg");swapped:root.playing;background:self.hovered?Theme.ink.mix(Theme.faint,0.8):Theme.ink;ink:Theme.paper;width:root.diameter;height:root.diameter;border-radius:root.diameter/2;glyph:22px;hit=>{root.command("toggle");}}
-    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Next";icon:@image-url("icons/Next.svg");ink:Theme.ink;hit=>{root.command("next");}}}
-    Rectangle {width:34px;Tool {background:self.pressed || self.selected?Theme.hover:self.hovered?Theme.over:root.diameter>48px?Theme.paper.with-alpha(0.46):transparent;name:"Repeat";icon:root.repeat-mode==2?@image-url("icons/RepeatOne.svg"):@image-url("icons/Repeat.svg");selected:root.repeat-mode>0;hit=>{root.command("repeat");}}}
+    alignment:center;spacing:8px;height:diameter;
+    Rectangle {width:Theme.control-height;
+        TransportButton {
+            enabled:root.available;name:"Shuffle";glyph:22px;
+            icon:@image-url("icons/Shuffle.svg");selected:root.shuffle;
+            hit=>{root.command("shuffle");}
+        }
+    }
+    Rectangle {width:Theme.control-height;
+        TransportButton {
+            enabled:root.available;name:"Previous";glyph:root.dock?30px:32px;
+            icon:@image-url("icons/Prev.svg");ink:Theme.ink;
+            hit=>{root.command("previous");}
+        }
+    }
+    Tool {
+        enabled:root.available || root.can-start;name:root.playing?"Pause":"Play";
+        icon:@image-url("icons/Play.svg");alternate:@image-url("icons/Pause.svg");swapped:root.playing;
+        background:self.key-focused?Theme.paper:self.hovered?Theme.ink.mix(Theme.faint,0.8):root.dock?Theme.highlight:Theme.ink;
+        ink:self.key-focused?Theme.ink:Theme.paper;
+        width:root.diameter;height:root.diameter;border-radius:root.diameter/2;glyph:root.dock?26px:32px;
+        hit=>{root.command("toggle");}
+    }
+    Rectangle {width:Theme.control-height;
+        TransportButton {
+            enabled:root.available;name:"Next";glyph:root.dock?30px:32px;
+            icon:@image-url("icons/Next.svg");ink:Theme.ink;
+            hit=>{root.command("next");}
+        }
+    }
+    Rectangle {width:Theme.control-height;
+        TransportButton {
+            enabled:root.available;name:"Repeat";glyph:22px;
+            icon:root.repeat-mode==2?@image-url("icons/RepeatOne.svg"):@image-url("icons/Repeat.svg");
+            selected:root.repeat-mode>0;
+            hit=>{root.command("repeat");}
+        }
+    }
 }
 
 export component VolumeControl inherits Rectangle {
@@ -112,7 +155,9 @@ export component VolumeControl inherits Rectangle {
         else {grace.start();}
     }
     grace:=Timer {running:false;interval:180ms;triggered=>{self.stop();root.open=false;}}
+    in property <length> glyph:Theme.tool-icon;
     speaker:=Tool {
+        glyph:root.glyph;
         name:root.muted || root.volume==0?"Unmute":"Mute";
         icon:@image-url("icons/Volume.svg");alternate:@image-url("icons/VolumeMute.svg");swapped:root.muted || root.volume==0;
         changed key-focused=>{if self.key-focused {root.open=true;} else if !root.engaged {root.open=false;}}
@@ -127,7 +172,7 @@ export component VolumeControl inherits Rectangle {
         scroll-event(e)=>{if e.delta-y==0px {return reject;}
             root.gain(clamp(root.volume + (e.delta-y>0px?0.05:-0.05),0,1));return accept;}
         Rectangle {
-            y:0;height:160px;border-radius:21px;background:Theme.surface.with-alpha(0.96);
+            y:0;height:160px;border-radius:21px;background:Theme.panel;border-width:Theme.rule-width;border-color:Theme.rule;
             opacity:root.open?1:0;
             animate opacity {duration:Motion.micro;easing:Motion.snap;}
             Rectangle {width:4px;height:128px;background:Theme.ink.with-alpha(0.28);border-radius:2px;
@@ -193,11 +238,11 @@ export component ExpandedPlayer inherits VerticalLayout {
     in property <bool> muted;
     callback gain(float);
     alignment:center;spacing:14px;
-    width:min(root.page=="Lyrics"?340px:380px,root.window-height - 294px);
+    width:min(root.page=="Lyrics"?340px:min(520px,root.window-height * 0.54),root.window-height - 294px);
     Rectangle {height:parent.width + 6px;
         Rectangle {
             y:(parent.width - self.height)/2 + 12px * (1 - root.player-progress);
-            width:parent.width * (root.playing?1:0.94);height:self.width;border-radius:20px;
+            width:parent.width * (root.playing?1:0.94);height:self.width;border-radius:Theme.tile-radius;
             background:Theme.ink.with-alpha(0.035);
             animate width {duration:root.reduced?0ms:300ms;easing:cubic-bezier(0.22,1,0.36,1);}
             if root.visual-mode=="full": Image {
@@ -206,22 +251,51 @@ export component ExpandedPlayer inherits VerticalLayout {
                 source:root.cover-shadow;image-fit:fill;
             }
             cover-hover:=TouchArea {
-                PlayerArt {picture:root.cover;border-radius:20px;hovered:cover-hover.has-hover;}
+                PlayerArt {picture:root.cover;border-radius:Theme.tile-radius;hovered:cover-hover.has-hover;}
+                if root.cover-status!="" && root.cover.width==0: Label {
+                    y:parent.height * 0.66;width:parent.width - 32px;height:24px;
+                    text:root.cover-status;horizontal-alignment:center;font-size:Theme.action-size;color:Theme.secondary;
+                }
             }
         }
     }
-    HorizontalLayout {height:52px;
-        VerticalLayout {alignment:center;
-            TrackLabel {value:root.title-text;font-size:24px;font-weight:Theme.semibold;}
-            TrackLabel {value:root.artist;ink:Theme.ink.with-alpha(0.8);}
+    HorizontalLayout {height:52px;spacing:12px;
+        VerticalLayout {alignment:center;spacing:2px;
+            TrackLabel {
+                value:root.title-text;font-family:Theme.display;font-size:clamp(root.width * 0.07,24px,28px);
+                font-weight:Theme.semibold;letter-spacing:-0.5px;
+            }
+            TrackLabel {value:root.artist;font-size:Theme.title-size;ink:Theme.ink.with-alpha(0.78);}
         }
-        Tool {background:self.pressed?Theme.hover:self.hovered?Theme.over:Theme.paper.with-alpha(0.48);name:"Like song";icon:root.liked?@image-url("icons/HeartFilled.svg"):@image-url("icons/Heart.svg");ink:root.liked?Theme.ink:Theme.faint;hit=>{root.action("current-like",0);}}
+        Rectangle {width:Theme.control-height;
+            Tool {
+                name:root.liked?"Unlike song":"Like song";glyph:24px;border-radius:self.width/2;
+                icon:root.liked?@image-url("icons/HeartFilled.svg"):@image-url("icons/Heart.svg");
+                ink:root.liked?Theme.highlight:Theme.icon;
+                hit=>{root.action("current-like",0);}
+            }
+        }
     }
-    if root.cover-status!="" && root.cover.width==0: Label {text:root.cover-status;height:18px;font-size:Theme.caption;color:Theme.faint;}
     HorizontalLayout {height:24px;spacing:12px;
         Label {text:root.elapsed;font-size:Theme.caption;width:44px;color:Theme.ink.with-alpha(0.75);}
-        Seek {track-color:Theme.hover;position:root.position;duration:root.duration;seek(v)=>{root.seek(v);}}
+        Seek {
+            ink:Theme.highlight;track-color:Theme.ink.with-alpha(0.19);
+            position:root.position;duration:root.duration;seek(v)=>{root.seek(v);}
+        }
         Label {text:root.length-text;font-size:Theme.caption;width:44px;horizontal-alignment:right;color:Theme.ink.with-alpha(0.75);}
     }
-    HorizontalLayout {height:56px;alignment:center;Transport {diameter:56px;playing:root.playing;shuffle:root.shuffle;repeat-mode:root.repeat-mode;command(a)=>{root.action(a,0);}}Rectangle {width:34px;VolumeControl {open<=>root.volume-open;volume:root.volume;muted:root.muted;gain(v)=>{root.gain(v);}mute=>{root.action("mute",0);}}}}
+    // Keep Play centered under the artwork while leaving room for Volume at either window size.
+    Rectangle {height:56px;
+        Transport {
+            diameter:56px;width:parent.width - 2 * Theme.control-height;
+            spacing:clamp((root.width - 6 * Theme.control-height - 56px)/4,0px,16px);
+            playing:root.playing;shuffle:root.shuffle;repeat-mode:root.repeat-mode;
+            command(a)=>{root.action(a,0);}
+        }
+        VolumeControl {
+            x:parent.width - self.width;glyph:23px;
+            open<=>root.volume-open;volume:root.volume;muted:root.muted;
+            gain(v)=>{root.gain(v);}mute=>{root.action("mute",0);}
+        }
+    }
 }

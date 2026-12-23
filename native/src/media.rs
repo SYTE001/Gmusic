@@ -1,7 +1,7 @@
 //! Run prepare/apply on the serialized DB worker. Network futures own no
 //! connection, can be dropped on cancellation, and never persist a selection.
 use crate::{
-    artwork::{self, ArtworkEngine, NativeArtworkResolveRequest, matching::ArtworkQuery},
+    artwork::{self, ArtworkEngine, matching::ArtworkQuery, recording},
     lyrics::{self, DiscoveryRequest, DiscoveryResult, LyricsEngine, TrackQuery, parser},
     persistence::{
         models::{
@@ -408,6 +408,66 @@ pub fn set_cover(
 
 pub struct CoverLookup(ArtworkWriteCondition);
 
+// A damaged 500px thumbnail can hide a perfectly good original. Only trust
+// an original with the expected content hash, including in the disposable store.
+fn stored_original(art: &Path, hash: &str) -> Option<Vec<u8>> {
+    use sha2::{Digest, Sha256};
+    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let durable = art.parent()?.join("persistent-artwork-v1");
+    for dir in [durable.as_path(), art] {
+        for ext in ["jpg", "png", "webp", "gif", "bmp"] {
+            let file = dir.join("blobs").join(format!("{hash}_orig.{ext}"));
+            if let Ok(bytes) = artwork::read_cached_blob_bytes_restricted(dir, &file)
+                && format!("{:x}", Sha256::digest(&bytes)) == hash
+                && artwork::process::validate_and_inspect_image(&bytes).is_ok()
+            {
+                return Some(bytes);
+            }
+        }
+    }
+    None
+}
+
+// The shared store deduplicates by filename. Repair a corrupt file at that
+// exact hash before asking it to store the same content again.
+fn repair_blob(art: &Path, hash: &str, bytes: &[u8]) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    if format!("{:x}", Sha256::digest(bytes)) != hash {
+        return Ok(());
+    }
+    let image = artwork::process::validate_and_inspect_image(bytes)?;
+    let thumb = artwork::process::generate_thumbnail(&image, 500)?;
+    let dir = art
+        .parent()
+        .ok_or("Missing artwork store.")?
+        .join("persistent-artwork-v1/blobs");
+    for (suffix, v) in [("orig", &image), ("500", &thumb)] {
+        let ext = match v.mime_type.as_str() {
+            "image/png" => "png",
+            "image/webp" => "webp",
+            "image/gif" => "gif",
+            "image/bmp" => "bmp",
+            _ => "jpg",
+        };
+        let target = dir.join(format!("{hash}_{suffix}.{ext}"));
+        if target.is_file()
+            && std::fs::read(&target).is_ok_and(|old| {
+                old != v.bytes
+                    && (suffix == "orig"
+                        || artwork::process::validate_and_inspect_image(&old).is_err())
+            })
+        {
+            let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
+            file.write_all(&v.bytes).map_err(|e| e.to_string())?;
+            file.persist(target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 /// Provider matching can discard a channel-like artist such as "River
 /// Studio" and return a title-only candidate for another recording.
 /// Compare to the original identity before promoting a disposable hit.
@@ -486,7 +546,18 @@ fn cover_identity_matches(artist: &str, candidate: Option<&str>) -> bool {
     !is_placeholder_artist(artist) && !expected.is_empty() && expected == key(other)
 }
 
-pub fn prepare_cover(conn: &Connection, art: &Path, id: &str) -> Result<CoverLookup, String> {
+fn cover_version(conn: &Connection, id: &str) -> Result<Option<String>, String> {
+    use rusqlite::OptionalExtension;
+    conn.query_row(
+        "SELECT content_hash FROM artwork_refs WHERE track_id=?1",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+pub fn prepare_cover(conn: &Connection, _art: &Path, id: &str) -> Result<CoverLookup, String> {
     let current = track(conn, id)?;
     if current.custom_artwork == Some(true) {
         return Err("Custom artwork is protected.".into());
@@ -494,7 +565,7 @@ pub fn prepare_cover(conn: &Connection, art: &Path, id: &str) -> Result<CoverLoo
     Ok(CoverLookup(ArtworkWriteCondition {
         only_if_missing: false,
         expected_track: Some(current),
-        expected_version: db::get_artwork(conn, art, id)?.map(|a| a.version),
+        expected_version: cover_version(conn, id)?,
     }))
 }
 
@@ -502,91 +573,124 @@ pub struct CoverUpdate {
     condition: ArtworkWriteCondition,
     bytes: Vec<u8>,
 }
+pub struct CoverMatches(CoverLookup, Vec<recording::Candidate>);
+impl CoverMatches {
+    pub fn labels(&self) -> Vec<String> {
+        self.1.iter().map(|c| c.label.clone()).collect()
+    }
+    pub fn select(self, index: usize) -> Result<(CoverLookup, recording::Candidate), String> {
+        let c = self
+            .1
+            .into_iter()
+            .nth(index)
+            .ok_or("Artwork match expired.")?;
+        Ok((self.0, c))
+    }
+}
+pub enum CoverResult {
+    Update(CoverUpdate),
+    Matches(CoverMatches),
+}
 
 impl CoverLookup {
-    pub fn searchable(&self) -> bool {
-        self.0
-            .expected_track
-            .as_ref()
-            .and_then(discovery_identity)
-            .is_some()
-    }
-    /// Explicit online refresh. The engine's disposable cache is separate
-    /// from the library's persistent cover directory.
-    pub async fn refresh(
-        self,
-        engine: &ArtworkEngine,
-        cache: &Path,
-    ) -> Result<CoverUpdate, String> {
-        self.resolve(engine, cache, true).await
-    }
-
-    pub async fn missing(
-        mut self,
-        engine: &ArtworkEngine,
-        cache: &Path,
-    ) -> Result<CoverUpdate, String> {
-        self.0.only_if_missing = true;
-        self.resolve(engine, cache, false).await
-    }
-
-    async fn resolve(
-        self,
-        engine: &ArtworkEngine,
-        cache: &Path,
-        force_refresh: bool,
-    ) -> Result<CoverUpdate, String> {
+    pub fn needed(&self, conn: &Connection, art: &Path) -> Result<bool, String> {
         let t = self
             .0
             .expected_track
             .as_ref()
             .ok_or("Missing artwork target.")?;
-        let (title, artist) =
-            discovery_identity(t).ok_or("No verified artist for cover lookup.")?;
-        let cache = cache.join("artwork");
-        let result = engine
-            .resolve(
-                cache.clone(),
-                NativeArtworkResolveRequest {
-                    track: ArtworkQuery {
-                        id: t.id.clone(),
-                        title,
-                        artist: artist.clone(),
-                        album: t.album.clone(),
-                        duration_ms: t.duration_ms,
-                    },
-                    force_refresh,
-                    download_and_cache: true,
-                    size: Some("full".into()),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        if result.transient_failure {
-            return Err("Cover lookup temporarily unavailable.".into());
-        }
-        if result.original_path.is_some() || result.cached_path.is_some() {
-            if !cover_identity_matches(&artist, result.artist.as_deref()) {
-                return Err("No verified cover for this artist. Choose a cover manually.".into());
+        let Some(hash) = &self.0.expected_version else {
+            return Ok(true);
+        };
+        // The common case uses a direct path instead of enumerating every
+        // file in the persistent store once per track during a full scan.
+        if hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            && let Some(parent) = art.parent()
+        {
+            let durable = parent.join("persistent-artwork-v1");
+            for ext in ["jpg", "png"] {
+                let thumb = durable.join("blobs").join(format!("{hash}_500.{ext}"));
+                if thumb.is_file() {
+                    return Ok(artwork::read_cached_blob_bytes_restricted(&durable, &thumb)
+                        .and_then(|v| artwork::process::validate_and_inspect_image(&v))
+                        .is_err());
+                }
             }
         }
-        let path = result
-            .original_path
-            .or(result.cached_path)
-            .ok_or("No matching cover.")?;
-        let bytes = tokio::task::spawn_blocking(move || {
-            artwork::read_cached_blob_bytes_restricted(&cache, Path::new(&path))
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-        Ok(CoverUpdate {
+        Ok(db::get_artwork(conn, art, &t.id)?
+            .is_none_or(|a| artwork::process::validate_and_inspect_image(&a.bytes).is_err()))
+    }
+    pub async fn resolve(
+        mut self,
+        engine: &ArtworkEngine,
+        cache: &Path,
+        retry: bool,
+        refresh: bool,
+        chosen: Option<recording::Candidate>,
+    ) -> Result<CoverResult, String> {
+        let t = self
+            .0
+            .expected_track
+            .as_ref()
+            .ok_or("Missing artwork target.")?;
+        self.0.only_if_missing = !refresh && self.0.expected_version.is_none();
+        let prior = if !refresh
+            && chosen.is_none()
+            && let Some(hash) = self.0.expected_version.clone()
+        {
+            let art = cache.join("artwork-v1");
+            tokio::task::spawn_blocking(move || stored_original(&art, &hash))
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            None
+        };
+        let bytes = if let Some(data) = prior {
+            data
+        } else if let Some(c) = chosen {
+            engine.chosen(&c).await?
+        } else {
+            match engine
+                .recording(cache.join("artwork"), t, retry, refresh)
+                .await?
+            {
+                recording::Match::Found(data) => data,
+                recording::Match::Review(list) => {
+                    return Ok(CoverResult::Matches(CoverMatches(self, list)));
+                }
+            }
+        };
+        Ok(CoverResult::Update(CoverUpdate {
             condition: self.0,
             bytes,
-        })
+        }))
     }
 }
 
 impl CoverUpdate {
+    // The selection may have been open while a tag edit or custom cover was saved.
+    pub fn select(self, conn: &mut Connection, art: &Path) -> Result<(), String> {
+        let t = self
+            .condition
+            .expected_track
+            .ok_or("Missing artwork target.")?;
+        let current = track(conn, &t.id)?;
+        if current.custom_artwork == Some(true)
+            || current.title != t.title
+            || current.artist != t.artist
+            || current.album != t.album
+            || current.added_at != t.added_at
+            || current.duration_ms != t.duration_ms
+            || current.artwork_object_key != t.artwork_object_key
+            || current.desktop_path != t.desktop_path
+            || cover_version(conn, &t.id)? != self.condition.expected_version
+        {
+            return Err("Track or artwork changed. Search again.".into());
+        }
+        set_cover(conn, art, &t.id, self.bytes)
+    }
+
     pub fn apply(mut self, conn: &mut Connection, art: &Path) -> Result<(), String> {
         // Starting playback updates the history timestamp during a download.
         // Refresh just that revision for a missing cover. The transaction still
@@ -607,6 +711,9 @@ impl CoverUpdate {
             .expected_track
             .as_ref()
             .ok_or("Missing artwork target.")?;
+        if let Some(hash) = self.condition.expected_version.as_deref() {
+            repair_blob(art, hash, &self.bytes)?;
+        }
         if !db::put_artwork(conn, art, &t.id, &self.bytes, Some(&self.condition))? {
             return Err("Track or artwork changed during lookup.".into());
         }
@@ -956,10 +1063,22 @@ mod tests {
             }
         });
         let lookup = || prepare_cover(&conn, dir.path(), "a").unwrap();
-        let fresh = lookup().missing(&engine, dir.path()).await.unwrap();
+        let CoverResult::Update(fresh) = lookup()
+            .resolve(&engine, dir.path(), false, false, None)
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
         server.abort();
         let _ = server.await;
-        let warm = lookup().missing(&engine, dir.path()).await.unwrap();
+        let CoverResult::Update(warm) = lookup()
+            .resolve(&engine, dir.path(), false, false, None)
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
         assert!(!fresh.bytes.is_empty());
         assert_eq!(fresh.bytes, warm.bytes);
         assert_eq!(track(&conn, "a").unwrap().artist, "Unknown Artist");

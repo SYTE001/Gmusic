@@ -29,6 +29,8 @@ mod model;
 mod operations;
 mod palette;
 mod warp;
+mod regular_glass;
+mod glass;
 use gmusic_probe::{
     audio::{Failure, Input},
     library::{Library, Session, Worker},
@@ -111,6 +113,9 @@ struct App {
     discovery: discovery::Discovery,
     cover_attempts: RefCell<HashMap<String, std::time::Instant>>,
     auto_art: bool,
+    recovering: bool,
+    enriching: bool,
+    artwork_matches: HashMap<String, gmusic_probe::media::CoverMatches>,
     pending_matches: Option<Box<gmusic_probe::media::LyricsMatches>>,
     manual_search: Option<(String, String, String)>,
     recent: Rc<Rows>,
@@ -132,7 +137,16 @@ impl App {
         let (send, worker) = (tx.clone(), ops.clone());
         db.submit(move |lib| {
             let appearance = repo::get_pref_json(&lib.db, "nativeAppearance")?.unwrap_or_default();
+            // Snapshot the startup gain before imports or catalog work. The
+            // movie has its own renderer and never touches transport state.
+            let saved = repo::get_pref_json(&lib.db, "native-session")?.unwrap_or_default();
+            let volume = if saved["muted"] == true {
+                0.
+            } else {
+                saved["volume"].as_f64().unwrap_or(0.9).clamp(0., 1.) as f32
+            };
             send.send(Reply::Startup {
+                volume,
                 show: appearance["startupAnimation"] != false,
                 reduced: migration::motion_mode(&appearance["reduced"]),
             })
@@ -152,6 +166,9 @@ impl App {
             db,
             discovery: discovery::Discovery::start(root, tx.clone())?,
             auto_art: false,
+            recovering: false,
+            enriching: false,
+            artwork_matches: Default::default(),
             pending_matches: None,
             manual_search: None,
             cover_attempts: Default::default(),
@@ -168,7 +185,7 @@ impl App {
             ops,
             art: Default::default(),
             epoch: Default::default(),
-            intro: None,
+            intro: Some(intro::Intro::new()),
             palette: vec![],
             playlists: vec![],
             lyrics: None,
@@ -195,17 +212,12 @@ impl App {
             .submit(move |l| repo::put_pref_json(&mut l.db, "nativeAppearance", &p))
     }
     fn pump(&mut self, u: &Main) {
-        if let Some(intro) = &mut self.intro {
-            match intro.advance(u) {
-                Ok(true) => {}
-                outcome => {
-                    if let Err(e) = outcome {
-                        u.set_message(e.into());
-                    }
-                    self.intro = None;
-                    u.set_intro_visible(false);
-                }
-            }
+        if let Some(intro) = &mut self.intro
+            && !intro.advance(u, self.pending_restores.get() == 0)
+        {
+            self.intro = None;
+            u.set_intro_visible(false);
+            self.discovery.resume();
         }
         while let Ok(r) = self.transport.updates.try_recv() {
             if let Err(e) = self.update(u, r) {
@@ -269,6 +281,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     windows_motion::refresh(&u);
     if gpu {
         warp::install(&u);
+    } else {
+        // Software backends need not implement rendering notifications.
+        u.set_intro_ready(true);
     }
     let app = Rc::new(RefCell::new(App::new(profile, files)?));
     if let Some(source) = review {
@@ -283,7 +298,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     bindings::connect(&u, &app);
     let panel: Rc<RefCell<Option<Rc<island::Panel>>>> = Rc::default();
     let timer = bindings::start_timer(&u, &app, &panel);
+    bindings::place_before_show(&u);
     u.show()?;
+    bindings::fit_window(&u);
     let (w, c) = (u.as_weak(), app.clone());
     u.window().on_close_requested(|| {
         let _ = slint::quit_event_loop();
@@ -308,6 +325,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     });
     let event_loop = slint::run_event_loop();
     timer.stop();
+    if let Some(mut intro) = app.borrow_mut().intro.take() {
+        intro.stop()
+    }
     panel.borrow_mut().take();
     app.borrow_mut().shutdown()?;
     event_loop?;
@@ -339,13 +359,19 @@ mod shutdown_tests {
         repo::put_pref_json(
             &mut lib.db,
             "nativeAppearance",
-            &serde_json::json!({"autoArt":false, "autoLyrics":false}),
+            &serde_json::json!({"autoArt":false, "autoLyrics":false,"startupAnimation":false}),
+        )
+        .unwrap();
+        repo::put_pref_json(
+            &mut lib.db,
+            "native-session",
+            &serde_json::json!({"muted":true,"volume":0.65}),
         )
         .unwrap();
         drop(lib);
         let mut app = App::new(temp.path().to_owned(), vec![]).unwrap();
         let receive = || app.rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(receive(), Reply::Startup { .. }));
+        assert!(matches!(receive(), Reply::Startup { show:false, volume, .. } if volume==0.));
         assert!(
             matches!(receive(), Reply::Appearance(p) if p["autoArt"] == false && p["autoLyrics"] == false)
         );

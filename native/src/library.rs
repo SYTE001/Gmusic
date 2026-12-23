@@ -45,6 +45,7 @@ impl Library {
             crate::normalize_fs_path(&db_path)?;
         }
         let db = repo::open_and_initialize_db(&db_path)?;
+        crate::artwork::recording::metadata::initialize(&db)?;
         // v1 did not constrain playlist_tracks.track_id. Maintain membership in
         // the same transaction even when the repository deletes multiple rows.
         db.execute_batch(

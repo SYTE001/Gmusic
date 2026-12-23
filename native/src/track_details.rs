@@ -33,7 +33,11 @@ impl App {
                     let _ = tx.send(Reply::Thumb(n, source, i, id, p));
                 } else if let Some(sender) = online {
                     let query = gmusic_probe::media::prepare_cover(&l.db, &l.art, &id)?;
-                    if sender.try_send((id.clone(), query)).is_err() {
+                    if sender.capacity() <= 1
+                        || sender
+                            .try_send((id.clone(), query, discovery::CoverKind::Automatic, None))
+                            .is_err()
+                    {
                         let _ = tx.send(Reply::Updated(id, false));
                     }
                 }
@@ -50,7 +54,7 @@ impl App {
         &self,
         t: &gmusic_probe::persistence::models::TrackDto,
     ) -> Option<discovery::CoverJobs> {
-        if !self.auto_art || t.custom_artwork == Some(true) {
+        if !self.auto_art || self.recovering || t.custom_artwork == Some(true) {
             return None;
         }
         let mut attempts = self.cover_attempts.borrow_mut();
@@ -58,9 +62,6 @@ impl App {
             .get(&t.id)
             .is_some_and(|at| at.elapsed() < Duration::from_secs(300))
         {
-            return None;
-        }
-        if gmusic_probe::media::discovery_identity(t).is_none() {
             return None;
         }
         if attempts.len() >= 1024 {
@@ -79,6 +80,7 @@ impl App {
         if changed {
             self.cancel_lookup(u);
         }
+        u.set_artwork_pending(self.artwork_matches.contains_key(&id));
         let t = self.catalog.track(&id);
         u.set_title_text(t.map_or("Nothing playing", |t| t.title.as_str()).into());
         u.set_artist(t.map_or("", |t| t.artist.as_str()).into());
@@ -108,7 +110,7 @@ impl App {
             self.lyrics = None;
         }
         let Some(t) = t else { return Ok(()) };
-        if gmusic_probe::media::discovery_identity(t).is_none() {
+        if gmusic_probe::artwork::recording::queries(t).is_empty() {
             u.set_cover_status("Add an artist to find artwork automatically.".into());
         } else {
             u.set_cover_status(Default::default());
@@ -154,7 +156,11 @@ impl App {
                 ));
                 if missing_cover && let Some(sender) = online {
                     let query = gmusic_probe::media::prepare_cover(&l.db, &l.art, &id)?;
-                    if sender.try_send((id.clone(), query)).is_err() {
+                    if sender.capacity() <= 1
+                        || sender
+                            .try_send((id.clone(), query, discovery::CoverKind::Automatic, None))
+                            .is_err()
+                    {
                         let _ = tx.send(Reply::Updated(id.clone(), false));
                     }
                 }

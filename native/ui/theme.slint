@@ -24,6 +24,22 @@ export global Theme {
     in-out property <color> cover-accent;
     out property <color> accent: ambient && tint.alpha>0 ? cover-accent.mix(ink,light?0.55:0.58) : light ? #006bcc : #078bff;
 
+    // Shell colors stay independent of the full player and Island.
+    out property <color> foundation: light ? #e7e7eb : #000;
+    out property <color> panel: light ? #ffffff : #0b0b0c;
+    out property <color> highlight: ambient && tint.alpha>0
+        ? cover-accent.mix(ink, light ? 0.48 : 0.32) : accent.mix(ink, light ? 0.82 : 0.38);
+    out property <color> secondary: light ? #606066 : #a1a1a6;
+    out property <color> icon: light ? #515156 : #bdbdc1;
+    out property <length> rail: collapsed ? 64px : 76px;
+    out property <length> gutter: 6px;
+    out property <length> panel-radius: 16px;
+    out property <length> artwork-radius: 9px;
+    out property <length> heading-size: 28px;
+    out property <color> subtle: ink.with-alpha(light ? 0.06 : 0.08);
+    out property <length> title-size: 16px;
+    out property <string> display: "Zalando Sans";
+
     out property <color> paper: light ? #f5f5f7 : #09090b;
     out property <color> surface: light ? #ffffff : #111113;
     out property <int> semibold: 600;

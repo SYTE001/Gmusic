@@ -1,7 +1,7 @@
 //! Synchronous adapter for the background worker. No database references
 //! enter the provider futures or leave the worker thread.
 use gmusic_probe::{
-    artwork::{ArtworkEngine, process::MAX_RAW_IMAGE_BYTES},
+    artwork::process::MAX_RAW_IMAGE_BYTES,
     audio::Input,
     cloud::Cloud,
     import,
@@ -15,17 +15,13 @@ use std::{
     fs::File,
     io::Read,
     path::{Path, PathBuf},
-    time::Duration,
 };
-use tokio::runtime::{Builder, Runtime};
 
 #[derive(Default)]
 pub struct Ops {
     pub preview: Option<crate::migration::Preview>,
     cloud: Option<Cloud>,
     matches: Option<(String, LyricsMatches)>,
-    artwork: Option<ArtworkEngine>,
-    runtime: Option<Runtime>,
 }
 
 fn single(paths: &[PathBuf]) -> Result<&Path, String> {
@@ -66,25 +62,6 @@ fn label(text: &str) -> String {
         .chars()
         .take(100)
         .collect()
-}
-
-fn online<T>(
-    runtime: &mut Option<Runtime>,
-    future: impl Future<Output = Result<T, String>>,
-) -> Result<T, String> {
-    if runtime.is_none() {
-        *runtime = Some(
-            Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())?,
-        );
-    }
-    runtime.as_ref().unwrap().block_on(async {
-        tokio::time::timeout(Duration::from_secs(30), future)
-            .await
-            .map_err(|_| "Lookup timed out. Try again.")?
-    })
 }
 
 impl Ops {
@@ -180,18 +157,6 @@ impl Ops {
                 media::set_cover(&mut lib.db, &lib.art, id, bytes)?;
                 Ok("Cover saved.".into())
             }
-            "refresh" => {
-                let query = media::prepare_cover(&lib.db, &lib.art, id)?;
-                if self.artwork.is_none() {
-                    self.artwork = Some(ArtworkEngine::new()?);
-                }
-                let update = online(
-                    &mut self.runtime,
-                    query.refresh(self.artwork.as_ref().unwrap(), &lib.root),
-                )?;
-                update.apply(&mut lib.db, &lib.art)?;
-                Ok("Cover updated.".into())
-            }
             "login" | "signup" => {
                 if first.trim().is_empty() || second.is_empty() {
                     return Err("Enter your email and password.".into());
@@ -228,62 +193,47 @@ pub fn statistics(lib: &Library) -> rusqlite::Result<String> {
     })
 }
 
-pub fn recover_covers(
-    lib: &mut Library,
-    sender: &crate::discovery::CoverJobs,
-) -> Result<String, String> {
-    // Exclude protected and stored artwork without loading blobs. Backpressure
-    // must never make the library wait for the network.
-    // Resume after the last submitted row even if it had no online match.
-    // The stable tie-breaker matters for tracks imported together.
-    const KEY: &str = "nativeArtworkCursor";
-    let cursor = gmusic_probe::persistence::repository::get_pref_json(&lib.db, KEY)?
-        .and_then(|v| serde_json::from_value::<(i64, String)>(v).ok());
-    let mut queued = 0;
-    let mut last = cursor;
-    let mut more = false;
-    {
-        let mut stmt = lib
-            .db
-            .prepare(
-                "SELECT t.added_at, t.id FROM tracks t LEFT JOIN artwork_refs a ON t.id=a.track_id
-             WHERE a.track_id IS NULL AND coalesce(t.custom_artwork,0)=0
-             AND (?1 IS NULL OR (t.added_at,t.id) < (?1,?2))
-             ORDER BY t.added_at DESC,t.id DESC",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(
-                rusqlite::params![last.as_ref().map(|v| v.0), last.as_ref().map(|v| &v.1)],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
-            )
-            .map_err(|e| e.to_string())?;
-        for row in rows {
-            let (added, id) = row.map_err(|e| e.to_string())?;
-            let query = media::prepare_cover(&lib.db, &lib.art, &id)?;
-            if !query.searchable() {
-                continue;
-            }
-            if queued == 24 || sender.capacity() == 0 {
-                more = true;
-                break;
-            }
-            sender
-                .try_send((id.clone(), query))
-                .map_err(|_| "Artwork queue unavailable. Try again.")?;
-            last = Some((added, id));
-            queued += 1;
+// Pass ownership along the DB -> discovery -> commit chain. At most one
+// recovery job is outstanding, regardless of library size or provider speed.
+#[derive(Default)]
+pub struct Recovery {
+    pub ids: Vec<String>,
+    pub saved: usize,
+    pub unresolved: usize,
+    pub reason: String,
+}
+impl Recovery {
+    pub fn new(songs: &[TrackDto]) -> Self {
+        Self {
+            ids: songs
+                .iter()
+                .rev()
+                .filter(|t| t.custom_artwork != Some(true))
+                .map(|t| t.id.clone())
+                .collect(),
+            ..Default::default()
         }
     }
-    let resume = if more { last } else { None };
-    gmusic_probe::persistence::repository::put_pref_json(
-        &mut lib.db,
-        KEY,
-        &serde_json::json!(resume),
-    )?;
-    let suffix = if more { " More tracks remain." } else { "" };
-    let noun = if queued == 1 { "search" } else { "searches" };
-    Ok(format!("Queued {queued} artwork {noun}.{suffix}"))
+    pub fn failed(&mut self, reason: String) {
+        self.unresolved += 1;
+        self.reason = reason;
+    }
+    pub fn check(&mut self, lib: &Library) -> Option<(String, media::CoverLookup)> {
+        // Yield the database regularly so playback/history and UI reads proceed.
+        for _ in 0..8 {
+            let id = self.ids.pop()?;
+            let check = media::prepare_cover(&lib.db, &lib.art, &id).and_then(|q| {
+                q.needed(&lib.db, &lib.art)
+                    .map(|missing| missing.then_some(q))
+            });
+            match check {
+                Ok(Some(q)) => return Some((id, q)),
+                Ok(None) => (),
+                Err(e) => self.failed(e),
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]
@@ -292,11 +242,13 @@ mod tests {
     use gmusic_probe::persistence::repository;
 
     #[test]
-    fn recovery_excludes_manual_and_unknown_artists_and_respects_capacity() {
+    fn recovery_skips_protected_and_visits_every_page() {
         let dir = tempfile::tempdir().unwrap();
         let mut lib = Library::open(dir.path()).unwrap();
         let tracks = ["Unknown Artist", "Protected", "Eligible", "Another"]
             .into_iter()
+            .cycle()
+            .take(32)
             .enumerate()
             .map(|(i, artist)| TrackDto {
                 id: i.to_string(),
@@ -314,29 +266,18 @@ mod tests {
         assert!(
             statistics(&lib)
                 .unwrap()
-                .starts_with("4 tracks · 0 stored audio files")
+                .starts_with("32 tracks · 0 stored audio files")
         );
-        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-        assert!(
-            recover_covers(&mut lib, &tx)
-                .unwrap()
-                .contains("More tracks")
-        );
-        assert_eq!(rx.try_recv().unwrap().0, "3");
-        // A no-match for the first item must not starve older missing covers.
-        assert_eq!(
-            recover_covers(&mut lib, &tx).unwrap(),
-            "Queued 1 artwork search."
-        );
-        assert_eq!(rx.try_recv().unwrap().0, "2");
-        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
-        assert_eq!(
-            recover_covers(&mut lib, &tx).unwrap(),
-            "Queued 2 artwork searches."
-        );
-        assert_eq!(rx.try_recv().unwrap().0, "3");
-        assert_eq!(rx.try_recv().unwrap().0, "2");
-        assert!(rx.try_recv().is_err());
+        let mut scan = Recovery::new(&tracks);
+        let mut ids = vec![];
+        while !scan.ids.is_empty() {
+            if let Some((id, _)) = scan.check(&lib) {
+                ids.push(id)
+            }
+        }
+        assert_eq!(ids.len(), 31);
+        assert!(!ids.contains(&"1".to_string()));
+        assert_eq!(ids.last().unwrap(), "31");
     }
 
     #[test]
@@ -384,7 +325,6 @@ mod tests {
         assert_eq!(saved.offset_ms, -200);
         assert_eq!(saved.lines[0].text, "Revised");
         assert_eq!(saved.lines[0].time_ms, Some(1200));
-        assert!(ops.runtime.is_none());
     }
 }
 

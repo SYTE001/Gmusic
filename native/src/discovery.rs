@@ -2,14 +2,32 @@
 //! completion, and the DB rechecks the snapshot before attaching anything.
 use crate::Reply;
 use gmusic_probe::{
-    artwork::ArtworkEngine,
+    artwork::{ArtworkEngine, recording::metadata},
     lyrics::LyricsEngine,
     media::{CoverLookup, LyricsLookup},
+    persistence::models::TrackDto,
 };
 use std::{path::PathBuf, sync::mpsc::Sender, time::Duration};
 use tokio::sync::{mpsc, watch};
 
-pub type CoverJobs = mpsc::Sender<(String, CoverLookup)>;
+pub enum CoverKind {
+    Automatic,
+    Recovery(Box<crate::operations::Recovery>),
+    Refresh,
+    Selected,
+}
+impl CoverKind {
+    pub fn explicit(&self) -> bool {
+        matches!(self, Self::Refresh | Self::Selected)
+    }
+}
+pub type CoverJob = (
+    String,
+    CoverLookup,
+    CoverKind,
+    Option<gmusic_probe::artwork::recording::Candidate>,
+);
+pub type CoverJobs = mpsc::Sender<CoverJob>;
 #[derive(Clone)]
 struct LyricJob {
     id: String,
@@ -71,15 +89,23 @@ mod tests {
 }
 
 pub struct Discovery {
+    resume: Option<tokio::sync::oneshot::Sender<()>>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     worker: Option<std::thread::JoinHandle<()>>,
     pub covers: CoverJobs,
+    pub metadata: mpsc::Sender<Vec<TrackDto>>,
     pub lyrics: LyricJobs,
     pub art_enabled: watch::Sender<bool>,
 }
 
 impl Discovery {
+    pub fn resume(&mut self) {
+        if let Some(tx) = self.resume.take() {
+            let _ = tx.send(());
+        }
+    }
     pub fn start(root: PathBuf, replies: Sender<Reply>) -> Result<Self, String> {
+        let (metadata, batches) = mpsc::channel(1);
         let (covers, jobs) = mpsc::channel(24);
         let (lyrics, current) = watch::channel((0, None));
         let (art_enabled, enabled) = watch::channel(false);
@@ -87,14 +113,20 @@ impl Discovery {
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
+        let (resume, resuming) = tokio::sync::oneshot::channel();
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let worker = std::thread::Builder::new()
             .name("media discovery".into())
             .spawn(move || {
                 runtime.block_on(async {
                     let work = async {
+                        // Local database reads and cover decoding continue behind
+                        // the intro. Provider work waits until the first reveal.
+                        if resuming.await.is_err() {
+                            return;
+                        }
                         tokio::join!(
-                            covers_loop(&root, &replies, jobs, enabled),
+                            covers_loop(&root, &replies, jobs, enabled, batches),
                             lyrics_loop(&root, &replies, current)
                         );
                     };
@@ -107,9 +139,11 @@ impl Discovery {
             })
             .map_err(|e| e.to_string())?;
         Ok(Self {
+            resume: Some(resume),
             stop: Some(stop),
             worker: Some(worker),
             covers,
+            metadata,
             lyrics: LyricJobs(lyrics),
             art_enabled,
         })
@@ -132,28 +166,68 @@ impl Drop for Discovery {
 async fn covers_loop(
     root: &std::path::Path,
     replies: &Sender<Reply>,
-    mut jobs: mpsc::Receiver<(String, CoverLookup)>,
+    mut jobs: mpsc::Receiver<CoverJob>,
     mut enabled: watch::Receiver<bool>,
+    mut batches: mpsc::Receiver<Vec<TrackDto>>,
 ) {
     let mut engine = None;
-    while let Some((id, query)) = jobs.recv().await {
-        if !*enabled.borrow_and_update() {
-            continue;
-        }
+    let mut pending = Vec::new();
+    let mut changes = Vec::new();
+    loop {
+        // Give visible artwork priority. Yield between recordings and share
+        // the same rate limits and recent search results with artwork jobs.
+        let (id, query, kind, choice) = tokio::select! {
+            biased;
+            job=jobs.recv()=>match job{Some(job)=>job,None=>break},
+            batch=batches.recv(),if pending.is_empty()=>{
+                let Some(batch)=batch else{break};
+                pending=batch;
+                continue;
+            }
+            _=tokio::time::sleep(Duration::from_millis(250)),if !pending.is_empty()=>{
+                let t=pending.pop().unwrap();
+                let client=if *enabled.borrow_and_update(){
+                    engine.get_or_insert_with(ArtworkEngine::new).as_ref().ok()
+                }else{None};
+                let change=tokio::select!{
+                    result=metadata::discover(client,root,t.clone())=>result,
+                    _=enabled.changed()=>{pending.push(t);continue}
+                };
+                changes.push(change);
+                if pending.is_empty() && replies.send(Reply::Metadata(std::mem::take(&mut changes))).is_err(){break}
+                continue;
+            }
+        };
+        let explicit = kind.explicit();
+        let refresh = matches!(kind, CoverKind::Refresh);
+        let retry = matches!(kind, CoverKind::Recovery(_));
         let lookup = async {
             let client = engine
                 .get_or_insert_with(ArtworkEngine::new)
                 .as_ref()
                 .map_err(Clone::clone)?;
-            tokio::time::timeout(Duration::from_secs(25), query.missing(client, root))
-                .await
-                .unwrap_or_else(|_| Err("Cover lookup timed out.".into()))
+            tokio::time::timeout(
+                Duration::from_secs(30),
+                query.resolve(client, root, retry, refresh, choice),
+            )
+            .await
+            .unwrap_or_else(|_| Err("Cover lookup timed out.".into()))
         };
-        tokio::select! {
-            result = lookup => {
-                if replies.send(Reply::Cover(id, result.map(Box::new))).is_err() { break; }
+        let result = if explicit {
+            lookup.await
+        } else if !*enabled.borrow_and_update() {
+            Err("Artwork lookup disabled.".into())
+        } else {
+            tokio::select! {
+                result=lookup=>result,
+                _=enabled.changed()=>Err("Artwork lookup stopped.".into()),
             }
-            _ = enabled.changed() => continue,
+        };
+        if replies
+            .send(Reply::Cover(id, kind, result.map(Box::new)))
+            .is_err()
+        {
+            break;
         }
     }
 }

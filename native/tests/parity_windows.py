@@ -110,11 +110,13 @@ def run(proc, folder):
             capture(hwnd, path)
         if name in {"1200-home", "1366-home"}:
             with Image.open(path) as image:
-                cx, cy = image.width // 2, image.height - 48
-                # Only the transport disc should be bright in this strip.
-                strip = image.crop((cx - 40, cy - 3, cx + 40, cy + 3)).convert("L")
-                bounds = strip.point(lambda v: 255 if v > 200 else 0).getbbox()
-                assert bounds and abs(bounds[0] + bounds[2] - 80) <= 2, (name, bounds)
+                # Center the disc in the dock between the 76px rail and 6px gutter.
+                cx = (76 + image.width - 6) // 2
+                cy = image.height - (51 if image.height < 720 else 55)
+                strip = image.crop((cx - 26, cy - 3, cx + 26, cy + 3)).convert("L")
+                bounds = strip.point(lambda v: 255 if v > 140 else 0).getbbox()
+                assert bounds and bounds[2] - bounds[0] >= 36, (name, bounds)
+                assert abs(bounds[0] + bounds[2] - 52) <= 2, (name, bounds)
         print(name, flush=True)
 
     def tap(x, y, name=None):
@@ -131,10 +133,10 @@ def run(proc, folder):
     assert any(row[:2] == ("Blue - Green", "Unknown Artist") for row in tracks)
     (folder / "tracks.json").write_text(json.dumps(tracks), encoding="utf8")
     time.sleep(3)
-    tap(80, 203, "import")
-    tap(385, 296)
+    tap(38, 179, "import")
+    tap(385, 245)
     time.sleep(.8)
-    tap(600, 630, "paused")
+    tap(635, 629, "paused")
     tap(130, 630)
     tap(1125, 65, "empty-lyrics")
     tap(674, 639)
@@ -197,11 +199,11 @@ def run(proc, folder):
     with Image.open(folder / "return-to-player.png") as image:
         assert image.crop((1080, 40, 1180, 88)).convert("L").getextrema()[1] > 150
         # Only the album stage centers the bright circular transport here.
-        center = image.crop((563, 597, 603, 630)).convert("L")
+        center = image.crop((580, 605, 620, 638)).convert("L")
         assert sum(center.histogram()[200:]) > 700
     tap(40, 65)
-    tap(188, 285)
-    tap(476, 320)
+    tap(38, 353)
+    tap(500, 325)
     for ch in "evening drive":
         key = ord(ch.upper())
         flags = 1 + (win32api.MapVirtualKey(key, 0) << 16)
@@ -209,17 +211,23 @@ def run(proc, folder):
         gui.PostMessage(hwnd, wc.WM_KEYUP, key, flags | 0xc0000000)
         time.sleep(.07)
     shot("create-playlist")
-    tap(603, 406)
+    # An earlier lyric offset toast must not enter this unrelated dialog
+    # and push the Create button down by a message row.
+    with Image.open(folder / "create-playlist.png") as frame:
+        create = frame.crop((722, 387, 778, 406)).convert("L")
+        assert sum(create.histogram()[200:]) > 500, "Create action moved"
+    tap(748, 397)
     wait_for(lambda: rows("SELECT count(*) FROM playlists") == [(1,)])
     time.sleep(4.5)
     for w, h in [(1200, 680), (1366, 768)]:
         resize(w, h)
+        dy = 6 if h >= 720 else 0
         for x, y, label in [
-            (75, 162, "home"), (75, 203, "library"), (350, 135, "albums"),
-            (424, 135, "artists"), (75, 248, "broken"), (75, 331, "liked"),
-            (75, 415, "recent"), (75, 455, "settings"), (w-105, 325, "ambient"),
-            (w-180, 325, None), (75, 371, "playlist"), (75, 203, "restored-artists"), (272, 135, "songs"),
-            (775 if w == 1200 else 893, h-49, "queue"), (245, 385, None), (w-77, h-49, "player"),
+            (38, 79, "home"), (38, 179, "library"), (210, 127+dy, "albums"),
+            (285, 127+dy, "artists"), (38, h-137, "broken"), (38, 301, "liked"),
+            (38, h-87, "recent"), (38, 229, "settings"), (w-120, 218+dy, "ambient"),
+            (w-218, 218+dy, None), (38, 359, "playlist"), (38, 179, "restored-artists"), (138, 127+dy, "songs"),
+            (w-232, h-44, "queue"), (245, 385, None), (w-33, h-44, "player"),
             (w-75, 65, "lyrics"), (40, 65, None)
         ]:
             if label == "player":
@@ -232,17 +240,17 @@ def run(proc, folder):
                     close = frame.crop((30, 54, 52, 76)).convert("L")
                     assert close.getextrema()[1] > 150
     resize(1200, 680)
-    tap(75, 455)
-    for y, label in [(218, "playback"), (257, "lyrics-settings"), (296, "storage")]:
-        tap(294, y, label)
-    tap(294, 180)
-    tap(980, 260, "light")
-    tap(1042, 260)
-    tap(75, 203)
-    tap(966, 184, "sort")
-    tap(972, 360, "duration")
+    tap(38, 229)
+    for y, label in [(168, "playback"), (208, "lyrics-settings"), (248, "storage")]:
+        tap(148, y, label)
+    tap(148, 128)
+    tap(970, 170, "light")
+    tap(1036, 170)
+    tap(38, 179)
+    tap(976, 127, "sort")
+    tap(980, 305, "duration")
     wait_for(lambda: prefs().get("nativeAppearance", {}).get("sort") == "Duration")
-    tap(75, 162)
+    tap(38, 79)
     print("Final preferences", prefs().get("nativeAppearance"), flush=True)
 
 

@@ -7,13 +7,12 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{ERROR_CANCELLED, HWND, LPARAM, POINT, WPARAM},
+        Foundation::{ERROR_CANCELLED, HWND},
         System::Com::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
             CoTaskMemFree, CoUninitialize,
         },
         UI::{
-            Input::KeyboardAndMouse::ReleaseCapture,
             Shell::{
                 Common::COMDLG_FILTERSPEC, FOS_ALLOWMULTISELECT, FOS_DONTADDTORECENT,
                 FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_NODEREFERENCELINKS,
@@ -22,8 +21,8 @@ use windows::{
                 IShellItem, SHOpenFolderAndSelectItems, SHParseDisplayName, SIGDN_FILESYSPATH,
             },
             WindowsAndMessaging::{
-                GetCursorPos, GetWindowThreadProcessId, HTCAPTION, IsZoomed, PostMessageW,
-                SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, ShowWindow, WM_NCLBUTTONDOWN,
+                GetWindowThreadProcessId, IsZoomed, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+                ShowWindow,
             },
         },
     },
@@ -145,17 +144,11 @@ pub fn pick(owner: isize, kind: &str) -> Result<Vec<PathBuf>, String> {
     })
 }
 
-fn cursor_position(point: POINT) -> LPARAM {
-    LPARAM((point.x as u16 as isize) | ((point.y as u16 as isize) << 16))
-}
-
-/// Called on the window thread. Start dragging on pointer down, before release.
 pub fn chrome(hwnd: isize, action: &str) {
     let Some(hwnd) = owner_window(hwnd) else {
         return;
     };
-    // SAFETY: the HWND belongs to the application. Posting the caption press
-    // defers the native move loop until Slint has returned from the callback.
+    // SAFETY: owner_window validated the application HWND on this thread.
     unsafe {
         match action {
             "minimize" => {
@@ -168,18 +161,6 @@ pub fn chrome(hwnd: isize, action: &str) {
                     SW_MAXIMIZE
                 };
                 let _ = ShowWindow(hwnd, state);
-            }
-            "drag" => {
-                let mut point = POINT::default();
-                if GetCursorPos(&mut point).is_ok() {
-                    let _ = ReleaseCapture();
-                    let _ = PostMessageW(
-                        Some(hwnd),
-                        WM_NCLBUTTONDOWN,
-                        WPARAM(HTCAPTION as usize),
-                        cursor_position(point),
-                    );
-                }
             }
             _ => {}
         }
@@ -239,12 +220,6 @@ mod tests {
             .unwrap()
         );
         assert!(accepted(Err(Error::from_hresult(HRESULT::from_win32(5)))).is_err());
-    }
-
-    #[test]
-    fn caption_drag_preserves_negative_monitor_coordinates() {
-        let pos = cursor_position(POINT { x: -1701, y: -42 }).0;
-        assert_eq!((pos as i16, (pos >> 16) as i16), (-1701, -42));
     }
 
     #[test]

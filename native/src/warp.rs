@@ -373,20 +373,32 @@ impl Warp {
 pub fn install(u: &Main) {
     let weak = u.as_weak();
     let mut warp: Option<Warp> = None;
+    let mut glass: Option<std::rc::Rc<std::cell::RefCell<crate::glass::Glass>>> = None;
     let notifier = u.window().set_rendering_notifier(move |state, api| {
         if matches!(state, RenderingState::RenderingTeardown) {
+            i_slint_renderer_femtovg::opengl::set_paint_boundary(None);
+            if let Some(pass) = glass.take().and_then(std::rc::Rc::into_inner) {
+                unsafe { pass.into_inner().release() };
+            }
             if let Some(w) = warp.take() {
                 unsafe { w.release() };
             }
             if let Some(u) = weak.upgrade() {
+                u.set_glass_ready(false);
                 u.set_warp_ready(false);
             }
             return;
         }
         let Some(u) = weak.upgrade() else { return };
         match state {
+            RenderingState::AfterRendering if !u.get_intro_ready() => u.set_intro_ready(true),
             RenderingState::RenderingSetup => {
                 warp = if let GraphicsAPI::NativeOpenGL { get_proc_address } = api {
+                    // A second function table for the same current window context.
+                    let glass_gl = unsafe { gl::Context::from_loader_function_cstr(|s| get_proc_address(s)) };
+                    glass = unsafe { crate::glass::install(&u, glass_gl) }
+                        .inspect_err(|error| eprintln!("Regular glass unavailable ({error})"))
+                        .ok();
                     let context =
                         unsafe { gl::Context::from_loader_function_cstr(|s| get_proc_address(s)) };
                     unsafe {
@@ -421,6 +433,7 @@ pub fn install(u: &Main) {
         }
     });
     if let Err(e) = notifier {
+        u.set_intro_ready(true);
         eprintln!("Soft Ambient: static fallback ({e:?})");
     }
 }

@@ -104,7 +104,7 @@ impl App {
         let current = u.get_track().to_string();
         let send = |cmd| self.transport.send(cmd);
         match a {
-            "release-intro" => u.set_intro_art(Default::default()),
+            "play" | "toggle" | "next" | "previous" if u.get_intro_visible() => return Ok(()),
             "palette-search" => {
                 self.palette = crate::palette::search(u, &self.catalog.songs, &self.playlists);
                 u.set_choices(crate::list(
@@ -233,16 +233,25 @@ impl App {
                     return send(Cmd::Start(self.rows.ids(), index));
                 }
             }
+            "artwork-matches" => {
+                let found = self
+                    .artwork_matches
+                    .get(&current)
+                    .ok_or("Artwork matches expired.")?;
+                u.set_target(current.into());
+                menu(u, "Artwork matches", found.labels());
+            }
             "statistics" => return self.statistics(),
             "recover-covers" if self.auto_art => {
-                let sender = self.discovery.covers.clone();
-                let tx = self.tx.clone();
-                self.db.submit(move |l| {
-                    let result = crate::operations::recover_covers(l, &sender);
-                    tx.send(crate::Reply::Done("recover-covers".into(), result))
-                        .map_err(|e| e.to_string())
-                })?;
-                u.set_busy(true);
+                if self.recovering {
+                    return Err("Artwork search already in progress.".into());
+                }
+                self.recovering = true;
+                u.set_message("Checking missing artwork…".into());
+                self.recover_next(
+                    u,
+                    Box::new(crate::operations::Recovery::new(&self.catalog.songs)),
+                )?;
             }
             "sort" => {
                 self.view(u);
@@ -315,6 +324,9 @@ impl App {
                 if self.auto_art != u.get_auto_art() {
                     self.auto_art = u.get_auto_art();
                     self.discovery.art_enabled.send_replace(self.auto_art);
+                    if self.auto_art {
+                        self.enrich_metadata(vec![])?;
+                    }
                     self.cover_attempts.borrow_mut().clear();
                 }
                 self.prefs(u)?;
@@ -380,6 +392,9 @@ impl App {
                 }
                 items.extend(["Edit track", "Choose cover"]);
                 if track.custom_artwork != Some(true) {
+                    if self.artwork_matches.contains_key(&track.id) {
+                        items.push("View artwork matches")
+                    }
                     items.push("Refresh cover online");
                 }
                 if track.desktop_path.is_some() {
@@ -500,6 +515,28 @@ impl App {
                 u.invoke_dismiss();
                 return Ok(());
             }
+            "Artwork matches" => {
+                let found = self
+                    .artwork_matches
+                    .remove(&id)
+                    .ok_or("Artwork matches expired.")?;
+                if id == u.get_track().as_str() {
+                    u.set_artwork_pending(false)
+                }
+                let (query, candidate) = found.select(index)?;
+                self.discovery
+                    .covers
+                    .try_send((
+                        id,
+                        query,
+                        crate::discovery::CoverKind::Selected,
+                        Some(candidate),
+                    ))
+                    .map_err(|_| "Artwork queue busy.")?;
+                u.invoke_dismiss();
+                u.set_message("Saving artwork…".into());
+                return Ok(());
+            }
             "Lyrics matches" => return self.job(u, "select", id, one(index.to_string())),
             "Add to playlist" => {
                 // IDs were captured when this list opened, before any reload.
@@ -572,6 +609,13 @@ impl App {
                 u.set_field(track.title.as_str().into());
                 u.set_second(track.artist.as_str().into());
                 u.set_third(track.album.as_str().into());
+                let tx = self.tx.clone();
+                self.db.submit(move |l| {
+                    let suggestions =
+                        gmusic_probe::artwork::recording::metadata::review(&l.db, &id)?;
+                    tx.send(crate::Reply::MetadataReview(id, suggestions))
+                        .map_err(|e| e.to_string())
+                })?;
                 u.set_modal(choice);
             }
             "Add to playlist" => {
@@ -610,11 +654,29 @@ impl App {
             "Remove from playlist" => {
                 return self.job(u, "remove-member", id, one(u.get_third().to_string()));
             }
+            "View artwork matches" => {
+                let found = self
+                    .artwork_matches
+                    .get(&id)
+                    .ok_or("Artwork matches expired.")?;
+                menu(u, "Artwork matches", found.labels());
+            }
+            "Refresh cover online" => {
+                let sender = self.discovery.covers.clone();
+                self.db.submit(move |l| {
+                    let q = gmusic_probe::media::prepare_cover(&l.db, &l.art, &id)?;
+                    sender
+                        .try_send((id, q, crate::discovery::CoverKind::Refresh, None))
+                        .map_err(|_| "Artwork queue busy.".into())
+                })?;
+                u.invoke_dismiss();
+                u.set_message("Finding artwork…".into());
+            }
             "Upload audio" | "Remove song" => u.set_modal(choice),
             other => {
                 let job = match other {
                     "Choose cover" => "cover",
-                    "Refresh cover online" => "refresh",
+
                     "Relink audio" => "relink",
                     "Show in Explorer" => "reveal",
                     _ => return Err("Reopen track options.".into()),

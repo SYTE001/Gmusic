@@ -1,3 +1,6 @@
+import "fonts/ZalandoSans-ExpandedExtraBold.ttf";
+import "fonts/ZalandoSans-ExpandedMedium.ttf";
+import "fonts/ZalandoSans-ExpandedSemiBold.ttf";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Song, PlaylistTile, Motion, Theme } from "theme.slint";
 import { Label, Click, Tool, Cover, MenuPanel } from "controls.slint";
@@ -9,40 +12,132 @@ component Card inherits Click {
     in property <image> picture: song.art;
     in property <bool> playable: true;
     name:"Play "+title;
-    height:self.width + 52px;
-    VerticalLayout {padding:6px;spacing:3px;
-        Cover {height:self.width;picture:root.picture;border-radius:Theme.tile-radius;
+    height:self.width + 54px;
+    background:transparent;
+    VerticalLayout {spacing:2px;
+        Cover {
+            height:self.width;picture:root.picture;border-radius:Theme.artwork-radius;
+            fallback-size:self.width * 0.33;
+            background:root.picture.width>0 ? transparent : Theme.highlight.mix(Theme.panel,0.13);
             Rectangle {background:white;opacity:root.hovered ? 0.055 : 0;animate opacity {duration:Motion.feedback;}}}
-        Label {text:root.title;font-weight:Theme.semibold;height:20px;}
-        Label {text:root.subtitle;font-size:Theme.caption;color:Theme.faint;height:16px;}
+        Rectangle {height:4px;}
+        Label {text:root.title;font-weight:Theme.semibold;font-size:Theme.title-size;height:21px;}
+        Label {text:root.subtitle;color:Theme.secondary;height:19px;}
     }
     if root.hovered && root.playable: Rectangle {
         width:40px;height:40px;border-radius:20px;
-        x:parent.width - 54px; y:parent.width - 54px;
+        x:parent.width - 50px; y:parent.width - 50px;
         background:Theme.ink;
         Image {width:20px;height:20px;source:@image-url("icons/Play.svg");colorize:Theme.paper;}
     }
 }
 
+component Hero inherits Rectangle {
+    in property <int> total;
+    in property <length> size;
+    callback action(string,int);
+    height:root.size * 2.34;
+    Label {
+        x:0;y:0;height:root.size * 0.85;text:"My";
+        font-family:Theme.display;font-weight:800;font-size:root.size * 0.64;letter-spacing:-1.5px;
+    }
+    Label {
+        x:0;y:root.size * 0.56;height:root.size * 1.25;text:"Music";
+        font-family:Theme.display;font-weight:800;font-size:root.size;letter-spacing:-2px;color:Theme.highlight;
+    }
+    HorizontalLayout {
+        x:0;y:parent.height - self.height;height:clamp(root.size * 0.47,36px,50px);spacing:9px;alignment:start;
+        Click {
+            name:root.total>0?"Play all songs":"Import music";
+            width:parent.height * 4.1;height:parent.height;border-radius:10px;
+            background:self.hovered ? Theme.highlight.mix(Theme.ink,0.8) : Theme.highlight;
+            hit=>{root.action(root.total>0?"all-songs":"audio",0);}
+            HorizontalLayout {alignment:center;spacing:6px;
+                Rectangle {width:22px;Image {width:22px;height:22px;colorize:Theme.panel;source:root.total>0?@image-url("icons/Play.svg"):@image-url("icons/Import.svg");}}
+                Label {text:root.total>0?"Play":"Import music";color:Theme.panel;font-size:Theme.title-size;font-weight:500;}
+            }
+        }
+        Tool {
+            name:root.total>0?"Play a random song":"Import folder";
+            width:parent.height * 1.6;height:parent.height;border-radius:10px;ink:Theme.ink;
+            background:Theme.ink.with-alpha(self.hovered?0.2:0.11);
+            icon:root.total>0?@image-url("icons/Shuffle.svg"):@image-url("icons/Folder.svg");
+            hit=>{root.action(root.total>0?"random":"folder",0);}
+        }
+        if root.total>0 && root.total<5: Tool {name:"Import music";icon:@image-url("icons/Import.svg");hit=>{root.action("audio",0);}}
+        if root.total>0 && root.total<5: Tool {name:"Folder";icon:@image-url("icons/Folder.svg");hit=>{root.action("folder",0);}}
+    }
+}
+
+component SectionTitle inherits Click {
+    in property <string> lead;
+    in property <string> detail;
+    in property <length> size:30px;
+    name:"See all "+lead+" "+detail;
+    width:words.preferred-width + 4px;height:size * 1.35;
+    background:transparent;
+    words:=HorizontalLayout {alignment:start;spacing:root.size * 0.26;
+        Label {text:root.lead;font-family:Theme.display;font-size:root.size;font-weight:500;letter-spacing:-1px;}
+        Label {text:root.detail;font-family:Theme.display;font-size:root.size;font-weight:Theme.semibold;letter-spacing:-1px;color:root.hovered?Theme.ink:Theme.highlight;}
+    }
+}
+
 component Shelf inherits Rectangle {
     in property <[Song]> songs;
-    in property <string> caption;
+    in property <length> size;
     callback request(int);
     callback play(int);
-    private property <int> columns: max(2,round(self.width / 185px));
-    private property <length> cell: self.width / columns;
-    height:46px + ceil(songs.length / columns) * (cell + 48px);
-    HorizontalLayout {y:0;height:30px;
-        Label {text:root.caption;horizontal-stretch:1;height:28px;font-size:18px;font-weight:Theme.semibold;}
-        Click {name:"See all";width:64px;height:30px;hit=>{root.see-all();}
-            Label {text:"See all";color:Theme.faint;horizontal-alignment:center;font-size:Theme.action-size;}
+    callback see-all();
+    private property <length> gap:clamp(self.width * 0.024,18px,44px);
+    private property <length> step:clamp(self.width / 5.44,175px,336px);
+    height:root.size * 1.72 + root.step - root.gap + 54px;
+    SectionTitle {x:0;y:0;lead:"Recently";detail:"added";size:root.size;hit=>{root.see-all();}}
+    if strip.content-width>strip.width: HorizontalLayout {
+        y:0;height:root.size * 1.35;alignment:end;
+        Tool {name:"Previous tracks";icon:@image-url("icons/ChevronUp.svg");transform-rotation:-90deg;
+            enabled:strip.content-x<0px;hit=>{strip.content-x=min(0px,strip.content-x + root.step * 3);}}
+        Tool {name:"More tracks";icon:@image-url("icons/ChevronUp.svg");transform-rotation:90deg;
+            enabled:strip.content-x>strip.width - strip.content-width;
+            hit=>{strip.content-x=max(strip.width - strip.content-width,strip.content-x - root.step * 3);}}
+    }
+    strip:=Flickable {
+        mouse-drag-pan-enabled:true;
+        y:root.size * 1.72;height:parent.height - self.y;width:100%;
+        content-width:max(self.width,root.songs.length * root.step - root.gap);
+        content-height:self.height;
+        changed width=>{self.content-x=clamp(self.content-x,self.width - self.content-width,0px);}
+        for song[i] in root.songs: Card {
+            x:i * root.step;y:0;width:root.step - root.gap;song:song;
+            hit=>{root.play(i);}
+            init=>{root.request(i);}
+            changed key-focused=>{if self.key-focused {
+                strip.content-x=clamp(strip.content-x,0px - self.x,strip.width - self.x - self.width);
+            }}
         }
     }
+}
+
+component RecentTracks inherits Rectangle {
+    in property <[Song]> songs;
+    in property <length> size;
+    callback request(int);
+    callback play(int);
     callback see-all();
-    for song[i] in songs: Card {
-        x:mod(i,root.columns)*root.cell;y:46px+floor(i/root.columns)*(root.cell + 48px);
-        width:root.cell - 8px;song:song;hit=>{root.play(i);}
-        init=>{root.request(i);}
+    private property <int> columns:self.width<940px?2:3;
+    height:root.size * 1.72 + ceil(root.songs.length / root.columns) * 64px;
+    SectionTitle {x:0;y:0;lead:"Recently";detail:"played";size:root.size;hit=>{root.see-all();}}
+    for song[i] in root.songs: Click {
+        width:root.width / root.columns - 22px;height:58px;
+        x:mod(i,root.columns) * root.width / root.columns;y:root.size * 1.72 + floor(i/root.columns) * 64px;
+        name:"Play "+song.title;hit=>{root.play(i);}init=>{root.request(i);}
+        HorizontalLayout {spacing:14px;padding-top:4px;padding-bottom:4px;
+            Cover {width:50px;height:50px;picture:song.art;border-radius:Theme.artwork-radius;}
+            VerticalLayout {alignment:center;horizontal-stretch:1;
+                Label {text:song.title;font-size:Theme.title-size;font-weight:500;}
+                Label {text:song.artist;color:Theme.secondary;}
+            }
+            Label {width:48px;text:song.time;horizontal-alignment:right;color:Theme.secondary;}
+        }
     }
 }
 
@@ -55,20 +150,15 @@ component PlaylistShelf inherits Rectangle {
     callback open-playlist(int);
     callback request(int);
     callback see-all();
-    private property <int> columns: max(2,round(self.width / 185px));
+    private property <int> columns: max(2,round(self.width / 216px));
     private property <length> cell: self.width / columns;
-    private property <length> inset: heading ? 46px : 0px;
+    private property <length> inset: heading ? 54px : 0px;
     height:inset + ceil(tiles.length / columns) * (cell + 48px);
-    if root.heading: HorizontalLayout {y:0;height:30px;
-        Label {text:"Your playlists";horizontal-stretch:1;font-size:18px;font-weight:Theme.semibold;}
-        Click {name:"See all playlists";width:64px;height:30px;hit=>{root.see-all();}
-            Label {text:"See all";color:Theme.faint;horizontal-alignment:center;font-size:Theme.action-size;}
-        }
-    }
+    if root.heading: SectionTitle {x:0;y:0;lead:"Your";detail:"playlists";hit=>{root.see-all();}}
     for tile[i] in tiles: slot:=Rectangle {
         x:mod(i,root.columns)*root.cell;
         y:root.inset + floor(i/root.columns)*(root.cell + 48px);
-        width:root.cell - 8px;height:root.cell + 44px;
+        width:root.cell - 18px;height:root.cell + 36px;
         if slot.y + slot.height >= root.viewport-top && slot.y <= root.viewport-top + root.viewport-height: Card {
             property <image> empty-art;
             property <string> needed-cover:tile.cover-index>=0 && self.picture.width==0 ? root.covers[tile.cover-index].id : "";
@@ -84,14 +174,12 @@ component PlaylistShelf inherits Rectangle {
 
 
 export component HomeShelves inherits ScrollView {
+    in property <length> scroll-tail;
     in-out property <length> list-offset;
-    in property <bool> expanded-dock;
+    in property <length> window-height;
     in property <bool> home;
-    in property <length> window-width;
     callback navigate(string);
     callback action(string,int);
-    pure function song-count(n:int) -> string { return n+(n==1?" song":" songs"); }
-    in property <int> liked-count;
     in property <int> total;
     in property <[Song]> recent;
     callback thumbnail(int,int);
@@ -100,19 +188,24 @@ export component HomeShelves inherits ScrollView {
     in property <string> page;
     in property <[Song]> rows;
     content-y <=> root.list-offset;
-    VerticalLayout {padding-top:root.expanded-dock?12px:21px;spacing:root.expanded-dock?26px:36px;
-        if root.home: HorizontalLayout {height:90px;spacing:12px;alignment:start;
-            for tile[i] in ["Liked Songs","All Songs"]: Click {
-                height:90px;width:min(296px, (root.window-width - 312px)/2);border-radius:Theme.tile-radius;border-width:Theme.rule-width;border-color:Theme.rule;
-                name:tile;hit=>{if i==0 {root.navigate("Liked Songs");} else {root.action("all-songs",0);}}
-                HorizontalLayout {padding:16px;spacing:16px;
-                    Rectangle {width:56px;height:56px;border-radius:12px;background:i==0?Theme.ink:Theme.over;
-                        Image {width:23px;height:23px;source:i==0?@image-url("icons/Heart.svg"):@image-url("icons/MusicNote.svg");colorize:i==0?Theme.paper:Theme.ink;}}
-                    VerticalLayout {alignment:center;Label {text:tile;font-weight:Theme.semibold;font-size:16px;}Label {text:i==0?root.song-count(root.liked-count):root.song-count(root.total)+" in your library";color:Theme.faint;font-size:Theme.caption;}}
-                }
-            }
+    private property <length> display-size:clamp(min(self.width / 14.5,root.window-height / 9.5),60px,122px);
+    private property <length> heading-size:clamp(self.display-size * 0.39,26px,48px);
+    private property <length> inset:root.home ? clamp(root.width * 0.022,22px,42px) : 0px;
+    horizontal-scrollbar-policy:always-off;
+    VerticalLayout {
+        padding-left:root.inset;padding-right:root.inset;
+        padding-top:root.home ? root.display-size * 0.20 : 14px;padding-bottom:32px + root.scroll-tail;
+        spacing:root.display-size * 0.28;alignment:start;
+        if root.home: Hero {size:root.display-size;total:root.total;action(a,b)=>{root.action(a,b);}}
+        if root.home && root.total==0: Label {text:"Choose audio files from this device to start your library.";color:Theme.secondary;}
+        if root.home && root.rows.length>0: Shelf {
+            size:root.heading-size;songs:root.rows;see-all=>{root.navigate("Songs");}
+            request(i)=>{root.thumbnail(0,i);}play(i)=>{root.action("play",i);}
         }
-        if root.home && root.recent.length>0: Shelf {caption:"Recently played";see-all=>{root.navigate("Recent");}songs:root.recent;request(i)=>{root.thumbnail(1,i);}play(i)=>{root.action("recent",i);}}
+        if root.home && root.recent.length>0: RecentTracks {
+            size:root.heading-size * 0.9;songs:root.recent;see-all=>{root.navigate("Recent");}
+            request(i)=>{root.thumbnail(1,i);}play(i)=>{root.action("recent",i);}
+        }
         if root.playlist-tiles.length>0: PlaylistShelf {
             tiles:root.playlist-tiles;covers:root.playlist-covers;heading:root.home;
             viewport-top:0px - root.content-y - self.y;viewport-height:root.height;
@@ -120,33 +213,49 @@ export component HomeShelves inherits ScrollView {
             see-all=>{root.navigate("Playlists");}
         }
         if root.page=="Playlists" && root.playlist-tiles.length==0: Label {text:"No playlists yet";horizontal-alignment:center;}
-        if root.home: Shelf {caption:"Recently added";see-all=>{root.navigate("Songs");}songs:root.rows;request(i)=>{root.thumbnail(0,i);}play(i)=>{root.action("play",i);}}
     }
 }
 
 export component AlbumGrid inherits ListView {
+    in property <length> scroll-tail;
     in-out property <length> list-offset;
     in property <[Song]> rows;
     callback action(string,int);
     callback thumbnail(int,int);
     content-y <=> root.list-offset;
-    property <int> columns: max(2,round(self.width / 185px));
-    property <length> cell:self.width / self.columns;
+    private property <int> columns:max(2,round(self.width / 228px));
+    private property <length> gap:clamp(self.width * 0.02,18px,32px);
+    private property <length> cell:self.width / self.columns;
     for line in ceil(root.rows.length / root.columns): Rectangle {
-        height:root.cell + 44px;
+        height:root.cell + 74px + ((line + 1)*root.columns>=root.rows.length ? root.scroll-tail : 0px);
         for col in root.columns: slot:=Rectangle {
             property <int> idx:line * root.columns + col;
-            x:col * root.cell;width:root.cell;
-            if slot.idx<root.rows.length: Card {width:parent.width - 10px;song:root.rows[slot.idx];hit=>{root.action("play",slot.idx);}init=>{root.thumbnail(0,slot.idx);}changed song=>{if self.song.art.width==0 {root.thumbnail(0,slot.idx);}}}
-            if slot.idx<root.rows.length: Tool {
-                name:"More actions for album "+root.rows[slot.idx].title;
-                x:parent.width - 44px;y:8px;icon:@image-url("icons/More.svg");background:Theme.surface;
-                hit=>{album-menu.show();}
-                album-menu:=PopupWindow {x:parent.width - self.width;y:34px;width:176px;height:80px;
-                    Rectangle {background:Theme.surface;border-color:Theme.rule;border-width:Theme.rule-width;border-radius:Theme.control-radius;}
-                    MenuPanel {
-                        Click {name:"Play all";Label {x:10px;text:"Play all";}hit=>{root.action("play",slot.idx);album-menu.close();}}
-                        Click {name:"Add album to queue";Label {x:10px;text:"Add album to queue";}hit=>{root.action("enqueue-album",slot.idx);album-menu.close();}}
+            x:col * root.cell;width:root.cell - root.gap;
+            if slot.idx<root.rows.length: Rectangle {
+                // Album groups carry the artist in album and the count/duration in artist.
+                album:=Card {
+                    x:0;y:0;width:parent.width;song:root.rows[slot.idx];
+                    subtitle:self.song.album;
+                    hit=>{root.action("play",slot.idx);}
+                    init=>{root.thumbnail(0,slot.idx);}
+                    changed song=>{if self.song.art.width==0 {root.thumbnail(0,slot.idx);}}
+                }
+                Label {
+                    x:0px;y:album.height;width:parent.width;height:20px;text:album.song.artist;
+                    color:Theme.secondary;font-size:Theme.action-size;
+                }
+                Tool {
+                    name:"More actions for album "+album.title;
+                    x:parent.width - self.width - 8px;y:8px;
+                    icon:@image-url("icons/More.svg");ink:Theme.icon;
+                    background:self.hovered ? Theme.hover : Theme.panel;
+                    hit=>{album-menu.show();}
+                    album-menu:=PopupWindow {x:parent.width - self.width;y:Theme.control-height;width:208px;height:Theme.control-height * 2 + 12px;
+                        Rectangle {background:Theme.surface;border-color:Theme.rule;border-width:Theme.rule-width;border-radius:Theme.surface-radius;}
+                        MenuPanel {
+                            Click {name:"Play all";Label {x:10px;text:"Play all";}hit=>{root.action("play",slot.idx);album-menu.close();}}
+                            Click {name:"Add album to queue";Label {x:10px;text:"Add album to queue";}hit=>{root.action("enqueue-album",slot.idx);album-menu.close();}}
+                        }
                     }
                 }
             }
@@ -155,6 +264,7 @@ export component AlbumGrid inherits ListView {
 }
 
 export component TrackList inherits ListView {
+    in property <length> scroll-tail;
     in-out property <length> list-offset;
     in property <[Song]> rows;
     in property <string> page;
@@ -169,19 +279,28 @@ export component TrackList inherits ListView {
     in property <length> window-width;
     callback thumbnail(int,int);
     content-y <=> root.list-offset;
+    private property <length> track-height:root.window-width<1450px ? 60px : 64px;
     for row[i] in root.rows: Rectangle {
-        height:row.group?66px:56px;border-radius:Theme.control-radius;
+        height:item.height + (i==root.rows.length - 1 ? root.scroll-tail : 0px);
+        item:=Rectangle {
+        y:0;
+        property <bool> current:!row.group && row.id==root.track;
+        height:root.track-height + (row.group ? 8px : 0px);
+        border-radius:Theme.surface-radius;
         border-width:root.page=="Playlist" && root.playlist-drop==i && root.playlist-drag!=i ? 2px : 0px;
         border-color:Theme.accent;
-        background:(row.id==root.track && !row.group) || row.selected || play-row.hovered ? Theme.over : transparent;
-        HorizontalLayout {padding-left:8px;padding-right:8px;spacing:6px;
+        background:row.selected ? Theme.highlight.mix(Theme.panel,0.14)
+            : play-row.hovered ? Theme.hover : item.current ? Theme.over : transparent;
+        HorizontalLayout {padding-left:10px;padding-right:10px;spacing:Theme.compact-gap;
             if root.page=="Playlist" && root.rows.length>1: Rectangle {
                 width:24px;
-                Label {text:"=";color:Theme.faint;horizontal-alignment:center;}
+                VerticalLayout {alignment:center;spacing:3px;
+                    for line in 3: Rectangle {width:14px;height:2px;border-radius:1px;background:Theme.icon;}
+                }
                 TouchArea {
                     accessible-role:groupbox;accessible-label:"Drag "+row.title+" to reorder";
                     moved=>{if self.pressed && root.playlist-drag==i {
-                        root.playlist-drop=clamp(i+round((self.mouse-y - self.pressed-y)/56px),0,root.rows.length - 1);
+                        root.playlist-drop=clamp(i+round((self.mouse-y - self.pressed-y)/root.track-height),0,root.rows.length - 1);
                     }}
                     pointer-event(e)=>{
                         if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {root.playlist-drag=i;root.playlist-drop=i;}
@@ -192,43 +311,71 @@ export component TrackList inherits ListView {
                     }
                 }
             }
-            if root.selecting: Click {width:30px;height:54px;name:row.selected?"Deselect":"Select";selected:row.selected;hit=>{root.action("select",i);}
+            if root.selecting: Click {
+                width:Theme.control-height;height:item.height;selected:row.selected;name:(row.selected?"Deselect ":"Select ")+row.title;
+                hit=>{root.action("select",i);}
                 Rectangle {
                     width:16px;height:16px;border-radius:4px;border-width:Theme.rule-width;
-                    border-color:row.selected?Theme.ink:Theme.faint;
-                    background:row.selected?Theme.ink:transparent;
+                    border-color:row.selected?Theme.highlight:Theme.icon;
+                    background:row.selected?Theme.highlight:transparent;
                     if row.selected: Path {
                         x:3px;y:4px;width:10px;height:8px;
-                        commands:"M 0 4 L 4 8 L 10 0";stroke:Theme.paper;stroke-width:2px;
+                        commands:"M 0 4 L 4 8 L 10 0";stroke:Theme.panel;stroke-width:2px;
                     }
                 }
             }
-            play-row:=Click {name:"Play "+row.title;horizontal-stretch:1;height:54px;
+            play-row:=Click {
+                name:(!root.selecting?"Play ":row.selected?"Deselect ":"Select ")+row.title;
+                horizontal-stretch:1;height:item.height;background:transparent;
                 hit=>{root.action(root.selecting?"select":"play",i);}
-                HorizontalLayout {spacing:12px;padding-top:7px;padding-bottom:7px;
-                    if !root.selecting && !row.group: Rectangle {width:32px;
-                        if row.id!=root.track: Label {text:""+(i + 1);horizontal-alignment:center;color:Theme.faint;font-size:Theme.caption;}
-                        if row.id==root.track: HorizontalLayout {alignment:center;spacing:2px;
+                HorizontalLayout {spacing:14px;padding-top:8px;padding-bottom:8px;
+                    if !root.selecting && !row.group: Rectangle {width:36px;
+                        if !item.current: Label {text:""+(i + 1);horizontal-alignment:center;color:Theme.secondary;font-size:Theme.action-size;}
+                        if item.current: HorizontalLayout {alignment:center;spacing:2px;
                             for bar in 3: Rectangle {width:3px;
-                                Rectangle {background:Theme.ink;height:!root.playing || root.reduced ? 4px : 5px + mod(floor(root.position / 180) + bar * 2,5) * 2px;
+                                Rectangle {background:Theme.highlight;height:!root.playing || root.reduced ? 4px : 5px + mod(floor(root.position / 180) + bar * 2,5) * 2px;
                                     animate height {duration:root.reduced?0ms:150ms;}}
                             }
                         }
                     }
-                    if row.group: Cover {width:44px;height:44px;border-radius:22px;}
-                    if !row.group: Cover {width:40px;height:40px;picture:row.art;}
-                    VerticalLayout {alignment:center;spacing:2px;horizontal-stretch:1;
-                        Label {text:row.title;font-weight:Theme.semibold;}
-                        Label {text:row.artist;font-size:Theme.caption;color:Theme.faint;}
+                    Cover {
+                        width:item.height - 16px;height:self.width;picture:row.art;
+                        border-radius:row.group ? self.width / 2 : Theme.artwork-radius;
+                        background:row.art.width>0 ? transparent : Theme.highlight.mix(Theme.panel,0.13);
                     }
-                    if root.window-width>970px && !row.group: Label {width:196px;text:row.album==""?"—":row.album;font-size:Theme.action-size;color:Theme.faint;}
-                    Label {width:44px;text:row.time;horizontal-alignment:right;font-size:Theme.caption;color:Theme.faint;}
+                    VerticalLayout {alignment:center;spacing:2px;horizontal-stretch:1;min-width:0px;
+                        Label {text:row.title;font-size:Theme.title-size;font-weight:Theme.semibold;color:item.current?Theme.highlight:Theme.ink;}
+                        Label {text:row.artist;color:Theme.secondary;}
+                    }
+                    if root.window-width>970px && !row.group: Label {
+                        width:clamp(root.width * 0.27,170px,440px);
+                        text:row.album==""?"—":row.album;color:Theme.secondary;
+                    }
+                    if !row.group: Label {width:64px;text:row.time;horizontal-alignment:right;color:Theme.secondary;}
+                    if row.group: Rectangle {
+                        width:Theme.control-height;
+                        Image {
+                            visible:play-row.hovered || play-row.key-focused;
+                            width:20px;height:20px;source:@image-url("icons/Play.svg");colorize:Theme.highlight;
+                        }
+                    }
                 }
             }
-            if !row.group: Rectangle {width:34px;Tool {name:row.liked?"Unlike":"Like";glyph:15px;icon:row.liked?@image-url("icons/HeartFilled.svg"):@image-url("icons/Heart.svg");ink:row.liked?Theme.ink:Theme.faint;hit=>{root.action("like",i);}}}
-            if !row.group: Rectangle {width:34px;Tool {name:"Track options";icon:@image-url("icons/More.svg");hit=>{root.action("options",i);}}}
-            if root.page=="Recent": Label {width:100px;text:row.played-date;horizontal-alignment:right;color:Theme.faint;font-size:Theme.caption;}
+            if !row.group: Tool {
+                height:item.height;name:(row.liked?"Unlike ":"Like ")+row.title;
+                icon:row.liked?@image-url("icons/HeartFilled.svg"):@image-url("icons/Heart.svg");
+                ink:row.liked?Theme.highlight:Theme.icon;
+                hit=>{root.action("like",i);}
+            }
+            if !row.group: Tool {
+                height:item.height;name:"Track options for "+row.title;icon:@image-url("icons/More.svg");ink:Theme.icon;
+                hit=>{root.action("options",i);}
+            }
+            if root.page=="Recent": Label {
+                width:116px;text:row.played-date;horizontal-alignment:right;color:Theme.secondary;font-size:Theme.action-size;
+            }
         }
         init=>{root.thumbnail(0,i);}
+        }
     }
 }

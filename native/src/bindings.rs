@@ -1,9 +1,38 @@
 //! Slint event bindings and Windows window placement.
 use super::*;
 
+// Set the initial Winit position while the window is still hidden. Otherwise
+// DWM can present one frame at the Windows cascade position before fit_window.
+pub(super) fn place_before_show(u: &Main) {
+    use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*};
+    let mut monitor = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        let primary = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        if GetMonitorInfoW(primary, &mut monitor) == 0 {
+            return;
+        }
+        let dc = GetDC(std::ptr::null_mut());
+        if dc.is_null() {
+            return;
+        }
+        let scale = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.;
+        ReleaseDC(std::ptr::null_mut(), dc);
+        let r = monitor.rcWork;
+        let dx = (r.right - r.left - (u.get_launch_width() * scale).round() as i32).max(0);
+        let dy = (r.bottom - r.top - (u.get_launch_height() * scale).round() as i32).max(0);
+        u.window().set_position(slint::PhysicalPosition::new(
+            r.left + dx / 2,
+            r.top + dy / 2,
+        ));
+    }
+}
+
 // Wait for the mapped window. Apply size and position together so the
 // initial platform resize cannot restore the Windows cascade coordinates.
-fn fit_window(u: &Main) -> bool {
+pub(super) fn fit_window(u: &Main) -> bool {
     use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
     let h = hwnd(u) as *mut std::ffi::c_void;
     let mut m = MONITORINFO {

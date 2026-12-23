@@ -20,9 +20,8 @@ pub mod matching;
 #[rustfmt::skip]
 #[path = "../../src-tauri/src/artwork/process.rs"]
 pub mod process;
-#[rustfmt::skip]
-#[path = "../../src-tauri/src/artwork/providers.rs"]
 pub mod providers;
+pub mod recording;
 
 use matching::{
     ArtworkQuery, compute_query_fingerprint, get_album_artwork_cache_key, get_artwork_cache_key,
@@ -206,6 +205,7 @@ pub fn invalidate_cache_entries(
 
 pub struct ArtworkEngine {
     providers: providers::NativeArtworkProviders,
+    searches: Mutex<recording::Searches>,
     flights: Mutex<HashMap<String, Weak<Mutex<()>>>>,
 }
 
@@ -213,6 +213,7 @@ impl ArtworkEngine {
     pub fn new() -> Result<Self, String> {
         Ok(Self {
             providers: providers::NativeArtworkProviders::new()?,
+            searches: Default::default(),
             flights: Default::default(),
         })
     }
@@ -221,6 +222,7 @@ impl ArtworkEngine {
     pub fn with_test_endpoints(mb: String, caa: String, itunes: String) -> Self {
         Self {
             providers: providers::NativeArtworkProviders::with_test_endpoints(mb, caa, itunes),
+            searches: Default::default(),
             flights: Default::default(),
         }
     }

@@ -2,6 +2,22 @@ import { ListView } from "std-widgets.slint";
 import { Song, Theme } from "theme.slint";
 import { Label, Click, Tool, Action, Cover } from "controls.slint";
 
+component QueueTrack inherits HorizontalLayout {
+    in property <image> artwork;
+    in property <string> title;
+    in property <string> artist;
+    in property <bool> current;
+    spacing:Theme.compact-gap;
+    Cover {
+        width:36px;height:36px;picture:root.artwork;border-radius:Theme.artwork-radius;
+        background:root.artwork.width>0 ? transparent : Theme.highlight.mix(Theme.panel,0.13);
+    }
+    VerticalLayout {alignment:center;horizontal-stretch:1;min-width:0px;
+        Label {text:root.title;font-weight:Theme.semibold;color:root.current?Theme.highlight:Theme.ink;}
+        Label {text:root.artist;color:Theme.secondary;font-size:Theme.caption;}
+    }
+}
+
 export component QueueDrawer inherits Rectangle {
     in-out property <bool> queue-open;
     in property <float> drawer;
@@ -18,35 +34,45 @@ export component QueueDrawer inherits Rectangle {
     callback thumbnail(int,int);
 
     TouchArea {enabled:root.queue-open;clicked=>{root.queue-open=false;}}
-    Rectangle {x:parent.width + 6px - (self.width + 6px) * root.drawer;y:0;width:360px;height:min(parent.height,root.window-height * 0.7);background:Theme.surface;
+    Rectangle {x:parent.width + 6px - (self.width + 6px) * root.drawer;y:0;width:360px;height:min(parent.height,root.window-height * 0.7);
+        background:Theme.light ? Theme.paper : Theme.surface;
+        border-radius:Theme.panel-radius;border-color:Theme.rule;border-width:Theme.rule-width;
         opacity:root.drawer;
         TouchArea {}
         VerticalLayout {padding:12px;spacing:Theme.compact-gap;
-            HorizontalLayout {height:36px;
-                Label {text:"Queue";horizontal-stretch:1;font-weight:Theme.semibold;font-size:16px;}
-                if root.queue-index + 1 < root.upcoming.length: Action {name:"Clear upcoming";border-color:transparent;hit=>{root.action("clear",0);}}
+            HorizontalLayout {height:36px;spacing:Theme.compact-gap;
+                Label {text:"Queue";horizontal-stretch:1;font-family:Theme.display;font-weight:Theme.semibold;font-size:22px;}
+                if root.queue-index + 1 < root.upcoming.length: Action {name:"Clear upcoming";hit=>{root.action("clear",0);}}
                 Tool {name:"Close queue";icon:@image-url("icons/Close.svg");hit=>{root.queue-open=false;}}
             }
-            if root.upcoming.length==0: Label {text:"The queue is empty. Play something to start one.";wrap:word-wrap;color:Theme.faint;}
-            if root.queue-index>=0: Label {text:"NOW PLAYING";font-size:11px;color:Theme.faint;height:20px;}
-            if root.queue-index>=0: Rectangle {height:48px;background:Theme.over;border-radius:Theme.control-radius;
-                HorizontalLayout {padding:6px;spacing:10px;
-                    Cover {width:36px;height:36px;picture:root.cover;}
-                    VerticalLayout {Label {text:root.title-text;font-weight:Theme.semibold;}Label {text:root.artist;color:Theme.faint;font-size:Theme.caption;}}
-                    Label {text:root.length-text;width:42px;font-size:Theme.caption;color:Theme.faint;}
+            if root.upcoming.length==0: VerticalLayout {alignment:center;spacing:Theme.compact-gap;
+                Rectangle {height:32px;
+                    Image {source:@image-url("icons/Queue.svg");width:32px;height:32px;colorize:Theme.icon;}
+                }
+                Label {text:"Your queue is empty";horizontal-alignment:center;font-size:Theme.title-size;font-weight:Theme.semibold;}
+                Label {text:"Play a song to start a queue.";horizontal-alignment:center;color:Theme.secondary;}
+            }
+            if root.queue-index>=0: Label {text:"Now playing";font-size:Theme.action-size;font-weight:Theme.semibold;color:Theme.secondary;height:20px;}
+            if root.queue-index>=0: Rectangle {height:52px;background:Theme.highlight.mix(Theme.panel,0.10);border-radius:Theme.surface-radius;
+                HorizontalLayout {padding:Theme.compact-gap;spacing:Theme.compact-gap;
+                    QueueTrack {artwork:root.cover;title:root.title-text;artist:root.artist;current:true;}
+                    Label {text:root.length-text;width:48px;horizontal-alignment:right;font-size:Theme.caption;color:Theme.secondary;}
                 }
             }
-            if root.queue-index + 1 < root.upcoming.length: Label {text:"NEXT UP";font-size:11px;color:Theme.faint;height:20px;}
-            ListView {
+            if root.queue-index + 1 < root.upcoming.length: Label {text:"Next up";font-size:Theme.action-size;font-weight:Theme.semibold;color:Theme.secondary;height:20px;}
+            if root.upcoming.length>0: ListView {
                 for n in max(0,root.upcoming.length - root.queue-index - 1): queue-item:=Rectangle {
                     property <int> idx:n + root.queue-index + 1;
                     property <Song> song:root.upcoming[idx];
-                    height:48px;background:root.queue-drop==self.idx?Theme.over:transparent;
+                    height:48px;border-radius:Theme.control-radius;
+                    background:root.queue-drop==self.idx?Theme.highlight.mix(Theme.panel,0.14):transparent;
                     HorizontalLayout {spacing:2px;
                         Rectangle {width:18px;
-                            Label {text:"=";color:Theme.faint;horizontal-alignment:center;}
+                            VerticalLayout {alignment:center;spacing:3px;
+                                for line in 3: Rectangle {width:12px;height:2px;border-radius:1px;background:Theme.icon;}
+                            }
                             TouchArea {
-                                accessible-role:groupbox;accessible-label:"Drag to reorder";
+                                accessible-role:groupbox;accessible-label:"Drag "+queue-item.song.title+" to reorder";
                                 moved=>{if self.pressed && root.queue-drag==queue-item.idx {
                                     root.queue-drop=clamp(queue-item.idx+round((self.mouse-y - self.pressed-y)/48px),root.queue-index+1,root.upcoming.length - 1);
                                 }}
@@ -60,18 +86,15 @@ export component QueueDrawer inherits Rectangle {
                             }
                         }
                         Click {name:"Play "+queue-item.song.title;height:46px;hit=>{root.action("queue-play",queue-item.idx);}
-                            HorizontalLayout {spacing:10px;padding-top:5px;padding-bottom:5px;
-                                Cover {width:36px;height:36px;picture:queue-item.song.art;}
-                                VerticalLayout {alignment:center;
-                                    Label {text:queue-item.song.title;font-weight:Theme.semibold;}
-                                    Label {text:queue-item.song.artist;color:Theme.faint;font-size:Theme.caption;}
-                                }
+                            horizontal-stretch:1;
+                            QueueTrack {artwork:queue-item.song.art;title:queue-item.song.title;artist:queue-item.song.artist;
+                                padding-top:5px;padding-bottom:5px;
                             }
                         }
-                        Label {text:queue-item.song.time;width:36px;font-size:Theme.caption;color:Theme.faint;}
-                        Click {name:"Move up";visible:n>0;width:26px;hit=>{if n>0 {root.action("queue-up",queue-item.idx);}}Label {text:"↑";horizontal-alignment:center;}}
-                        Click {name:"Move down";visible:queue-item.idx + 1<root.upcoming.length;width:26px;hit=>{root.action("queue-down",queue-item.idx);}Label {text:"↓";horizontal-alignment:center;}}
-                        Tool {name:"Remove";glyph:14px;icon:@image-url("icons/Close.svg");hit=>{root.action("queue-remove",queue-item.idx);}}
+                        Label {text:queue-item.song.time;width:48px;horizontal-alignment:right;font-size:Theme.caption;color:Theme.secondary;}
+                        Tool {height:48px;name:"Move up";visible:n>0;width:26px;icon:@image-url("icons/ChevronUp.svg");hit=>{if n>0 {root.action("queue-up",queue-item.idx);}}}
+                        Tool {height:48px;name:"Move down";visible:queue-item.idx + 1<root.upcoming.length;width:26px;icon:@image-url("icons/ChevronDown.svg");hit=>{root.action("queue-down",queue-item.idx);}}
+                        Tool {height:48px;name:"Remove";glyph:16px;icon:@image-url("icons/Close.svg");hit=>{root.action("queue-remove",queue-item.idx);}}
                     }
                     init=>{root.thumbnail(2,self.idx);}
                 }

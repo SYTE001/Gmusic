@@ -1,17 +1,23 @@
 //! Submit library work and apply results in the order received.
 use super::*;
+use crate::{discovery::CoverKind, operations::Recovery};
+use gmusic_probe::artwork::recording::metadata;
+use gmusic_probe::media::CoverResult;
 
 pub(super) enum Reply {
     Startup {
         show: bool,
+        volume: f32,
         reduced: &'static str,
     },
     Statistics(String),
     ImportAborted,
-    Cover(
-        String,
-        Result<Box<gmusic_probe::media::CoverUpdate>, String>,
-    ),
+    Metadata(Vec<metadata::Change>),
+    MetadataIdle(Result<(), String>),
+    MetadataReview(String, Vec<String>),
+    Recover(Box<Recovery>),
+    Cover(String, CoverKind, Result<Box<CoverResult>, String>),
+    CoverSaved(String, CoverKind, Result<(), String>),
     LyricsProgress(u64, String),
     Lyrics(
         u64,
@@ -212,6 +218,114 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn enrich_metadata(&mut self, changes: Vec<metadata::Change>) -> Result<(), String> {
+        if changes.is_empty() && self.enriching {
+            return Ok(());
+        }
+        let (tx, ops, queue, online) = (
+            self.tx.clone(),
+            self.ops.clone(),
+            self.discovery.metadata.clone(),
+            self.auto_art,
+        );
+        self.db
+            .submit(move |lib| {
+                let result = (|| -> Result<bool, String> {
+                    if !changes.is_empty() && metadata::apply(&mut lib.db, changes)? {
+                        snapshot(lib, &ops.lock().unwrap(), &tx)?;
+                    }
+                    if online {
+                        metadata::resume(&lib.db)?
+                    }
+                    let pending = metadata::pending(&lib.db)?;
+                    if pending.is_empty() {
+                        return Ok(false);
+                    }
+                    queue
+                        .try_send(pending)
+                        .map_err(|_| "Metadata worker unavailable.")?;
+                    Ok(true)
+                })();
+                if !matches!(result, Ok(true)) {
+                    let _ = tx.send(Reply::MetadataIdle(result.map(|_| ())));
+                }
+                Ok(())
+            })
+            .inspect_err(|_| self.enriching = false)?;
+        self.enriching = true;
+        Ok(())
+    }
+
+    pub(super) fn recover_next(&mut self, u: &Main, mut scan: Box<Recovery>) -> Result<(), String> {
+        if !self.auto_art || scan.ids.is_empty() {
+            self.recovering = false;
+            let msg = if self.auto_art {
+                format!(
+                    "Artwork saved for {}. {} unresolved. {}",
+                    scan.saved, scan.unresolved, scan.reason
+                )
+            } else {
+                "Artwork search stopped.".into()
+            };
+            u.set_message(msg.trim().into());
+            if scan.saved > 0 {
+                self.statistics()?;
+            }
+            return Ok(());
+        }
+        let sender = self.discovery.covers.clone();
+        let tx = self.tx.clone();
+        self.db
+            .submit(move |l| {
+                if let Some((id, q)) = scan.check(l) {
+                    let job = (id, q, CoverKind::Recovery(scan), None);
+                    match sender.try_send(job) {
+                        Ok(()) => return Ok(()),
+                        Err(e) => {
+                            let (_, _, CoverKind::Recovery(mut pending), _) = e.into_inner() else {
+                                unreachable!()
+                            };
+                            pending.failed("Artwork queue unavailable.".into());
+                            scan = pending;
+                        }
+                    }
+                }
+                tx.send(Reply::Recover(scan)).map_err(|e| e.to_string())
+            })
+            .inspect_err(|_| self.recovering = false)
+    }
+
+    fn cover_finished(
+        &mut self,
+        u: &Main,
+        id: &str,
+        kind: CoverKind,
+        status: Result<(), String>,
+    ) -> Result<(), String> {
+        if let Err(msg) = &status
+            && id == u.get_track().as_str()
+        {
+            u.set_cover_status(msg.as_str().into())
+        }
+        match kind {
+            CoverKind::Recovery(mut scan) => {
+                match status {
+                    Ok(()) => scan.saved += 1,
+                    Err(msg) => scan.failed(msg),
+                }
+                self.recover_next(u, scan)?
+            }
+            CoverKind::Automatic => (),
+            _ => u.set_message(
+                status
+                    .map(|_| "Artwork saved.".to_owned())
+                    .unwrap_or_else(|e| e)
+                    .into(),
+            ),
+        }
+        Ok(())
+    }
+
     pub(super) fn reply(&mut self, u: &Main, r: Reply) -> Result<(), String> {
         match r {
             Reply::Statistics(text) => u.set_storage(text.into()),
@@ -227,16 +341,14 @@ impl App {
                     }
                 }
             }
-            Reply::Startup { show, reduced } => {
+            Reply::Startup {
+                show,
+                reduced,
+                volume,
+            } => {
                 u.set_motion_mode(reduced.into());
-                if show {
-                    match intro::Intro::start() {
-                        Ok(intro) => {
-                            self.intro = Some(intro);
-                            u.set_intro_visible(true);
-                        }
-                        Err(e) => u.set_message(e.into()),
-                    }
+                if let Some(intro) = &mut self.intro {
+                    intro.configure(show, volume)
                 }
             }
             Reply::Appearance(p) => {
@@ -265,9 +377,28 @@ impl App {
                 u.set_auto_lyrics(p["autoLyrics"] != false);
                 u.set_lyric_size(p["size"].as_i64().unwrap_or(32).clamp(18, 36) as i32);
             }
-            Reply::Init(s) => self.transport.send(Cmd::Restore(s))?,
+            Reply::Init(s) => {
+                self.transport.send(Cmd::Restore(s))?;
+                self.enrich_metadata(vec![])?;
+            }
+            Reply::MetadataReview(id, items) => {
+                if u.get_modal() == "Edit track"
+                    && u.get_target() == id.as_str()
+                    && !items.is_empty()
+                {
+                    let suggestions = items.into_iter().take(3).collect::<Vec<_>>().join("\n");
+                    u.set_message(suggestions.chars().take(220).collect::<String>().into());
+                }
+            }
+            Reply::Metadata(changes) => self.enrich_metadata(changes)?,
+            Reply::MetadataIdle(result) => {
+                self.enriching = false;
+                result?;
+            }
             Reply::Library(c, ps, inputs) => {
                 self.transport.send(Cmd::Sources(inputs))?;
+                self.artwork_matches
+                    .retain(|id, _| c.track(id).is_some_and(|t| t.custom_artwork != Some(true)));
                 self.catalog = Rc::new(c);
                 if self.catalog.songs.is_empty() {
                     self.library_offsets.clear();
@@ -303,20 +434,64 @@ impl App {
                     rows.show_image(i, image(p))
                 }
             }
-            Reply::Cover(id, result) if self.auto_art => match result {
-                Ok(update) => {
-                    let tx = self.tx.clone();
-                    let art = self.art.clone();
-                    self.db.submit(move |l| {
-                        update.apply(&mut l.db, &l.art)?;
-                        art.lock().unwrap().invalidate(&id);
-                        let _ = tx.send(Reply::Updated(id, true));
-                        Ok(())
-                    })?;
+            Reply::Recover(scan) => self.recover_next(u, scan)?,
+            Reply::Cover(id, kind, result) => {
+                if !self.auto_art && !kind.explicit() {
+                    self.cover_finished(u, &id, kind, Err("Artwork lookup disabled.".into()))?;
+                } else {
+                    match result.map(|r| *r) {
+                        Ok(CoverResult::Update(update)) => {
+                            let tx = self.tx.clone();
+                            let art = self.art.clone();
+                            let ops = self.ops.clone();
+                            self.db
+                                .submit(move |l| {
+                                    let saved = if matches!(kind, CoverKind::Selected) {
+                                        update.select(&mut l.db, &l.art)
+                                    } else {
+                                        update.apply(&mut l.db, &l.art)
+                                    };
+                                    if saved.is_ok() {
+                                        art.lock().unwrap().invalidate(&id);
+                                        metadata::cover_ready(&l.db, &id)?;
+                                        if matches!(kind, CoverKind::Selected) {
+                                            snapshot(l, &ops.lock().unwrap(), &tx)?;
+                                        }
+                                    }
+                                    tx.send(Reply::CoverSaved(id, kind, saved))
+                                        .map_err(|e| e.to_string())
+                                })
+                                .inspect_err(|_| self.recovering = false)?;
+                        }
+                        Ok(CoverResult::Matches(found)) => {
+                            if id == u.get_track().as_str() {
+                                u.set_artwork_pending(true)
+                            }
+                            self.artwork_matches.insert(id.clone(), found);
+                            self.cover_finished(
+                                u,
+                                &id,
+                                kind,
+                                Err("View artwork matches in Track options.".into()),
+                            )?;
+                        }
+                        Err(e) => self.cover_finished(u, &id, kind, Err(e))?,
+                    }
                 }
-                Err(e) if id == u.get_track().as_str() => u.set_cover_status(e.into()),
-                _ => {}
-            },
+            }
+            Reply::CoverSaved(id, kind, saved) => {
+                let success = saved.is_ok();
+                if success {
+                    self.artwork_matches.remove(&id);
+                    if self.auto_art {
+                        self.enrich_metadata(vec![])?;
+                    }
+                }
+                self.cover_finished(u, &id, kind, saved)?;
+                if success {
+                    self.reply(u, Reply::Updated(id, true))?
+                }
+            }
             Reply::Updated(id, false) => {
                 self.cover_attempts.borrow_mut().remove(&id);
             }
@@ -410,7 +585,7 @@ impl App {
                         u.set_match_count(n as i32);
                         u.set_discovery_status(
                             format!(
-                                "{n} close {} found",
+                                "{n} lyric {} found",
                                 if n == 1 { "match" } else { "matches" }
                             )
                             .into(),
@@ -429,6 +604,9 @@ impl App {
             Reply::Details(generation, id, lyrics, pic)
                 if generation == self.details_generation && id == u.get_track().as_str() =>
             {
+                if let Some(intro) = &mut self.intro {
+                    intro.details_ready = true;
+                }
                 if lyrics.is_some() {
                     self.pending_matches = None;
                     u.set_match_count(0);
@@ -496,16 +674,15 @@ impl App {
                     u.set_signed_in(false)
                 }
                 let msg = result?;
+                if matches!(a.as_str(), "audio" | "folder" | "relink") {
+                    self.enrich_metadata(vec![])?;
+                }
                 if a == "edit" || a == "relink" || a == "import-confirm" {
                     self.pending_matches = None;
                     u.set_match_count(0);
                     self.cover_attempts.borrow_mut().clear();
                     u.set_discovery_status(Default::default());
                     self.details(u, u.get_track().to_string())?;
-                }
-                if a == "recover-covers" {
-                    u.set_message(msg.into());
-                    return Ok(());
                 }
                 if a == "backup" {
                     u.set_message("".into());

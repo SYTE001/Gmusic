@@ -3,7 +3,7 @@
 use crate::{
     artwork::{
         extract,
-        matching::{clean_noise, extract_primary_artist, is_placeholder_artist},
+        matching::{extract_primary_artist, is_placeholder_artist},
         process, validate_safe_audio_path,
     },
     decode::Reader,
@@ -55,16 +55,18 @@ fn valid(s: &str) -> bool {
 }
 
 #[derive(Default)]
-struct Tags {
+pub(crate) struct Tags {
+    pub album_artist: Option<String>,
+    pub year: Option<i64>,
     lyrics: Option<String>,
-    title: Option<String>,
-    artist: Option<String>,
-    album: Option<String>,
-    number: Option<i64>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub number: Option<i64>,
     total: Option<i64>,
 }
 
-fn tags(path: &Path) -> Tags {
+pub(crate) fn tags(path: &Path) -> Tags {
     // Decoder support is broader than Lofty's formats. Unreadable tags
     // must not prevent playback of a successfully probed audio stream.
     let Ok(file) = Probe::open(path).and_then(|probe| {
@@ -83,6 +85,14 @@ fn tags(path: &Path) -> Tags {
     };
     let text = |s: std::borrow::Cow<'_, str>| s.trim().to_owned();
     Tags {
+        album_artist: tag
+            .get_string(ItemKey::AlbumArtist)
+            .filter(|s| valid(s) && !is_placeholder_artist(s))
+            .map(|s| s.trim().to_owned()),
+        year: tag
+            .date()
+            .map(|d| i64::from(d.year))
+            .filter(|y| (1000..=2100).contains(y)),
         lyrics: tag
             .get_string(ItemKey::Lyrics)
             .or_else(|| tag.get_string(ItemKey::UnsyncLyrics))
@@ -123,7 +133,7 @@ fn infer(stem: &str, tags: &Tags, known: &HashSet<String>) -> (String, String, O
         for sep in &separators {
             let (a, b) = (&base[..sep.start()], &base[sep.end()..]);
             for (raw, artist) in [(a, b), (b, a)] {
-                let title = clean_noise(raw);
+                let title = crate::artwork::recording::clean(raw);
                 if !valid(&title)
                     || !valid(artist)
                     || is_placeholder_artist(artist)

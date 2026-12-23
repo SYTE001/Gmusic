@@ -100,13 +100,56 @@ def move_pointer(x, y):
     user.mouse_event(0x8000 | 0x4000 | 0x0001, dx, dy, 0, 0)
 
 
+def caption_smoke(hwnd):
+    # Posted WM_LBUTTONUP bypasses the Windows caption move loop. Use desktop
+    # input so a stranded Slint grab breaks the following maximize click.
+    if user.GetDpiForWindow(hwnd) != 96:
+        raise RuntimeError("Caption smoke requires 96 DPI")
+    saved = w.POINT()
+    user.GetCursorPos(c.byref(saved))
+
+    def press(x, y):
+        left, top, _, _ = bounds(hwnd)
+        target = w.POINT(left + x, top + y)
+        if user.WindowFromPoint(target) != hwnd:
+            raise RuntimeError("Keep the preview unobstructed during --mouse")
+        move_pointer(target.x, target.y)
+        time.sleep(.05)
+        current = w.POINT()
+        user.GetCursorPos(c.byref(current))
+        if user.WindowFromPoint(current) != hwnd or (current.x, current.y) != (target.x, target.y):
+            raise RuntimeError("Pointer moved during --mouse")
+        user.mouse_event(2, 0, 0, 0, 0)
+        try:
+            time.sleep(.08)
+        finally:
+            user.mouse_event(4, 0, 0, 0, 0)
+        time.sleep(.4)
+
+    # Bring only this disposable preview above other windows for the real
+    # pointer sequence. Keep the hit-test guard before every button press.
+    flags = 0x0001 | 0x0002  # SWP_NOSIZE | SWP_NOMOVE
+    if not user.SetWindowPos(hwnd, w.HWND(-1), 0, 0, 0, 0, flags):
+        raise c.WinError()
+    try:
+        time.sleep(.4)
+        press(550, 20)
+        for zoomed in (True, False):
+            left, _, right, _ = bounds(hwnd)
+            press(right - left - 60, 18)
+            wait_for(lambda: bool(user.IsZoomed(hwnd)) == zoomed)
+    finally:
+        user.SetWindowPos(hwnd, w.HWND(-2), 0, 0, 0, 0, flags)
+        user.SetCursorPos(saved.x, saved.y)
+
+
 def island_smoke(pid, hwnd):
     # Settings and playback controls at 100 percent scale.
     if user.GetDpiForWindow(hwnd) != 96:
         raise RuntimeError("This interaction fixture requires a 96 DPI display")
-    click(hwnd, 70, 470)
+    click(hwnd, 38, 230)
     before = user.GetForegroundWindow()
-    click(hwnd, 1046, 457)
+    click(hwnd, 1050, 326)
 
     def island():
         for other in windows(pid):
@@ -142,9 +185,9 @@ def island_smoke(pid, hwnd):
     finally:
         user.SetCursorPos(saved.x, saved.y)
     user.ShowWindow(hwnd, 9)
-    click(hwnd, 1046, 457)
+    click(hwnd, 1050, 326)
     wait_for(lambda: strip not in windows(pid))
-    click(hwnd, 1046, 457)
+    click(hwnd, 1050, 326)
     wait_for(island)
 
 
@@ -165,10 +208,16 @@ def smoke(binary):
             hwnd = wait_for(lambda: main_window(process.pid))
             time.sleep(.6)
             check_placement(hwnd)
-            # Skip the optional branded intro before exercising the shell controls.
-            user.PostMessageW(hwnd, 0x100, 0x1B, 0)
-            user.PostMessageW(hwnd, 0x101, 0x1B, 0)
-            time.sleep(.4)
+            # Let the original movie finish before interacting with the shell.
+            if "--require-intro" in sys.argv:
+                wait_for(lambda: "Startup movie: 300 frames" in log.read_text(
+                    encoding="utf-8", errors="replace"), timeout=14)
+            else:
+                wait_for(lambda: not user.FindWindowExW(hwnd, 0, "GMusicStartupVideo", None),
+                         timeout=14)
+            time.sleep(.6)
+            if "--mouse" in sys.argv:
+                caption_smoke(hwnd)
             if "--island" in sys.argv:
                 island_smoke(process.pid, hwnd)
             user.ShowWindow(hwnd, 6)

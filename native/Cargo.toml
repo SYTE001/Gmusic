@@ -4,16 +4,20 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+# Local Slint 1.19.1 with an OpenGL paint boundary (see vendor/BOUNDARY.md).
+[patch.crates-io]
+i-slint-renderer-femtovg = { path = "vendor/i-slint-renderer-femtovg" }
+
 [dependencies]
+i-slint-renderer-femtovg = "=1.19.1"
 glow = "=0.18.0"
-miniz_oxide = "=0.8.9"
 slint = { version = "=1.19.1", default-features = false, features = [
     "std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-femtovg",
     "renderer-software", "software-renderer-systemfonts", "accessibility", "raw-window-handle-06"
 ] }
 rodio = { version = "=0.23.0", default-features = false, features = ["playback", "mp3"] }
 raw-window-handle = "=0.6.2"
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Globalization"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi","Win32_Graphics_OpenGL", "Win32_Globalization","Win32_System_LibraryLoader"] }
 symphonia = { version = "=0.5.5", features = ["all"] }
 opus-decoder = "=0.1.1"
 crossbeam-queue = "=0.3.12"
@@ -32,4 +36,4 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 rusqlite = { version = "=0.32.1", features = ["bundled","blob","backup"] }
 lofty = "=0.26.0"
 uuid = {version="1", features=["v4"]}
-windows = { version = "=0.62.2", features = ["Media", "Foundation", "Globalization_DateTimeFormatting", "Win32_System_WinRT", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "=0.62.2", features = ["Media", "Foundation", "Globalization_DateTimeFormatting", "Win32_Media_MediaFoundation", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Dxgi", "Win32_System_WinRT", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }

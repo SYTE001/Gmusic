@@ -38,13 +38,20 @@ export component Click inherits Rectangle {
 }
 export component Tool inherits Click {
     in property <image> icon;
-    in property <color> ink: self.selected ? Theme.ink : Theme.faint;
+    in property <color> ink: self.selected ? Theme.ink : Theme.icon;
     width: Theme.control-height;
     in property <length> glyph: Theme.tool-icon;
+    in property <bool> icon-keyline;
     in property <image> alternate;
     in property <bool> swapped;
     property <float> mix:swapped ? 1 : 0;
     animate mix {duration:Motion.micro;easing:Motion.snap;}
+    // Keep the glyph readable over artwork without painting a button surface.
+    for offset in (root.icon-keyline ? [{dx:-1px,dy:0px},{dx:1px,dy:0px},{dx:0px,dy:-1px},{dx:0px,dy:1px}] : []): Image {
+        width:root.glyph;height:root.glyph;
+        x:(root.width - self.width)/2 + offset.dx;y:(root.height - self.height)/2 + offset.dy;
+        source:root.icon;colorize:Theme.paper;image-fit:contain;
+    }
     Image {width:root.glyph;height:root.glyph;source:root.icon;colorize:root.ink;image-fit:contain;
         opacity:1 - root.mix;transform-scale:1 - root.mix * 0.16;}
     if root.alternate.width>0: Image {width:root.glyph;height:root.glyph;source:root.alternate;colorize:root.ink;image-fit:contain;
@@ -55,8 +62,8 @@ export component Action inherits Click {
     in property <image> icon;
     min-width: txt.preferred-width + (icon.width>0 ? 54px : 26px);
     horizontal-stretch:0;
-    background: primary ? (self.pressed ? Theme.ink.mix(Theme.paper,0.74) : self.hovered ? Theme.ink.mix(Theme.paper,0.9) : Theme.ink) : self.selected || self.pressed ? Theme.over : self.hovered ? Theme.hover : transparent;
-    border-color: self.selected ? Theme.faint : Theme.rule;
+    background: primary ? (self.pressed ? Theme.ink.mix(Theme.paper,0.74) : self.hovered ? Theme.ink.mix(Theme.paper,0.9) : Theme.ink) : self.selected || self.pressed ? Theme.over : self.hovered ? Theme.hover : Theme.subtle;
+    border-width:0px;
     HorizontalLayout {alignment:center;spacing:Theme.compact-gap;
     if root.icon.width>0: Rectangle {width:16px;Image {source:root.icon;width:16px;height:16px;colorize:root.primary?Theme.paper:Theme.ink;}}
     txt := Label {text:root.name;horizontal-alignment:center;color: root.primary ? Theme.paper : Theme.ink;font-size:Theme.action-size;font-weight:Theme.semibold;}
@@ -66,15 +73,16 @@ export component Segment inherits Action {
     height:30px;
     border-radius:6px;
     border-width:0;
-    background:self.pressed ? Theme.rule : self.selected ? Theme.paper : self.hovered ? Theme.hover : transparent;
+    primary:self.selected;
+    background:self.selected ? Theme.ink : self.pressed ? Theme.rule : self.hovered ? Theme.hover : transparent;
 }
 export component Cover inherits Rectangle {
     in property <image> picture;
+    in property <length> fallback-size:min(22px,root.width*0.4);
     border-radius:6px;clip:true;background:picture.width>0?transparent:Theme.over;
-    if root.picture.width == 0 : Image {width:min(22px,root.width*0.4);height:min(22px,root.width*0.4);source:@image-url("icons/MusicNote.svg");colorize:Theme.faint;}
+    if root.picture.width == 0 : Image {width:root.fallback-size;height:root.fallback-size;source:@image-url("icons/MusicNote.svg");colorize:Theme.faint;}
     if root.picture.width > 0 : Image {width:100%;height:100%;source:root.picture;image-fit:cover;}
 }
-// Two slots, with the less visible slot reused on a rapid replacement.
 export component MenuPanel inherits VerticalLayout {
     padding:6px;
     private property <bool> entered;
