@@ -8,8 +8,9 @@ component Nav inherits Tool {
     glyph:glass ? 20px : 27px;border-radius:glass ? self.width/2 : 11px;
     icon-keyline:glass && !self.selected;
     ink:glass ? (self.selected ? Theme.paper : Theme.ink) : self.selected || self.hovered ? Theme.ink : Theme.icon;
-    background:glass ? (self.selected ? Theme.highlight : self.pressed || self.hovered ? Theme.hover : transparent)
-        : self.pressed || self.selected ? Theme.over : self.hovered ? Theme.hover : transparent;
+    animate ink {duration:Theme.reduced?0ms:250ms;easing:ease-in-out;}
+    background:self.selected ? transparent : !glass && self.pressed ? Theme.over
+        : self.pressed || self.hovered ? Theme.hover : transparent;
 }
 
 export component TitleBar inherits HorizontalLayout {
@@ -68,6 +69,18 @@ export component Sidebar inherits Rectangle {
     animate sidebar-width {duration:root.reduced?0ms:180ms;easing:ease-out;}
     min-height:0px;width:root.now?0px:self.sidebar-width;
     clip:true;visible:!root.now;
+    // Follow the laid-out buttons, including the groups below playlist shortcuts.
+    Rectangle {
+        visible:home.selected || library-button.selected || settings.selected || liked.selected
+            || broken.selected || recent.selected || playlists.selected;
+        x:home.x;width:home.width;height:liked.selected ? liked.height : home.height;
+        y:home.selected ? home.y : library-button.selected ? library-button.y :
+            settings.selected ? settings.y : liked.selected ? liked.y :
+            broken.selected ? broken.y : recent.selected ? recent.y : playlists.y;
+        border-radius:home.border-radius;
+        background:root.glass ? Theme.highlight : liked.selected ? Theme.highlight.mix(Theme.panel,0.4) : Theme.over;
+        animate y,height,background {duration:root.reduced?0ms:250ms;easing:ease-in-out;}
+    }
     VerticalLayout {
         width:parent.width;height:parent.height;
         padding-top:root.glass ? 20px : 18px;padding-bottom:root.glass ? 20px : 16px;
@@ -75,13 +88,13 @@ export component Sidebar inherits Rectangle {
         padding-left:root.glass-x + (root.glass ? 4px : 0px);padding-right:self.padding-left;
         home := Nav {glass:root.glass;name:"Home";icon:@image-url("icons/RailHome.svg");selected:root.page=="Home";hit=>{root.navigate("Home");}}
         Nav {glass:root.glass;name:"Search";icon:@image-url("icons/RailSearch.svg");hit=>{root.find();}}
-        Nav {glass:root.glass;name:"Your Library";icon:@image-url("icons/RailLibrary.svg");selected:root.library;hit=>{root.navigate("Library");}}
+        library-button := Nav {glass:root.glass;name:"Your Library";icon:@image-url("icons/RailLibrary.svg");selected:root.library;hit=>{root.navigate("Library");}}
         settings := Nav {glass:root.glass;name:"Settings";icon:@image-url("icons/RailSettings.svg");selected:root.page=="Settings";hit=>{root.navigate("Settings");}}
         Rectangle {height:12px;if !root.glass: Rectangle {height:1px;width:30px;background:Theme.rule;}}
         liked := Nav {
             glass:root.glass;name:"Liked Songs ("+root.liked-count+")";height:root.glass ? 40px : 46px;
             icon:@image-url("icons/HeartFilled.svg");ink:root.glass && self.selected ? Theme.paper : Theme.highlight;
-            background:root.glass && self.selected ? Theme.highlight : Theme.highlight.mix(Theme.panel,self.selected ? 0.4 : self.hovered ? 0.28 : 0.16);
+            background:self.selected ? transparent : Theme.highlight.mix(Theme.panel,self.hovered ? 0.28 : 0.16);
             selected:root.page=="Liked Songs";hit=>{root.navigate("Liked Songs");}
         }
         if root.tiles.length>0: ListView {
@@ -109,7 +122,7 @@ export component Sidebar inherits Rectangle {
         create := Nav {glass:root.glass;name:"Create playlist";glyph:21px;icon:@image-url("icons/Plus.svg");hit=>{root.dismiss();root.modal="New playlist";}}
         Rectangle {min-height:0px;}
         broken := Nav {glass:root.glass;name:"Broken";glyph:root.glass ? 20px : 22px;icon:@image-url("icons/Broken.svg");selected:root.page=="Broken";hit=>{root.navigate("Broken");}}
-        Nav {glass:root.glass;name:"Recent";glyph:root.glass ? 20px : 22px;icon:@image-url("icons/Clock.svg");selected:root.page=="Recent";hit=>{root.navigate("Recent");}}
+        recent := Nav {glass:root.glass;name:"Recent";glyph:root.glass ? 20px : 22px;icon:@image-url("icons/Clock.svg");selected:root.page=="Recent";hit=>{root.navigate("Recent");}}
         playlists := Nav {glass:root.glass;name:"Playlists";icon:@image-url("icons/Playlist.svg");selected:root.page=="Playlists";hit=>{root.navigate("Playlists");}}
     }
 }
