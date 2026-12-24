@@ -156,7 +156,9 @@ export component VolumeControl inherits Rectangle {
     }
     grace:=Timer {running:false;interval:180ms;triggered=>{self.stop();root.open=false;}}
     in property <length> glyph:Theme.tool-icon;
+    in property <bool> standalone;
     speaker:=Tool {
+        background:root.standalone?transparent:self.pressed?Theme.over:self.hovered?Theme.hover:transparent;
         glyph:root.glyph;
         name:root.muted || root.volume==0?"Unmute":"Mute";
         icon:@image-url("icons/Volume.svg");alternate:@image-url("icons/VolumeMute.svg");swapped:root.muted || root.volume==0;
@@ -165,20 +167,28 @@ export component VolumeControl inherits Rectangle {
     }
     // Include the gap above the speaker in the pointer target.
     pop:=TouchArea {
-        y:-172px;width:42px;height:172px;enabled:root.open;mouse-cursor:pointer;
-        property <float> level:clamp((144px - self.mouse-y)/128px,0,1);
+        y:-172px;width:root.standalone?48px:42px;height:172px;enabled:root.open;mouse-cursor:pointer;
+        property <float> level:clamp((track.y + track.height - self.mouse-y)/track.height,0,1);
         pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {root.gain(self.level);}}
         moved=>{if self.pressed {root.gain(self.level);}}
         scroll-event(e)=>{if e.delta-y==0px {return reject;}
             root.gain(clamp(root.volume + (e.delta-y>0px?0.05:-0.05),0,1));return accept;}
-        Rectangle {
+        opacity:root.open?1:0;
+        animate opacity {duration:Motion.micro;easing:Motion.snap;}
+        if !root.standalone: Rectangle {
             y:0;height:160px;border-radius:21px;background:Theme.panel;border-width:Theme.rule-width;border-color:Theme.rule;
-            opacity:root.open?1:0;
-            animate opacity {duration:Motion.micro;easing:Motion.snap;}
-            Rectangle {width:4px;height:128px;background:Theme.ink.with-alpha(0.28);border-radius:2px;
-                Rectangle {height:parent.height * (root.muted?0:root.volume);y:parent.height - self.height;background:Theme.ink;border-radius:2px;}
+        }
+        track:=Rectangle {
+            width:root.standalone?8px:4px;height:root.standalone?148px:128px;
+            y:(160px - self.height)/2;border-radius:self.width/2;background:Theme.ink.with-alpha(0.28);
+            fill:=Rectangle {
+                height:parent.height * (root.muted?0:root.volume);y:parent.height - self.height;
+                background:Theme.ink;border-radius:parent.border-radius;
             }
-            Rectangle {width:14px;height:14px;y:137px - 128px * (root.muted?0:root.volume);background:Theme.ink;border-radius:7px;}
+            Rectangle {
+                width:root.standalone?12px:14px;height:self.width;y:fill.y - self.height/2;
+                background:Theme.ink;border-radius:self.width/2;
+            }
         }
     }
 }
@@ -269,6 +279,7 @@ export component ExpandedPlayer inherits VerticalLayout {
         }
         Rectangle {width:Theme.control-height;
             Tool {
+                opacity:root.volume-open?0:1;
                 name:root.liked?"Unlike song":"Like song";glyph:24px;border-radius:self.width/2;
                 icon:root.liked?@image-url("icons/HeartFilled.svg"):@image-url("icons/Heart.svg");
                 ink:root.liked?Theme.highlight:Theme.icon;
@@ -282,7 +293,7 @@ export component ExpandedPlayer inherits VerticalLayout {
             ink:Theme.highlight;track-color:Theme.ink.with-alpha(0.19);
             position:root.position;duration:root.duration;seek(v)=>{root.seek(v);}
         }
-        Label {text:root.length-text;font-size:Theme.caption;width:44px;horizontal-alignment:right;color:Theme.ink.with-alpha(0.75);}
+        Label {opacity:root.volume-open?0:1;text:root.length-text;font-size:Theme.caption;width:44px;horizontal-alignment:right;color:Theme.ink.with-alpha(0.75);}
     }
     // Keep Play centered under the artwork while leaving room for Volume at either window size.
     Rectangle {height:56px;
@@ -293,7 +304,7 @@ export component ExpandedPlayer inherits VerticalLayout {
             command(a)=>{root.action(a,0);}
         }
         VolumeControl {
-            x:parent.width - self.width;glyph:23px;
+            standalone:true;x:parent.width - self.width;glyph:23px;
             open<=>root.volume-open;volume:root.volume;muted:root.muted;
             gain(v)=>{root.gain(v);}mute=>{root.action("mute",0);}
         }
