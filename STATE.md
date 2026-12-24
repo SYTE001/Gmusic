@@ -28,3 +28,11 @@ No live provider requests, mixed-DPI checks, screen-reader audit or comparative 
 ## Local Windows package
 
 On 2026-12-24, native/package.ps1 packaged clean dev/native-v2 source 866b6b9 into native/target/package-866b6b9/ with the unsigned x64 NSIS installer, MSI, portable executable, notices, guides, manifest and checksums. The NSIS file GMusic-2.0.0-x64-setup.exe is 11665043 bytes. Its verified SHA-256 is d52d95577dd387ce0b33c70a44ec2dc344ba9b8cde0fab709d0e19b776105ac0. No tests were repeated and no release was published.
+
+## Standalone player volume · 2026-12-24
+
+On dev/native-v2, 5f8c1d2 adds the standalone 148 × 8 px rounded slider, 12 px thumb and 48 px pointer target in Now Playing and Lyrics. The Like icon and duration temporarily hide under the slider. The dock retains its panel. Transport, persistence and keyboard handlers are unchanged.
+
+native/package.ps1 produced the unsigned native/target/volume-5f8c1d2/GMusic-2.0.0-x64-setup.exe. SHA-256 bae8b7d6c89565a7f37f98a79242d19703aaec957edd3415ef574eeaec4ba601.
+
+Focused Windows volume verification at 1366 × 768 used the packaged executable and disposable silent fixture profiles. Checked the visible track above artwork, minimum, midpoint and maximum drags in both views, speaker mute, M, Up, Escape and restored gain. Retried the Lyrics capture with continuous pointer movement after synthetic navigation and a pointer jump missed the control. No broader suite, installer trial or publication.
