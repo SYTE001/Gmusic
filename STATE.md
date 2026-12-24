@@ -36,3 +36,11 @@ On dev/native-v2, 5f8c1d2 adds the standalone 148 × 8 px rounded slider, 12 px 
 native/package.ps1 produced the unsigned native/target/volume-5f8c1d2/GMusic-2.0.0-x64-setup.exe. SHA-256 bae8b7d6c89565a7f37f98a79242d19703aaec957edd3415ef574eeaec4ba601.
 
 Focused Windows volume verification at 1366 × 768 used the packaged executable and disposable silent fixture profiles. Checked the visible track above artwork, minimum, midpoint and maximum drags in both views, speaker mute, M, Up, Escape and restored gain. Retried the Lyrics capture with continuous pointer movement after synthetic navigation and a pointer jump missed the control. No broader suite, installer trial or publication.
+
+## Sliding sidebar indicator · 2026-12-25
+
+On dev/native-v2, ece82b1 changes only native/ui/navigation.slint. A single indicator follows the selected button’s layout bounds. Slint animates its position and icon colors over 250 ms with ease-in-out easing. Reduced motion uses zero duration. Navigation callbacks, hit areas, playlist artwork selection and glass composition remain unchanged.
+
+native/package.ps1 created the unsigned native/target/sidebar-ece82b1/GMusic-2.0.0-x64-setup.exe. SHA-256 2546d4e0d7c2e99996c65cba44d03ff9b3ad77c92e410314b0389f084c52af22.
+
+One focused Windows check at 1366 × 768 used the packaged executable and isolated profiles. Captures showed the destination page during movement, a mid-slide redirect toward Library, and direct selection with reduced motion. Sampling was too sparse to assess every animation frame. No wider suite, installer trial or publication.
