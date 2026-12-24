@@ -24,3 +24,7 @@ Windows at 96 DPI, Intel HD Graphics 520, OpenGL 3.3 and software fallback. Comm
 ## Limits
 
 No live provider requests, mixed-DPI checks, screen-reader audit or comparative frame-time benchmark. Synthetic timed lyrics exercise the local workflow. They do not validate provider-specific matching.
+
+## Local Windows package
+
+On 2026-12-24, native/package.ps1 packaged clean dev/native-v2 source 866b6b9 into native/target/package-866b6b9/ with the unsigned x64 NSIS installer, MSI, portable executable, notices, guides, manifest and checksums. The NSIS file GMusic-2.0.0-x64-setup.exe is 11665043 bytes. Its verified SHA-256 is d52d95577dd387ce0b33c70a44ec2dc344ba9b8cde0fab709d0e19b776105ac0. No tests were repeated and no release was published.
