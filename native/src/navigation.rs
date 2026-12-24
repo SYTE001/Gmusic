@@ -18,9 +18,6 @@ impl App {
             self.library_offsets
                 .insert(previous.to_string(), u.get_list_offset());
         }
-        if previous == "Songs" {
-            self.songs_query = u.get_query();
-        }
         let page = if page == "Library" {
             self.library_tab.clone()
         } else {
@@ -30,12 +27,8 @@ impl App {
         if matches!(page.as_str(), "Songs" | "Albums" | "Artists") {
             self.library_tab.clone_from(&page);
         }
-        u.set_query(if page == "Songs" {
-            self.songs_query.clone()
-        } else {
-            Default::default()
-        });
         if page == "Settings" {
+            u.set_unavailable(self.catalog.unavailable_count());
             u.set_storage("Reading library…".into());
             if let Err(e) = self.statistics() {
                 u.set_storage(e.into());
@@ -97,7 +90,7 @@ impl App {
             name = "Recently Played".into();
         }
         u.set_heading(name);
-        self.rows = self.catalog.view(&page, &u.get_sort(), &u.get_query(), ids);
+        self.rows = self.catalog.view(&page, &u.get_sort(), "", ids);
         if page == "Home" {
             self.recent = self.catalog.view("HomeRecent", "", "", &[]);
             u.set_recent(self.recent.clone().into());

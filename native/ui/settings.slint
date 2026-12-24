@@ -75,19 +75,23 @@ export component SettingsPage inherits HorizontalLayout {
     in property <bool> signed-in;
     callback dismiss();
     in property <string> storage;
+    in property <bool> software-renderer;
+    in property <bool> glass-ready;
+    in property <int> unavailable;
+    callback recover();
     in property <int> total;
     in property <bool> busy;
     spacing:clamp(root.window-width * 0.032,24px,60px);
     min-height:0px;
     private property <int> section:
-        -root.list-offset >= keys-heading.y - 1px ? 5 :
+        -root.list-offset >= diagnostics-heading.y - 1px ? 5 :
         -root.list-offset >= cloud-heading.y - 1px ? 4 :
         -root.list-offset >= library-heading.y - 1px ? 3 :
         -root.list-offset >= lyrics-heading.y - 1px ? 2 :
         -root.list-offset >= playback-heading.y - 1px ? 1 : 0;
 
     VerticalLayout {width:clamp(root.window-width * 0.16,164px,214px);spacing:4px;alignment:start;
-        for tab[i] in ["Appearance","Playback","Lyrics","Library & backup","Cloud","Keyboard shortcuts","About"]: Click {
+        for tab[i] in ["Appearance","Playback","Lyrics","Library & backup","Cloud","Diagnostics","About"]: Click {
             height:36px;name:tab;selected:i==root.section;
             Label {
                 x:12px;width:parent.width - 24px;text:tab;
@@ -99,7 +103,7 @@ export component SettingsPage inherits HorizontalLayout {
                 else {
                     settings.content-y=-min(max(0px,settings.content-height - settings.height),
                         i==0 ? 0px : i==1 ? playback-heading.y : i==2 ? lyrics-heading.y :
-                        i==3 ? library-heading.y : i==4 ? cloud-heading.y : keys-heading.y);
+                        i==3 ? library-heading.y : i==4 ? cloud-heading.y : diagnostics-heading.y);
                 }
             }
         }
@@ -109,8 +113,7 @@ export component SettingsPage inherits HorizontalLayout {
         horizontal-scrollbar-policy:always-off;
         VerticalLayout {
             padding-right:max(10px,settings.width - 1060px);
-            // Allow the shortcuts heading and its 12 rows to reach the top of a tall viewport.
-            padding-bottom:max(20px + root.scroll-tail,settings.height - 420px);
+            padding-bottom:max(20px + root.scroll-tail,settings.height - 4 * 34px - Theme.control-height - Theme.compact-gap - 32px);
             alignment:start;
             Heading {text:"Appearance";}
             Setting {label:"Theme";
@@ -237,24 +240,19 @@ export component SettingsPage inherits HorizontalLayout {
                 }
             }
             Rectangle {height:20px;}
-            keys-heading:=Heading {text:"Keyboard shortcuts";}
+            diagnostics-heading:=Heading {text:"Diagnostics";}
             VerticalLayout {
-                for shortcut in [
-                    {keys:"Ctrl + K, Ctrl + F or /",title:"Search your library"},
-                    {keys:"Ctrl + O",title:"Import audio"},
-                    {keys:"Space",title:"Play or pause"},
-                    {keys:"← / →",title:"Seek five seconds"},
-                    {keys:"Shift + ← / →",title:"Previous or next track"},
-                    {keys:"↑ / ↓",title:"Adjust volume"},
-                    {keys:"M",title:"Mute or unmute"},
-                    {keys:"S",title:"Toggle shuffle"},
-                    {keys:"R",title:"Cycle repeat"},
-                    {keys:"Q",title:"Toggle queue"},
-                    {keys:"L",title:"Like or unlike song"},
-                    {keys:"Esc",title:"Dismiss or go back"}
-                ]: HorizontalLayout {height:32px;
-                    Label {width:190px;text:shortcut.keys;font-size:Theme.body;font-weight:Theme.semibold;}
-                    Label {text:shortcut.title;color:Theme.secondary;font-size:Theme.body;}
+                for item in [
+                    {label:"Renderer",value:root.software-renderer?"Software":"OpenGL"},
+                    {label:"Regular Glass",value:!root.glass-ready?"Unavailable":Theme.light?"Available in dark mode":"Active"},
+                    {label:"Visual quality",value:root.visual-mode=="full"?"Full":root.visual-mode=="lite"?"Lite":"Balanced"},
+                    {label:"Library",value:root.total+" tracks · "+root.unavailable+" unavailable"}
+                ]: HorizontalLayout {height:34px;
+                    Label {width:180px;text:item.label;font-weight:Theme.semibold;}
+                    Label {text:item.value;color:Theme.secondary;}
+                }
+                HorizontalLayout {alignment:start;padding-top:Theme.compact-gap;
+                    Action {name:"Open broken tracks";hit=>{root.recover();}}
                 }
             }
         }

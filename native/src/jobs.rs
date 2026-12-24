@@ -336,6 +336,9 @@ impl App {
                         .history
                         .borrow_mut()
                         .insert(i, (t.last_played_at, t.availability == "missing"));
+                    if u.get_page() == "Settings" {
+                        u.set_unavailable(self.catalog.unavailable_count());
+                    }
                     if matches!(u.get_page().as_str(), "Broken" | "Recent" | "Home") {
                         self.view(u)
                     }
@@ -403,8 +406,6 @@ impl App {
                 if self.catalog.songs.is_empty() {
                     self.library_offsets.clear();
                     self.library_tab = "Songs".into();
-                    self.songs_query = Default::default();
-                    u.set_query(Default::default());
                     u.set_list_offset(0.0);
                 }
                 if let Some(old) = self.playlists.get(u.get_playlist() as usize) {
@@ -415,6 +416,9 @@ impl App {
                     )
                 }
                 u.set_total(self.catalog.songs.len() as i32);
+                if u.get_page() == "Settings" {
+                    u.set_unavailable(self.catalog.unavailable_count());
+                }
                 u.set_liked_count(self.catalog.songs.iter().filter(|t| t.is_liked).count() as i32);
                 u.set_playlists(list(ps.iter().map(|p| p.name.as_str().into()).collect()));
                 let (tiles, covers) = self.catalog.playlist_tiles(&ps);
@@ -692,8 +696,13 @@ impl App {
                     if a == "login" || a == "logout" {
                         u.set_signed_in(a == "login")
                     }
-                    u.invoke_dismiss();
-                    u.set_message(msg.into());
+                    if a == "offset" && u.get_modal() == "Track options" {
+                        // The committed value is already visible. Keep both buttons in place.
+                        u.set_message(Default::default());
+                    } else {
+                        u.invoke_dismiss();
+                        u.set_message(msg.into());
+                    }
                 }
             }
             _ => {}

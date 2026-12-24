@@ -41,6 +41,8 @@ export component Main inherits Window {
     private property <bool> compact-dock:root.dock-mode=="Compact";
     private property <bool> expanded-dock:!root.compact-dock && root.dock-mode=="Expanded" && root.height>=640px;
     in property <bool> glass-ready;
+    in property <bool> software-renderer;
+    in property <int> unavailable;
     in property <image> glass-marker;
     private property <bool> glass:glass-ready && !Theme.light && !root.now;
     out property <length> rail-x:rail.glass-x;
@@ -121,7 +123,6 @@ export component Main inherits Window {
     in-out property <int> lyric-size:24;
     in-out property <string> page:"Home";
     in-out property <string> heading:"Home";
-    in-out property <string> query;
     in-out property <length> list-offset;
     in-out property <int> playlist-drag:-1;
     in-out property <int> playlist-drop:-1;
@@ -146,11 +147,7 @@ export component Main inherits Window {
     blend-time:=Timer {running:false;interval:1100ms;triggered=>{self.stop();}}
     out property <bool> warp-moving:warp-active && (playing || blend-time.running);
     // Pointer activity must not postpone returning to the timed line.
-    lyric-tools:=Timer {running:false;interval:2500ms;triggered=>{self.stop();}}
-    public function reveal-lyric-tools() {
-        if lyric-tools.running {lyric-tools.restart();} else {lyric-tools.start();}
-    }
-    changed page=>{self.page-side=!self.page-side;self.leaving=false;self.reset-follow();if root.page=="Lyrics" {root.reveal-lyric-tools();} else {lyric-tools.stop();}}
+    changed page=>{self.page-side=!self.page-side;self.leaving=false;self.reset-follow();}
     out property <bool> browsing-lyrics;
     lyric-resume:=Timer {running:false;interval:2500ms;triggered=>{self.stop();root.browsing-lyrics=false;}}
     changed track => {lyric-resume.stop();root.browsing-lyrics=false;}
@@ -192,7 +189,6 @@ export component Main inherits Window {
     in-out property <int> palette-track-count;
     in-out property <int> queue-drag:-1;
     in-out property <int> queue-drop:-1;
-    private property <bool> filter-focused;
     private property <bool> library: page=="Songs"||page=="Artists"||page=="Albums";
     private property <bool> playlist-page: page=="Playlist" || page=="Liked Songs";
     private property <bool> home: page=="Home";
@@ -263,11 +259,11 @@ export component Main inherits Window {
     keys := FocusScope { enabled:root.modal=="";x:0;y:0;width:100%;height:100%;
         key-pressed(e) => {
             if root.intro-visible {return reject;}
-            if e.text==Key.Escape {if root.volume-open {root.volume-open=false;} else if root.fullscreen-active {root.chrome("fullscreen");} else if root.modal!="" {root.dismiss();} else if root.queue-open {root.queue-open=false;} else if root.page=="Lyrics" {root.navigate("Now Playing");} else if root.now {root.close-player();} else {root.query="";root.navigate("Songs");}return accept;}
+            if e.text==Key.Escape {if root.volume-open {root.volume-open=false;} else if root.fullscreen-active {root.chrome("fullscreen");} else if root.modal!="" {root.dismiss();} else if root.queue-open {root.queue-open=false;} else if root.page=="Lyrics" {root.navigate("Now Playing");} else if root.now {root.close-player();} else {root.navigate("Songs");}return accept;}
             if root.modal!="" {return reject;}
             if e.modifiers.control && (e.text=="f" || e.text=="k"){root.find();return accept;}
             if e.modifiers.control && e.text=="o"{root.action("audio",0);return accept;}
-            if root.filter-focused || e.modifiers.control || e.modifiers.alt || e.modifiers.meta {return reject;}
+            if e.modifiers.control || e.modifiers.alt || e.modifiers.meta {return reject;}
             if e.text=="/" {root.find();return accept;}
             if e.text==" " {root.action("toggle",0);return accept;}
             if e.text==Key.RightArrow || e.text==Key.LeftArrow {
@@ -345,26 +341,6 @@ export component Main inherits Window {
                                 primary:self.selected;
                             }
                             Rectangle {horizontal-stretch:1;min-width:0px;preferred-width:0px;}
-                            if root.page=="Songs": Rectangle {
-                                min-width:104px;max-width:324px;preferred-width:324px;horizontal-stretch:1;
-                                border-radius:Theme.control-radius;background:Theme.subtle;
-                                border-width:Theme.rule-width;border-color:filter.has-focus?Theme.highlight:transparent;
-                                Image {x:10px;width:16px;height:16px;source:@image-url("icons/Search.svg");colorize:Theme.icon;}
-                                filter:=TextInput {
-                                    x:34px;width:parent.width - self.x - (root.query==""?8px:32px);height:100%;
-                                    color:Theme.ink;single-line:true;text<=>root.query;vertical-alignment:center;
-                                    font-size:Theme.body;accessible-label:"Filter these songs";
-                                    changed has-focus=>{root.filter-focused=self.has-focus;}
-                                    edited=>{root.action("search",0);}
-                                }
-                                if root.query=="" && !filter.has-focus: Label {
-                                    x:filter.x;width:filter.width;text:parent.width<160px?"Filter":"Filter songs";color:Theme.secondary;
-                                }
-                                if root.query!="": Tool {
-                                    x:parent.width - self.width;width:30px;name:"Clear filter";glyph:14px;icon:@image-url("icons/Close.svg");
-                                    hit=>{root.query="";root.action("search",0);filter.focus();}
-                                }
-                            }
                             if root.page=="Songs": Action {
                                 name:root.sort=="Added"?"Date added":root.sort;
                                 accessible-label:"Sort by "+self.name;icon:@image-url("icons/ChevronDown.svg");
@@ -385,7 +361,7 @@ export component Main inherits Window {
                             }
                             if root.page=="Songs" && root.width>=1100px: Label {text:root.song-count(root.rows.length);font-size:Theme.action-size;color:Theme.secondary;horizontal-stretch:0;min-width:self.preferred-width;}
                             if root.page=="Songs" && root.selection-count>0: Action {name:root.selection-count+" selected";hit=>{root.action("batch",0);}}
-                            if root.page=="Songs": Action {name:root.selecting?"Cancel":"Select";hit=>{root.selecting=!root.selecting;root.action("search",0);}}
+                            if root.page=="Songs": Action {name:root.selecting?"Cancel":"Select";hit=>{root.selecting=!root.selecting;root.action("refresh-selection",0);}}
                         }
                         if root.home || root.page=="Playlists": HomeShelves {
                             scroll-tail:root.scroll-tail;
@@ -407,8 +383,8 @@ export component Main inherits Window {
                             Rectangle {height:min(240px,parent.height);
                             VerticalLayout {alignment:center;spacing:12px;
                                 Rectangle {height:36px;Image {source:root.page=="Recent"?@image-url("icons/Clock.svg"):root.page=="Playlist"?@image-url("icons/Playlist.svg"):root.page=="Broken"?@image-url("icons/Broken.svg"):root.page=="Liked Songs"?@image-url("icons/Heart.svg"):@image-url("icons/Import.svg");colorize:Theme.faint;height:26px;width:26px;}}
-                                Label {text:root.query!=""?"No matches":root.page=="Recent"?"Nothing played yet":root.page=="Playlist"?"This playlist is empty":root.page=="Broken"?"No broken tracks":root.page=="Liked Songs"?"No liked songs yet":root.page=="Songs"?"Your library is empty":"No music yet";horizontal-alignment:center;font-size:18px;font-weight:Theme.semibold;}
-                                Label {text:root.query!=""?"Try another title, album or artist.":root.page=="Recent"?"Your listening history stays on this device.":root.page=="Playlist"?"Add songs from the track menu in your library.":root.page=="Broken"?"Missing or unreadable songs appear here.":root.page=="Liked Songs"?"Select the heart beside a song to save it here.":"Choose audio files from this device to start your library.";horizontal-alignment:center;color:Theme.faint;}
+                                Label {text:root.page=="Recent"?"Nothing played yet":root.page=="Playlist"?"This playlist is empty":root.page=="Broken"?"No broken tracks":root.page=="Liked Songs"?"No liked songs yet":root.page=="Songs"?"Your library is empty":"No music yet";horizontal-alignment:center;font-size:18px;font-weight:Theme.semibold;}
+                                Label {text:root.page=="Recent"?"Your listening history stays on this device.":root.page=="Playlist"?"Add songs from the track menu in your library.":root.page=="Broken"?"Missing or unreadable songs appear here.":root.page=="Liked Songs"?"Select the heart beside a song to save it here.":"Choose audio files from this device to start your library.";horizontal-alignment:center;color:Theme.faint;}
                                 if root.page=="Playlist": HorizontalLayout {alignment:center;Action {name:"Browse library";primary:true;hit=>{root.navigate("Songs");}}}
                                 if root.page=="Broken": HorizontalLayout {alignment:center;Action {name:"Go to library";primary:true;hit=>{root.navigate("Songs");}}}
                             }
@@ -438,11 +414,11 @@ export component Main inherits Window {
                             thumbnail(a,b)=>{root.thumbnail(a,b);}
                         }
                         if root.now: HorizontalLayout {height:36px;
-                            TransportButton {glyph:22px;icon-keyline:true;name:"Close Now Playing";icon:@image-url("icons/Close.svg");hit=>{root.close-player();}}
+                            TransportButton {glyph:22px;name:"Close Now Playing";icon:@image-url("icons/Close.svg");hit=>{root.close-player();}}
                             Rectangle {width:Theme.control-height;}
                             Label {text:root.title-text;horizontal-alignment:center;font-weight:500;color:Theme.ink.with-alpha(0.8);}
-                            TransportButton {glyph:22px;selection-fill:false;icon-keyline:true;name:"Lyrics";icon:@image-url("icons/Lyrics.svg");selected:root.page=="Lyrics";hit=>{root.navigate(root.page=="Lyrics"?"Now Playing":"Lyrics");}}
-                            TransportButton {glyph:22px;icon-keyline:true;name:"Track options";icon:@image-url("icons/More.svg");hit=>{root.action("current-options",0);}}
+                            TransportButton {glyph:22px;selection-fill:false;ink:self.selected?Theme.ink:Theme.icon;name:"Lyrics";icon:@image-url("icons/Lyrics.svg");selected:root.page=="Lyrics";hit=>{root.navigate(root.page=="Lyrics"?"Now Playing":"Lyrics");}}
+                            TransportButton {glyph:22px;name:"Track options";icon:@image-url("icons/More.svg");hit=>{root.action("current-options",0);}}
                         }
                         if root.now: HorizontalLayout {alignment:center;spacing:root.width>960px?84px:22px;
                             ExpandedPlayer {
@@ -496,11 +472,6 @@ export component Main inherits Window {
                                 token-end:root.token-end;
                                 sweep-progress:root.sweep-progress;
                                 sustain:root.sustain;
-                                tools-visible:lyric-tools.running;
-                                busy:root.busy;
-                                modal:root.modal;
-                                match-count:root.match-count;
-                                offset:root.offset;
                             }
                         }
                         }
@@ -532,6 +503,10 @@ export component Main inherits Window {
                             signed-in:root.signed-in;
                             dismiss=>{root.dismiss();}
                             storage:root.storage;
+                            software-renderer:root.software-renderer;
+                            glass-ready:root.glass-ready;
+                            unavailable:root.unavailable;
+                            recover=>{root.navigate("Broken");}
                             total:root.total;
                             busy:root.busy;
                         }
@@ -665,7 +640,7 @@ export component Main inherits Window {
     animate toast {duration:root.reduced ? 0ms : 180ms;easing:Motion.snap;}
     if root.toast>0 && root.modal=="": Click {
         opacity:root.toast;enabled:root.message!="";
-        // The player uses the bottom edge for transport and lyric controls.
+        // The player uses the bottom edge for transport controls.
         // Temporarily cover only the duplicate title, leaving both tool areas live.
         name:root.busy?root.notice-text:"Dismiss notification";border-radius:Theme.surface-radius;
         y:(root.now?41px:root.height - root.dock-height - 62px) + 8px * (1 - root.toast);
@@ -714,6 +689,10 @@ export component Main inherits Window {
         third <=> root.third;
         selection-count:root.selection-count;
         choice-dialog:root.choice-dialog;
+        lyric-options:root.now && root.modal=="Track options" && root.target==root.track;
+        has-lyrics:root.lines.length>0;
+        match-count:root.match-count;
+        offset:root.offset;
         preview-index <=> root.preview-index;
         previews:root.previews;
         message:root.busy || root.message-modal==root.modal ? root.message : "";

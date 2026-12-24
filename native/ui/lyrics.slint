@@ -1,5 +1,5 @@
 import { Verse, Placement, Motion, Theme } from "theme.slint";
-import { Label, Click, Action } from "controls.slint";
+import { Label, Click } from "controls.slint";
 
 export component LyricsView inherits VerticalLayout {
     in property <length> window-width;
@@ -25,11 +25,6 @@ export component LyricsView inherits VerticalLayout {
     in property <int> token-end;
     in property <float> sweep-progress;
     in property <float> sustain;
-    in property <bool> tools-visible;
-    in property <bool> busy;
-    in property <string> modal;
-    in property <int> match-count;
-    in property <int> offset;
     spacing:Theme.compact-gap;
     padding-left:root.window-width>1040px?(root.centered?10px:20px):0px;
     padding-right:root.window-width>1040px && root.centered?10px:0px;
@@ -40,7 +35,7 @@ export component LyricsView inherits VerticalLayout {
         }
         Label {text:root.discovery-status==""?"No lyrics attached":root.discovery-status;
             color:Theme.ink;font-size:19px;horizontal-alignment:center;wrap:word-wrap;}
-        Label {text:"Search online, import a file or paste lyrics.";color:Theme.faint;
+        Label {text:"Open Track options (…) to search, import or edit lyrics.";color:Theme.faint;
             horizontal-alignment:center;wrap:word-wrap;}
     }
     if root.lines.length>0: Rectangle {height:clamp((root.window-height - 680px)*0.36,0px,72px);}
@@ -168,19 +163,5 @@ export component LyricsView inherits VerticalLayout {
                 }
             }
         }
-    }
-    controls:=TouchArea {height:34px;
-        HorizontalLayout {spacing:4px;alignment:center;
-        opacity:root.tools-visible || root.busy || root.modal!="" || controls.pressed
-            || importer.pressed || editor.pressed || lookup.pressed || earlier.pressed || later.pressed
-            || importer.key-focused || editor.key-focused || lookup.key-focused || earlier.key-focused || later.key-focused ? 1 : 0;
-        animate opacity {duration:Motion.feedback;easing:Motion.standard;}
-        importer:=Action {name:"Import";hit=>{root.action("lyrics",0);}}
-        editor:=Action {name:"Edit";hit=>{root.action("edit-lyrics",0);}}
-        lookup:=Action {name:root.match-count>0?"View matches":"Search online";enabled:!root.busy;hit=>{root.action("lookup",0);}}
-        earlier:=Action {visible:root.lines.length>0;name:"−0.5 s";enabled:!root.busy && root.offset > -10000;hit=>{root.action("offset",-500);}}
-        if root.lines.length>0: Label {text:root.offset+" ms";font-size:Theme.caption;width:66px;horizontal-alignment:center;}
-        later:=Action {visible:root.lines.length>0;name:"+0.5 s";enabled:!root.busy && root.offset < 10000;hit=>{root.action("offset",500);}}
-    }
     }
 }

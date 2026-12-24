@@ -29,11 +29,19 @@ vec3 sceneAt(vec2 screenPx) {
 
 // 3x3 binomial Gaussian approximation; tap spacing is 0.12 * 28 = 3.36
 // logical px at the requested preset. No extra full-window blur pass.
-vec3 softScene(vec2 samplePx, float r) {
-    if (r < 0.01) return sceneAt(samplePx);
+vec3 softScene(vec2 samplePx, float r, vec2 normal, out vec3 edgeLight) {
+    if (r < 0.01) {
+        edgeLight = vec3(0.0);
+        return sceneAt(samplePx);
+    }
     vec3 c = 4.0 * sceneAt(samplePx);
-    c += 2.0 * (sceneAt(samplePx + vec2(r,0)) + sceneAt(samplePx - vec2(r,0))
-              + sceneAt(samplePx + vec2(0,r)) + sceneAt(samplePx - vec2(0,r)));
+    vec3 right = sceneAt(samplePx + vec2(r,0));
+    vec3 left = sceneAt(samplePx - vec2(r,0));
+    vec3 down = sceneAt(samplePx + vec2(0,r));
+    vec3 up = sceneAt(samplePx - vec2(0,r));
+    // Project local scene contrast onto the curved surface using existing taps.
+    edgeLight = (right-left)*normal.x + (down-up)*normal.y;
+    c += 2.0 * (right + left + down + up);
     c += sceneAt(samplePx + vec2(-r,-r)) + sceneAt(samplePx + vec2(r,-r))
        + sceneAt(samplePx + vec2(-r,r)) + sceneAt(samplePx + vec2(r,r));
     return c / 16.0;
@@ -50,10 +58,11 @@ void main() {
     float mask = 1.0 - smoothstep(-aa, aa, sd);
     float shadowSd = roundedSdf(p - vec2(0.0,u_shadow.z), halfSize, r);
     float shadow = u_shadow.x * (1.0 - smoothstep(0.0,max(0.01,u_shadow.y),shadowSd));
-    vec3 background = sceneAt(pos) * (1.0 - shadow);
+    vec3 source = sceneAt(pos);
+    vec3 background = source * (1.0 - shadow);
     if (u_pass == 0) {
         if (shadow <= 0.0 || mask >= 1.0) discard;
-        out_color = vec4(mix(sceneAt(pos),background,1.0-mask), 1.0);
+        out_color = vec4(mix(source,background,1.0-mask), 1.0);
         return;
     }
     if (mask <= 0.0) discard;
@@ -80,15 +89,11 @@ void main() {
 
     // No chromatic aberration, noise, extra tint, saturation or specular.
     // Blur Amount stays 0.12; the bevel gets a slightly sharper sample.
-    vec3 col = softScene(pos+refr,u_shape.z*(1.0-0.35*edge));
-    float fres = pow(1.0-abs(N.z),4.0)*u_material.y;
-    float rim = edge*u_material.x*0.22;
-    float inner = (1.0-smoothstep(0.0,6.0*u_material.w,inside))*u_material.x*0.16;
-    float stroke = smoothstep(1.0*u_material.w,1.5*u_material.w,inside) *
-        (1.0-smoothstep(1.5*u_material.w,2.5*u_material.w,inside));
-    float topBias = 0.5+0.5*(-p.y/max(halfSize.y,1.0));
-    col += vec3(rim+inner+stroke*(0.4+0.6*topBias)*u_material.x*0.55);
-    col = mix(col,vec3(1.0),clamp(fres*0.18,0.0,1.0));
+    vec3 edgeLight;
+    vec3 col = softScene(pos+refr,u_shape.z*(1.0-0.35*edge),N.xy,edgeLight);
+    float fres = pow(clamp(1.0-N.z,0.0,1.0),u_material.y);
+    // Signed contrast and a weak scene reflection vanish on a flat backdrop.
+    col += u_material.x * (edge * edgeLight + fres * (source-col));
     // Opacity=1 means full glass-material coverage, NOT an opaque paint.
     // Composite directly over the backdrop; foreground controls are separate.
     out_color = vec4(mix(background,clamp(col,0.0,1.0),mask*u_material.z),1.0);

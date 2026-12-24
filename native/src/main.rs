@@ -94,7 +94,6 @@ struct App {
     palette: Vec<palette::Entry>,
     rows: Rc<Rows>,
     library_tab: String,
-    songs_query: SharedString,
     library_offsets: HashMap<String, f32>,
     playlists: Vec<PlaylistDto>,
     lyrics: Option<TrackLyricsDto>,
@@ -176,7 +175,6 @@ impl App {
             playlist_covers: rows.clone(),
             upcoming: rows.clone(),
             library_tab: "Songs".into(),
-            songs_query: Default::default(),
             library_offsets: HashMap::new(),
             catalog,
             rows,
@@ -277,6 +275,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         selector.renderer_name("software".into()).select()?
     }
     let u = Main::new()?;
+    u.set_software_renderer(!gpu);
     u.set_cover_shadow(cover_shadow());
     windows_motion::refresh(&u);
     if gpu {

@@ -200,10 +200,7 @@ impl App {
             "repeat" => return send(Cmd::Repeat),
             "clear" => return send(Cmd::ClearUpcoming),
             "up" | "down" | "dequeue" => {
-                if page.as_str() != "Queue"
-                    || !u.get_query().is_empty()
-                    || self.rows.at(index).is_none()
-                {
+                if page.as_str() != "Queue" || self.rows.at(index).is_none() {
                     return Err("Reopen the queue to change its order.".into());
                 }
                 match a {
@@ -258,22 +255,7 @@ impl App {
                 u.set_list_offset(0.0);
                 return self.prefs(u);
             }
-            "search" => {
-                let filter_changed = page == "Songs" && self.songs_query != u.get_query();
-                if filter_changed {
-                    self.songs_query = u.get_query();
-                }
-                if matches!(
-                    page.as_str(),
-                    "Settings" | "Queue" | "Lyrics" | "Now Playing" | "Home"
-                ) {
-                    u.set_page("Songs".into());
-                }
-                self.view(u);
-                if filter_changed {
-                    u.set_list_offset(0.0);
-                }
-            }
+            "refresh-selection" => self.view(u),
             "playlist-drop" => {
                 let playlist = self
                     .playlists

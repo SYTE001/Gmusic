@@ -112,7 +112,8 @@ def run(proc, folder):
             with Image.open(path) as image:
                 # Center the disc in the dock between the 76px rail and 6px gutter.
                 cx = (76 + image.width - 6) // 2
-                cy = image.height - (51 if image.height < 720 else 55)
+                # The seek row sits below the transport in the floating dock.
+                cy = image.height - (59 if image.height < 720 else 65)
                 strip = image.crop((cx - 26, cy - 3, cx + 26, cy + 3)).convert("L")
                 bounds = strip.point(lambda v: 255 if v > 140 else 0).getbbox()
                 assert bounds and bounds[2] - bounds[0] >= 36, (name, bounds)
@@ -139,7 +140,8 @@ def run(proc, folder):
     tap(635, 629, "paused")
     tap(130, 630)
     tap(1125, 65, "empty-lyrics")
-    tap(674, 639)
+    tap(1165, 65, "lyrics-options")
+    tap(423, 149)
     select_file(proc.pid, folder / "fixture.lrc")
     wait_for(lambda: rows("SELECT count(*) FROM lyrics") == [(1,)])
     time.sleep(4.5)
@@ -186,10 +188,13 @@ def run(proc, folder):
     assert moved < before - 70 and abs(resumed - before) <= 2, (before, moved, resumed)
 
     # The confirmation must not intercept a second offset adjustment.
-    tap(1007, 639)
+    tap(1165, 65, "offset-options")
+    tap(787, 195)
     wait_for(lambda: rows("SELECT offset_ms FROM lyrics") == [(500,)])
-    tap(870, 639)
+    tap(620, 195)
     wait_for(lambda: rows("SELECT offset_ms FROM lyrics") == [(0,)])
+
+    tap(270, 325)  # Dismiss Track options.
 
     # Escape from Lyrics must return to the album stage. The next Escape
     # returns to the library, where the playlist action is available.
@@ -202,7 +207,7 @@ def run(proc, folder):
         center = image.crop((580, 605, 620, 638)).convert("L")
         assert sum(center.histogram()[200:]) > 700
     tap(40, 65)
-    tap(38, 353)
+    tap(38, 328)
     tap(500, 325)
     for ch in "evening drive":
         key = ord(ch.upper())
@@ -224,11 +229,12 @@ def run(proc, folder):
         dy = 6 if h >= 720 else 0
         for x, y, label in [
             (38, 79, "home"), (38, 179, "library"), (210, 127+dy, "albums"),
-            (285, 127+dy, "artists"), (38, h-137, "broken"), (38, 301, "liked"),
-            (38, h-87, "recent"), (38, 229, "settings"), (w-120, 218+dy, "ambient"),
-            (w-218, 218+dy, None), (38, 359, "playlist"), (38, 179, "restored-artists"), (138, 127+dy, "songs"),
+            (285, 127+dy, "artists"), (38, h-134, "broken"), (38, 282, "liked"),
+            (38, h-87, "recent"), (38, 218, "settings"), (148, 328+dy, "diagnostics"),
+            (405, 310+dy, "recovery"), (38, 218, None), (148, 128+dy, None), (w-120, 218+dy, "ambient"),
+            (w-218, 218+dy, None), (38, 328, "playlist"), (38, 179, "restored-artists"), (138, 127+dy, "songs"),
             (w-232, h-44, "queue"), (245, 385, None), (w-33, h-44, "player"),
-            (w-75, 65, "lyrics"), (40, 65, None)
+            (w-75, 65, "lyrics"), (w-41, 65, "options"), (260, 325, None), (40, 65, None)
         ]:
             if label == "player":
                 bounds = gui.GetWindowRect(hwnd)

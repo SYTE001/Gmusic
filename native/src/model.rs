@@ -107,6 +107,10 @@ impl Catalog {
             })
     }
 
+    pub fn unavailable_count(&self) -> i32 {
+        (0..self.songs.len()).filter(|&i| self.is_broken(i)).count() as i32
+    }
+
     pub fn random_pool(&self) -> Vec<String> {
         let mut ids: Vec<_> = self
             .songs
@@ -442,13 +446,16 @@ mod tests {
                 })
                 .collect(),
         );
+        assert_eq!(catalog.unavailable_count(), 2);
         assert_eq!(catalog.random_pool(), ["available"]);
         catalog.history.borrow_mut().insert(1, (None, true));
+        assert_eq!(catalog.unavailable_count(), 3);
         assert_eq!(
             catalog.random_pool(),
             ["missing", "available", "unsupported"]
         );
         catalog.history.borrow_mut().insert(0, (Some(5), false));
+        assert_eq!(catalog.unavailable_count(), 2);
         assert_eq!(catalog.random_pool(), ["missing"]);
     }
 

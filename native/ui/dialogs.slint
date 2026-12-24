@@ -83,6 +83,10 @@ export component DialogOverlay inherits Rectangle {
     in-out property <string> third;
     in property <int> selection-count;
     in property <bool> choice-dialog;
+    in property <bool> lyric-options;
+    in property <bool> has-lyrics;
+    in property <int> match-count;
+    in property <int> offset;
     in-out property <int> preview-index;
     in property <[string]> previews;
     in property <string> message;
@@ -99,6 +103,7 @@ export component DialogOverlay inherits Rectangle {
         root.account ? root.modal : "Confirm";
     private property <length> dialog-height:
         root.matches || root.modal=="Edit lyrics" ? 530px :
+        root.lyric-options ? 552px :
         root.choice-dialog ? clamp(94px + root.choices.length * 42px,150px,460px) :
         root.modal=="Import library" || root.modal=="About" ? 425px :
         root.modal=="Edit track" || root.modal=="Search lyrics" ? 290px :
@@ -151,6 +156,19 @@ export component DialogOverlay inherits Rectangle {
             if root.modal=="Remove song": Label {text:"Remove this song from your library and playlists? The original file will stay on disk.";wrap:word-wrap;}
             if root.modal=="Delete playlist": Label {text:"Delete this playlist? Its songs will stay in your library.";wrap:word-wrap;}
             if root.modal=="Upload audio": Label {text:"Upload this song to your private cloud storage?";wrap:word-wrap;}
+            if root.lyric-options: HorizontalLayout {
+                height:Theme.control-height;spacing:Theme.compact-gap;alignment:start;
+                Action {name:"Import lyrics";enabled:!root.busy;hit=>{root.dismiss();root.action("lyrics",0);}}
+                Action {name:"Edit lyrics";enabled:!root.busy;hit=>{root.action("edit-lyrics",0);}}
+                Action {name:root.match-count>0?"View matches":"Search online";enabled:!root.busy;hit=>{root.action("lookup",0);}}
+            }
+            if root.lyric-options && root.has-lyrics: HorizontalLayout {
+                height:Theme.control-height;spacing:Theme.compact-gap;
+                Label {text:"Lyrics offset";horizontal-stretch:1;color:Theme.secondary;}
+                Action {name:"−0.5 s";enabled:!root.busy && root.offset > -10000;hit=>{root.action("offset",-500);}}
+                Label {text:root.offset+" ms";width:80px;horizontal-alignment:center;}
+                Action {name:"+0.5 s";enabled:!root.busy && root.offset < 10000;hit=>{root.action("offset",500);}}
+            }
             if root.choice-dialog: ListView {
                 for option[i] in root.choices: Rectangle {
                     property <bool> match:root.matches;
