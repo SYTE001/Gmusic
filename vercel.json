@@ -6,10 +6,23 @@
       "experiment/native-v2": false
     }
   },
-  "rewrites": [
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "web-offline",
+  "headers": [
     {
-      "source": "/((?!assets/|icons/|brand/|manifest.webmanifest|service-worker.js).*)",
-      "destination": "/index.html"
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
     }
   ]
 }
