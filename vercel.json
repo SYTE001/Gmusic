@@ -8,8 +8,8 @@
   },
   "framework": null,
   "installCommand": "",
-  "buildCommand": "",
-  "outputDirectory": "web-offline",
+  "buildCommand": "node landing/build.mjs",
+  "outputDirectory": "landing/dist",
   "headers": [
     {
       "source": "/(.*)",

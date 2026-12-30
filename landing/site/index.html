@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang=en>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name="description" content="Play your own music offline on Windows with GMusic. Organize albums and playlists and follow synced lyrics.">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="assets/brand/logo-mark.png">
+<link rel="preload" href="assets/fonts/DMSans_400Regular.ttf" as="font" type="font/ttf" crossorigin>
+<title>GMusic — Your music, right at home.</title>
+<link rel="stylesheet" href="styles.css">
+<body>
+<header>
+<a class=brand href="#top">
+<img src="assets/brand/logo-mark.png" alt="GMusic" width="192" height="173"></a>
+<nav>
+<a href="#top">Overview</a>
+<a href="#library">Library</a>
+<a href="#lyrics">Lyrics</a>
+<a href="#start">Getting started</a>
+</nav>
+<a class="pill" href="#availability">Release status</a>
+</header>
+<main>
+<section id=top tabindex="-1" class=hero>
+<h1>
+<span>Your music,</span><br><span>right at <b>home<svg aria-hidden="true" viewBox="0 0 260 21" fill="none">
+<path d="M5 17Q107 -1 254 9" stroke="#184aff" stroke-width="6" stroke-linecap="round"/>
+</svg></b>.</span>
+</h1>
+<div class="deck">
+<span class=tag>Offline</span>
+<span class="tag green">On repeat</span>
+<a class="card" href="assets/covers/running.webp" style="--n:-4;--q:16;--z:5"><img class="cover" width="416" height="416" src="assets/covers/running.webp" alt="Running"></a>
+<a class="card" href="assets/covers/hana-no-oto.webp" style="--n:-3;--q:9;--z:6"><img class="cover" width="416" height="416" src="assets/covers/hana-no-oto.webp" alt="Hana no Oto"></a>
+<a class="card" href="assets/covers/bloom.webp" style="--n:-2;--q:4;--z:7"><img class="cover" width="416" height="416" src="assets/covers/bloom.webp" alt="Bloom"></a>
+<a class="card" href="assets/covers/freefall.webp" style="--n:-1;--q:1;--z:8"><img class="cover" width="416" height="416" src="assets/covers/freefall.webp" alt="Freefall"></a>
+<a class="card" href="assets/covers/vera.webp" style="--n:0;--q:0;--z:9"><img class="cover" width="416" height="416" src="assets/covers/vera.webp" alt="Vera"></a>
+<a class="card" href="assets/covers/sound.webp" style="--n:1;--q:1;--z:8"><img class="cover" width="416" height="416" src="assets/covers/sound.webp" alt="Sound"></a>
+<a class="card" href="assets/covers/orbit.webp" style="--n:2;--q:4;--z:7"><img class="cover" width="416" height="416" src="assets/covers/orbit.webp" alt="Orbit"></a>
+<a class="card" href="assets/covers/meadow.webp" style="--n:3;--q:9;--z:6"><img class="cover" width="416" height="416" src="assets/covers/meadow.webp" alt="Meadow"></a>
+<a class="card" href="assets/covers/sundown.webp" style="--n:4;--q:16;--z:5"><img class="cover" width="416" height="416" src="assets/covers/sundown.webp" alt="Sundown"></a>
+</div>
+<p>A Windows music player for the songs you own.</p>
+<a class="pill" href="#showcase">
+<svg aria-hidden="true" width="17" height="17" viewBox="0 0 17 17" fill="white">
+<path d="M0 0h8v8H0zm9 0h8v8H9zM0 9h8v8H0zm9 0h8v8H9z"/>
+</svg>See GMusic in action</a>
+<div class=row>
+<a href="#showcase" class=link>
+<svg aria-hidden="true" viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width="1.7">
+<path d="M12 2v19m-7-7 7 7 7-7"/>
+</svg>Scroll to explore</a>
+<button class=link id=replay hidden>
+<svg aria-hidden="true" viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width="1.7">
+<path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/>
+</svg>Replay</button>
+</div>
+</section>
+<section id="showcase" class="tour" tabindex="-1" aria-label="GMusic in action">
+<a class="screen home" href="assets/screens/home.webp" data-title="GMusic Home" aria-label="Enlarge GMusic Home">
+  <img loading="lazy" width="1366" height="768" src="assets/screens/home.webp" alt="My Music with recently added albums, playlists and playback controls">
+  <span aria-hidden="true">↗</span>
+</a>
+</section>
+<section class="tour" id="library" tabindex="-1">
+  <div class="intro">
+    <div><small>01 &nbsp; / &nbsp; Library</small><h2>Every album.<br>One place.</h2></div>
+    <div><p>Browse by cover in Albums, or pick a playlist from the sidebar.</p>
+      <div class="switch" role="group" aria-label="Library view" hidden>
+        <button aria-pressed="true">Albums</button>
+        <button aria-pressed="false">Playlist</button>
+      </div>
+    </div>
+  </div>
+<a class="screen library" href="assets/screens/library.webp" data-title="Library albums" aria-label="Enlarge Library albums">
+  <img loading="lazy" width="1366" height="768" src="assets/screens/library.webp" alt="Albums in Your Library with cover art and playlists in the sidebar">
+  <span aria-hidden="true">↗</span>
+</a>
+<a class="screen playlist" href="assets/screens/playlist.webp" data-title="Night Drive playlist" aria-label="Enlarge Night Drive playlist">
+  <img loading="lazy" width="1366" height="768" src="assets/screens/playlist.webp" alt="The Night Drive playlist, with four songs and their cover art">
+  <span aria-hidden="true">↗</span>
+</a>
+</section>
+<section class="tour dark" id="lyrics" tabindex="-1">
+  <div class="intro">
+    <div><small>02 &nbsp; / &nbsp; Lyrics</small><h2>Follow every word.</h2></div>
+    <p>When a song has word timings, the lyrics light up as it plays.</p>
+  </div>
+<a class="screen lyrics" href="assets/screens/lyrics.webp" data-title="Full-screen lyrics" aria-label="Enlarge Full-screen lyrics">
+  <img loading="lazy" width="1366" height="768" src="assets/screens/lyrics.webp" alt="Vera artwork beside a highlighted phrase in Crimson Hour">
+  <span aria-hidden="true">↗</span>
+</a>
+</section>
+<section class="tour" id="island" tabindex="-1">
+  <div class="intro">
+    <div><small>03 &nbsp; / &nbsp; Notch Island</small><h2>Keep the music close.</h2></div>
+    <p>Turn on Mini Player in Settings to keep playback controls at the top of your screen.</p>
+  </div>
+<a class="screen island-compact" href="assets/screens/island-compact.webp" data-title="Compact Notch Island" aria-label="Enlarge Compact Notch Island">
+  <img loading="lazy" width="1366" height="768" src="assets/screens/island-compact.webp" alt="Mini Player centered above the Home view with artwork and pause control">
+  <span aria-hidden="true">↗</span>
+</a>
+</section>
+<section class="tour" id="start" tabindex="-1">
+  <h2>Getting started</h2>
+  <ol>
+    <li><h3>Add a folder</h3><p>Open <strong>Your Library</strong>, choose <strong>Folder</strong>, then select the folder where you keep your music.</p></li>
+    <li><h3>Pick something to play</h3><p>Browse <strong>Albums</strong> or select a playlist in the sidebar. Choose a song to start playing.</p></li>
+    <li><h3>Open the lyrics</h3><p>Select <strong>Lyrics</strong> in the playback bar. If synced lyrics are available, they follow the song.</p></li>
+  </ol>
+</section>
+</main>
+<footer>
+<b>GMusic for Windows</b>
+<a href="#top">Back to top ↑</a>
+</footer>
+<aside id="availability" tabindex="-1">
+<h2>GMusic for Windows</h2>
+<p>A public Windows installer isn’t available yet.</p>
+<a href="#top">Back to top ↑</a>
+</aside>
+<dialog aria-labelledby="title">
+<div class="viewer" hidden><img alt=""><a target="_blank" rel="noopener">Open full image in a new tab</a></div>
+<h2 id="title"></h2>
+<p></p>
+<form method="dialog"><button class="pill" autofocus>Close</button></form>
+</dialog>
+<script src="motion.js"></script>
+</body>
+</html>
